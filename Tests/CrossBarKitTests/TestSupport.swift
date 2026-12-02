@@ -1,0 +1,400 @@
+import CrossBarSessions
+import CrossBarUsage
+import AppKit
+import SwiftUI
+import Vision
+import XCTest
+import os
+@testable import CrossBarKit
+
+/// List prices per MTok for the models the usage tests name; nil for any other.
+func testCost(_ model: String, _ tokens: TokenCounts) -> Double? {
+    let rates: (input: Double, output: Double)
+    switch model.lowercased() {
+    case "claude-opus-5-5": rates = (4, 20)
+    case "gpt-5.5": rates = (5, 30)
+    default: return nil
+    }
+    return (Double(tokens.input) * rates.input + Double(tokens.output) * rates.output) / 1e6
+}
+
+extension UsageRow {
+    /// The row with its requests priced by `testCost`.
+    func priced() -> UsageRow {
+        guard let cost = testCost(model, tokens) else { return self }
+        var row = self
+        row.cost = cost
+        row.pricedRequests = requests
+        row.pricedTokens = tokens.total
+        return row
+    }
+}
+
+final class RoutingHTTPClient: HTTPClient, @unchecked Sendable {
+    private let requestsLock = OSAllocatedUnfairLock(initialState: [HTTPRequest]())
+    var requests: [HTTPRequest] { requestsLock.withLock { $0 } }
+    private let handler: @Sendable (HTTPRequest) async throws -> HTTPResponse
+
+    init(handler: @escaping @Sendable (HTTPRequest) async throws -> HTTPResponse) {
+        self.handler = handler
+    }
+
+    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        requestsLock.withLock { $0.append(request) }
+        return try await handler(request)
+    }
+}
+
+extension HTTPResponse {
+    static func json(_ text: String, status: Int = 200) -> HTTPResponse {
+        HTTPResponse(statusCode: status, headers: [:], body: Data(text.utf8))
+    }
+}
+
+/// Plays the browser's part of a loopback sign-in: calls the authorize URL's redirect with its state and a
+/// fake code, and returns the status the app's callback server answered with.
+func completeLoopbackCallback(_ authorizeURL: URL) async -> Int? {
+    guard
+        let items = URLComponents(url: authorizeURL, resolvingAgainstBaseURL: false)?.queryItems,
+        let redirect = items.first(where: { $0.name == "redirect_uri" })?.value,
+        let state = items.first(where: { $0.name == "state" })?.value,
+        var callback = URLComponents(string: redirect)
+    else { return nil }
+    callback.host = "127.0.0.1"
+    callback.queryItems = [
+        URLQueryItem(name: "code", value: "fake-authorization-code"),
+        URLQueryItem(name: "state", value: state)
+    ]
+    guard let url = callback.url else { return nil }
+    do {
+        let (_, response) = try await URLSession.shared.data(from: url)
+        return (response as? HTTPURLResponse)?.statusCode
+    } catch {
+        return nil
+    }
+}
+
+extension HTTPRequest {
+    /// Claude's hourly reset-grants check, which shares the usage endpoint's path.
+    var isClaudeResetGrantsCheck: Bool { url.query?.contains("cedar_ember=1") == true }
+}
+
+final class TestClock: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock(initialState: Date.distantPast)
+
+    init(_ value: Date) { set(value) }
+
+    var now: Date { lock.withLock { $0 } }
+
+    func set(_ value: Date) { lock.withLock { $0 = value } }
+}
+
+final class TestSwitch<Value: Sendable>: @unchecked Sendable {
+    private let lock: OSAllocatedUnfairLock<Value>
+
+    init(_ value: Value) { lock = OSAllocatedUnfairLock(initialState: value) }
+
+    var value: Value {
+        get { lock.withLock { $0 } }
+        set { lock.withLock { $0 = newValue } }
+    }
+}
+
+@MainActor
+final class StubRuntime: ProviderRuntime {
+    let provider: Provider
+    let widgetDescriptors: [WidgetDescriptor]
+    var answer: @MainActor (Int) -> Result<ProviderSnapshot, RefreshFailure>
+    private(set) var refreshCount = 0
+
+    init(provider: Provider, descriptors: [WidgetDescriptor], answer: @escaping @MainActor (Int) -> Result<ProviderSnapshot, RefreshFailure>) {
+        self.provider = provider
+        self.widgetDescriptors = descriptors
+        self.answer = answer
+    }
+
+    convenience init(provider: Provider, descriptors: [WidgetDescriptor], snapshot: ProviderSnapshot) {
+        self.init(provider: provider, descriptors: descriptors) { _ in .success(snapshot) }
+    }
+
+    convenience init(provider: Provider, descriptors: [WidgetDescriptor], failure: RefreshFailure) {
+        self.init(provider: provider, descriptors: descriptors) { _ in .failure(failure) }
+    }
+
+    convenience init(provider: Provider, descriptors: [WidgetDescriptor], results: [Result<ProviderSnapshot, RefreshFailure>]) {
+        self.init(provider: provider, descriptors: descriptors) { results[min($0, results.count - 1)] }
+    }
+
+    func refresh() async -> Result<ProviderSnapshot, RefreshFailure> {
+        defer { refreshCount += 1 }
+        return answer(refreshCount)
+    }
+}
+
+extension Result where Success == ProviderSnapshot, Failure == RefreshFailure {
+    var failure: RefreshFailure? {
+        if case .failure(let failure) = self { failure } else { nil }
+    }
+}
+
+@MainActor
+final class HangingProviderRuntime: ProviderRuntime {
+    let provider: Provider
+    let widgetDescriptors: [WidgetDescriptor]
+    private(set) var wasCancelled = false
+
+    init(provider: Provider, descriptors: [WidgetDescriptor]) {
+        self.provider = provider
+        self.widgetDescriptors = descriptors
+    }
+
+    func refresh() async -> Result<ProviderSnapshot, RefreshFailure> {
+        do {
+            try await Task.sleep(for: .seconds(60))
+        } catch {
+            wasCancelled = true
+        }
+        return .failure(RefreshFailure(message: "hung", kind: .refused))
+    }
+}
+
+extension AppContainer {
+    /// Never reads the real history: the store collects from `usageHistory` or a stub that finds nothing.
+    static func forTesting(
+        accounts: AccountStore,
+        defaults: UserDefaults,
+        http: any HTTPClient = URLSessionHTTPClient(),
+        usageHistory: UsageHistoryStore? = nil
+    ) -> AppContainer {
+        let home = TemporaryHome()
+        retainedHomes.append(home)
+        return AppContainer(
+            accounts: accounts,
+            defaults: defaults,
+            http: http,
+            usageHistory: usageHistory ?? UsageHistoryStore(collector: EmptyUsageCollector()),
+            // Under the same temporary home, so no test can sync or list the real Claude folders.
+            sessionSync: Self.sessionSyncForTesting(defaults: defaults, home: home.url),
+            sessionList: SessionListStore(catalog: SessionCatalog(
+                sources: .standard(environment: [:], home: home.url), isProcessAlive: { _ in false }, openPaths: { [] }))
+        )
+    }
+}
+
+extension AppContainer {
+    static func sessionSyncForTesting(defaults: UserDefaults, home: URL) -> SessionSyncStore {
+        let paths = SessionSyncPaths.standard(home: home)
+        return SessionSyncStore(engine: SessionSyncEngine(paths: paths, isClaudeRunning: { false }),
+                                sessionsRoot: paths.sessionsRoot, defaults: defaults)
+    }
+}
+
+/// An empty temporary stand-in for the home folder, removed when the test run ends.
+final class TemporaryHome: Sendable {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("crossbar-kit-home-\(UUID().uuidString)", isDirectory: true)
+
+    init() { try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+/// Keeps the temporary homes of test containers alive until the test run ends.
+@MainActor private var retainedHomes: [TemporaryHome] = []
+
+/// A history collector that finds nothing and touches no files.
+struct EmptyUsageCollector: UsageCollecting {
+    func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport { .empty }
+}
+
+extension WidgetDataStore {
+    static func forTesting(
+        _ runtimes: [ProviderRuntime],
+        registry: WidgetRegistry? = nil,
+        cache: ProviderSnapshotCache? = nil,
+        defaults: UserDefaults,
+        now: @escaping () -> Date = Date.init,
+        providerRefreshTimeout: TimeInterval = WidgetDataStore.defaultProviderRefreshTimeout
+    ) -> WidgetDataStore {
+        WidgetDataStore(
+            registry: registry ?? .from(runtimes),
+            providers: runtimes,
+            cache: cache ?? ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots"),
+            defaults: defaults,
+            now: now,
+            providerRefreshTimeout: providerRefreshTimeout
+        )
+    }
+}
+
+final class InMemoryCredentialVault: CredentialVault, @unchecked Sendable {
+    private let credentials = OSAllocatedUnfairLock(initialState: [UUID: AccountCredential]())
+
+    func load(_ id: UUID) throws -> AccountCredential? { credentials.withLock { $0[id] } }
+    func save(_ credential: AccountCredential, for id: UUID) throws { credentials.withLock { $0[id] = credential } }
+    func delete(_ id: UUID) throws { credentials.withLock { $0[id] = nil } }
+
+    func update(_ credential: AccountCredential, for id: UUID) throws {
+        try credentials.withLock {
+            guard $0[id] != nil else { throw CredentialVaultError.missingCredential }
+            $0[id] = credential
+        }
+    }
+}
+
+final class FailingVault: CredentialVault, @unchecked Sendable {
+    let loadError = TestSwitch<(any Error)?>(nil)
+    let saveError = TestSwitch<(any Error)?>(nil)
+    let updateError = TestSwitch<(any Error)?>(nil)
+    let deleteError = TestSwitch<(any Error)?>(nil)
+    private let stored = InMemoryCredentialVault()
+
+    func load(_ id: UUID) throws -> AccountCredential? {
+        if let error = loadError.value { throw error }
+        return try stored.load(id)
+    }
+
+    func save(_ credential: AccountCredential, for id: UUID) throws {
+        if let error = saveError.value { throw error }
+        try stored.save(credential, for: id)
+    }
+
+    func update(_ credential: AccountCredential, for id: UUID) throws {
+        if let error = updateError.value { throw error }
+        try stored.update(credential, for: id)
+    }
+
+    func delete(_ id: UUID) throws {
+        if let error = deleteError.value { throw error }
+        try stored.delete(id)
+    }
+}
+
+/// A stored account list with a Claude account and an entry of a kind this build does not have, with a
+/// field this build does not know, as a build with another provider would save it.
+enum StoredAccountList {
+    static let claude = Account(
+        id: UUID(uuidString: "8AD3B217-0000-4000-8000-000000000000")!,
+        kind: .claude,
+        label: "Work",
+        addedAt: Date(timeIntervalSinceReferenceDate: 0)
+    )
+    static let futureEntry = #"{"id":"F00DF00D-0000-4000-8000-000000000000","kind":"future-provider","label":"Future","seats":[{"id":1}],"addedAt":1}"#
+    static let data = Data((#"[{"id":"8AD3B217-0000-4000-8000-000000000000","kind":"claude","label":"Work","addedAt":0},"# + futureEntry + "]").utf8)
+}
+
+@MainActor
+func scrollViews(in view: NSView) -> [NSScrollView] {
+    [view as? NSScrollView].compactMap { $0 } + view.subviews.flatMap(scrollViews)
+}
+
+struct HostedPopover {
+    let panel: QuietMenuBarPanel
+    let host: NSView
+    let popover: PopoverState
+    let defaults: UserDefaults
+    let dataStore: WidgetDataStore
+
+    @MainActor
+    func open() {
+        popover.show(dashboardTab: .preferred(in: defaults))
+        host.layoutSubtreeIfNeeded()
+    }
+}
+
+extension QuietWindowTestCase {
+    /// The popover as `StatusItemController` hosts it, on its dashboard, one Claude account of two rows
+    /// per label, in an offscreen panel. Motion is on whatever the Mac's Reduce Motion setting (the CI
+    /// runner image turns it on), since the tests watch the slide and the morph. The caller installs a
+    /// height bridge on `MenuBarPopover`, cleared when the test ends, and then calls `open()`.
+    func hostPopover(accounts labels: [String]) async throws -> HostedPopover {
+        let defaults = isolatedDefaults()
+        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let container = AppContainer.forTesting(accounts: store, defaults: defaults)
+        let ids = labels.map { store.add(kind: .claude, label: $0, credential: .oauth(.init(accessToken: "key"))).cardID }
+        for _ in 0..<400 where container.layout.displayGroups.count < ids.count { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(container.layout.displayGroups.count, ids.count, "the accounts never reached the dashboard")
+        for id in ids {
+            container.dataStore.snapshots[id] = ProviderSnapshot(
+                providerID: id, displayName: "Claude", plan: "Ultra",
+                lines: ["Session", "Weekly"].map {
+                    .progress(label: $0, used: 30, limit: 100, format: .percent, resetsAt: Date().addingTimeInterval(3600), periodDurationMs: 5 * 3_600_000)
+                }
+            )
+        }
+        defaults.set(DashboardTab.usage.rawValue, forKey: DashboardTab.defaultKey)
+        let hosting = NSHostingView(rootView: AnyView(
+            DashboardView()
+                .defaultAppStorage(defaults)
+                .environment(\.reduceAnimations, false)
+                .environment(container)
+                .environment(container.layout)
+                .environment(container.popover)
+                .environment(container.dataStore)
+                .environment(container.renaming)
+                .environment(\.colorScheme, .light)
+        ))
+        let panel = QuietMenuBarPanel(contentRect: NSRect(x: 0, y: 0, width: PanelMetrics.width, height: PanelHeightController.defaultHeight))
+        panel.appearance = NSAppearance(named: .aqua)
+        panel.host(hosting)
+        addTeardownBlock {
+            MenuBarPopover.applyHeight = nil
+            MenuBarPopover.clampHeight = nil
+        }
+        QuietTestProcess.show(panel, in: self)
+        return HostedPopover(panel: panel, host: hosting, popover: container.popover, defaults: defaults, dataStore: container.dataStore)
+    }
+}
+
+/// The lines Vision reads in an image. Accurate recognition throws `nilError` on a virtual Mac, such
+/// as an Amp Mac satellite, so there the tests read with fast recognition instead.
+func recognizedLines(in image: CGImage, usesLanguageCorrection: Bool = true) throws -> [String] {
+    func read(_ level: VNRequestTextRecognitionLevel) throws -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.usesLanguageCorrection = usesLanguageCorrection
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
+    do {
+        return try read(.accurate)
+    } catch {
+        return try read(.fast)
+    }
+}
+
+extension XCTestCase {
+    func isolatedDefaults() -> UserDefaults {
+        let suite = "\(type(of: self)).\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        return defaults
+    }
+}
+
+/// A response the test holds open until it calls `release()`.
+actor HeldResponse {
+    private var released = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var arrived = false
+    private var arrivalWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func hold() async {
+        arrived = true
+        for waiter in arrivalWaiters { waiter.resume() }
+        arrivalWaiters = []
+        guard !released else { return }
+        await withCheckedContinuation { held.append($0) }
+    }
+
+    func waitUntilHeld() async {
+        guard !arrived else { return }
+        await withCheckedContinuation { arrivalWaiters.append($0) }
+    }
+
+    func release() {
+        released = true
+        for continuation in held { continuation.resume() }
+        held = []
+    }
+}

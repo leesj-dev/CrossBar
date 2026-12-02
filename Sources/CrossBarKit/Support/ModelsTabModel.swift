@@ -1,0 +1,377 @@
+import CrossBarUsage
+import Foundation
+import SwiftUI
+
+enum ModelsMetric: String, CaseIterable, Identifiable {
+    case total, requests, cost
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .total: "Total tokens"
+        case .requests: "Requests / calls"
+        case .cost: "Estimated cost"
+        }
+    }
+
+    /// Counts and tokens are whole numbers, so their axis never shows fractional ticks.
+    var isInteger: Bool { self != .cost }
+
+    /// Axis labels, chart tooltips and list values: tokens and counts abbreviate, cost keeps cents.
+    func format(_ value: Double, compact: Bool = true) -> String {
+        switch self {
+        case .cost: ModelsFormat.cost(value)
+        default: MetricFormatter.number(value, kind: .count, style: compact ? .row : .full)
+        }
+    }
+}
+
+enum ModelsRange: String, CaseIterable, Identifiable {
+    case days7, days30, days90, all
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .days7: "7 days"
+        case .days30: "30 days"
+        case .days90: "90 days"
+        case .all: "All time"
+        }
+    }
+}
+
+enum ModelsFormat {
+    /// `$1,234.56`; a positive amount under a cent is `<$0.01`.
+    static func cost(_ value: Double) -> String {
+        if value > 0, value < 0.01 { return "<$0.01" }
+        return MetricFormatter.number(value, kind: .dollars, style: .full)
+    }
+}
+
+/// The Models tab's persisted choices. Unknown stored values fall back to the defaults.
+enum ModelsSetting {
+    static let metricKey = "crossbar.models.metric"
+    static let rangeKey = "crossbar.models.range"
+    static let hiddenKey = "crossbar.models.hidden"
+
+    static func metric(_ raw: String?) -> ModelsMetric { raw.flatMap(ModelsMetric.init(rawValue:)) ?? .total }
+    static func range(_ raw: String?) -> ModelsRange { raw.flatMap(ModelsRange.init(rawValue:)) ?? .days30 }
+
+    static func hidden(_ defaults: UserDefaults = .standard) -> Set<String> {
+        Set(defaults.stringArray(forKey: hiddenKey) ?? [])
+    }
+
+    static func saveHidden(_ hidden: Set<String>, to defaults: UserDefaults = .standard) {
+        defaults.set(hidden.sorted(), forKey: hiddenKey)
+    }
+}
+
+struct ModelsTabModel: Equatable {
+    struct ModelTotal: Equatable {
+        let modelID: String
+        let value: Double
+        let unpricedRequests: Int
+    }
+
+    struct Day: Equatable {
+        let date: CrossBarUsage.UsageDay
+        let values: [String: Double]
+        /// Cost metric only: requests with no published price on this day, hidden models excluded.
+        var unpricedRequests = 0
+        /// The local clock hour (0–23) in an hourly model; nil in a daily one.
+        var hour: Int? = nil
+    }
+
+    let start: CrossBarUsage.UsageDay
+    let end: CrossBarUsage.UsageDay
+    let models: [ModelTotal]
+    /// One entry per day, or per clock hour (24) of `focusDay` in an hourly model.
+    let days: [Day]
+    /// The day shown by hour, or nil for the daily view of the range.
+    let focusDay: CrossBarUsage.UsageDay?
+    let total: Double
+    /// Per day, or per hour in an hourly model.
+    let average: Double
+    var dailyAverage: Double { average }
+    var isHourly: Bool { focusDay != nil }
+    /// Cost metric only: unpriced requests of the visible models.
+    let visibleUnpricedRequests: Int
+
+    /// The cost metric with records but no price for any visible one: the total is unknown, not zero.
+    var costUnavailable: Bool { visibleUnpricedRequests > 0 && total == 0 }
+
+    init(
+        report: UsageReport, metric: ModelsMetric, range: ModelsRange,
+        hiddenModels: Set<String>, today: CrossBarUsage.UsageDay,
+        focusDay: CrossBarUsage.UsageDay? = nil, timeZone: TimeZone = .current
+    ) {
+        // Normalizing a name runs several regular expressions, so each distinct raw name is normalized once.
+        var ids: [String: String] = [:]
+        func modelID(_ raw: String) -> String {
+            if let id = ids[raw] { return id }
+            let id = ModelIdentity.id(raw)
+            ids[raw] = id
+            return id
+        }
+
+        let start: CrossBarUsage.UsageDay
+        switch range {
+        case .days7: start = today.adding(days: -6)
+        case .days30: start = today.adding(days: -29)
+        case .days90: start = today.adding(days: -89)
+        case .all:
+            let first = report.rows.lazy.filter { modelID($0.model) != ModelIdentity.autoReviewID }.map(\.date).min()
+            start = first.map { min($0, today) } ?? today
+        }
+        self.focusDay = focusDay
+        let first = focusDay ?? start
+        let last = focusDay ?? today
+        self.start = first
+        self.end = last
+        // Hourly bins are clock hours in the zone the rows were aggregated in: a repeated hour on a day that
+        // falls back shares one bar, and a skipped hour on a day that springs forward is an empty bar.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        // Day arithmetic goes through Calendar, so each distinct day's index is computed once.
+        var dayIndices: [CrossBarUsage.UsageDay: Int] = [:]
+        func bin(_ row: UsageRow) -> Int {
+            if focusDay != nil { return calendar.component(.hour, from: row.hourStart) }
+            if let index = dayIndices[row.date] { return index }
+            let index = first.distance(to: row.date)
+            dayIndices[row.date] = index
+            return index
+        }
+
+        var totals: [String: (value: Double, unpriced: Int)] = [:]
+        var perBin: [Int: [String: Double]] = [:]
+        var unpricedPerBin: [Int: Int] = [:]
+        for row in report.rows where row.date >= first && row.date <= last {
+            let id = modelID(row.model)
+            if id == ModelIdentity.autoReviewID { continue }
+            let value: Double
+            var unpriced = 0
+            switch metric {
+            case .total: value = Double(row.tokens.total)
+            case .requests: value = Double(row.requests)
+            case .cost:
+                value = row.cost
+                unpriced = row.unpricedRequests
+            }
+            var entry = totals[id] ?? (0, 0)
+            entry.value += value
+            entry.unpriced += unpriced
+            totals[id] = entry
+            if !hiddenModels.contains(id) {
+                let index = bin(row)
+                if value != 0 { perBin[index, default: [:]][id, default: 0] += value }
+                if unpriced > 0 { unpricedPerBin[index, default: 0] += unpriced }
+            }
+        }
+
+        models = totals
+            .map { ModelTotal(modelID: $0.key, value: $0.value.value, unpricedRequests: $0.value.unpriced) }
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.modelID < $1.modelID }
+        let count = focusDay == nil ? max(0, first.distance(to: last)) + 1 : 24
+        days = (0..<count).map { index in
+            Day(
+                date: focusDay ?? first.adding(days: index), values: perBin[index] ?? [:],
+                unpricedRequests: unpricedPerBin[index] ?? 0, hour: focusDay == nil ? nil : index)
+        }
+        let visibleTotal = models.filter { !hiddenModels.contains($0.modelID) }.reduce(0) { $0 + $1.value }
+        total = visibleTotal
+        average = visibleTotal / Double(count)
+        visibleUnpricedRequests = models.filter { !hiddenModels.contains($0.modelID) }.reduce(0) { $0 + $1.unpricedRequests }
+    }
+
+    /// Half-open index ranges that cover `dayCount` days in at most `maxBuckets` groups of adjacent
+    /// days, so every drawn bar keeps a visible width.
+    /// The day index under a pointer at `fraction` (0...1) of the plot's width. Bars may group adjacent days,
+    /// but a click picks the single day under the pointer, so it never depends on the bucketing.
+    static func dayIndex(atFraction fraction: Double, dayCount: Int) -> Int? {
+        guard dayCount > 0, fraction.isFinite, fraction >= 0, fraction <= 1 else { return nil }
+        return min(dayCount - 1, Int(floor(fraction * Double(dayCount))))
+    }
+
+    static func buckets(dayCount: Int, maxBuckets: Int) -> [Range<Int>] {
+        guard dayCount > 0, maxBuckets > 0 else { return [] }
+        if dayCount <= maxBuckets { return (0..<dayCount).map { $0..<($0 + 1) } }
+        return (0..<maxBuckets).map { i in
+            (i * dayCount / maxBuckets)..<((i + 1) * dayCount / maxBuckets)
+        }
+    }
+}
+
+extension ModelIdentity {
+    /// `hsl(h, s%, l%)` as SwiftUI-ready RGB components in 0...1.
+    static func rgb(hue: Int, saturation: Int, lightness: Int) -> (red: Double, green: Double, blue: Double) {
+        let h = Double(hue % 360) / 360
+        let s = Double(saturation) / 100
+        let l = Double(lightness) / 100
+        let q = l < 0.5 ? l * (1 + s) : l + s - l * s
+        let p = 2 * l - q
+        func channel(_ t: Double) -> Double {
+            var t = t
+            if t < 0 { t += 1 }
+            if t > 1 { t -= 1 }
+            if t < 1.0 / 6 { return p + (q - p) * 6 * t }
+            if t < 0.5 { return q }
+            if t < 2.0 / 3 { return p + (q - p) * (2.0 / 3 - t) * 6 }
+            return p
+        }
+        return (channel(h + 1.0 / 3), channel(h), channel(h - 1.0 / 3))
+    }
+
+    static func color(forID id: String) -> Color {
+        let hsl = hsl(id)
+        let c = rgb(hue: hsl.hue, saturation: hsl.saturation, lightness: hsl.lightness)
+        return Color(red: c.red, green: c.green, blue: c.blue)
+    }
+}
+
+enum ModelsAxis {
+    struct Tick: Equatable {
+        let value: Double
+        let label: String
+    }
+
+    /// Evenly spaced round ticks from 0 to the tightest round ceiling at or above `maximum`,
+    /// at most `maxIntervals` steps of clean multiples of a power of ten; whole steps for integer
+    /// metrics and at least a cent for cost. The last tick is the top of the chart.
+    static func ticks(maximum: Double, metric: ModelsMetric, maxIntervals: Int = 5) -> [Tick] {
+        guard maximum > 0, maximum.isFinite else { return [Tick(value: 0, label: label(0, metric))] }
+        let step = step(for: maximum, unit: metric.isInteger ? 1 : 0.01, maxIntervals: maxIntervals)
+        let count = max(1, Int((maximum / step - 1e-9).rounded(.up)))
+        var seen = Set<String>()
+        return (0...count).compactMap { index in
+            let value = Double(index) * step
+            let text = label(value, metric)
+            return seen.insert(text).inserted ? Tick(value: value, label: text) : nil
+        }
+    }
+
+    struct DateTick: Equatable {
+        let dayIndex: Int
+        let x: Double
+        let anchor: UnitPoint
+    }
+
+    /// Evenly spaced day indices for x-axis date labels (5 labels when `dayCount >= 5`).
+    static func dateTickIndices(dayCount: Int, targetCount: Int = 5) -> [Int] {
+        guard dayCount > 0, targetCount > 0 else { return [] }
+        if dayCount <= targetCount { return Array(0..<dayCount) }
+        if targetCount == 1 { return [0] }
+        let last = dayCount - 1
+        let segments = targetCount - 1
+        return (0...segments).map { Int((Double(last * $0) / Double(segments)).rounded()) }
+    }
+
+    /// X-axis date ticks placed at visually equal center-to-center spacing across the plot width,
+    /// with the first and last labels pinned to `plotMinX` and `plotMinX + plotWidth`.
+    static func dateTicks(
+        dayCount: Int,
+        plotMinX: Double,
+        plotWidth: Double,
+        firstLabelWidth: Double,
+        lastLabelWidth: Double,
+        targetCount: Int = 5
+    ) -> [DateTick] {
+        guard dayCount > 0, targetCount > 0 else { return [] }
+        let count = min(dayCount, targetCount)
+        if count == 1 {
+            return [DateTick(dayIndex: 0, x: plotMinX + plotWidth / 2, anchor: .center)]
+        }
+        let plotMaxX = plotMinX + plotWidth
+        let firstCenter = plotMinX + firstLabelWidth / 2
+        let lastCenter = plotMaxX - lastLabelWidth / 2
+        let span = lastCenter - firstCenter
+        let last = dayCount - 1
+        return (0..<count).map { i in
+            if i == 0 {
+                return DateTick(dayIndex: 0, x: plotMinX, anchor: .leading)
+            }
+            if i == count - 1 {
+                return DateTick(dayIndex: last, x: plotMaxX, anchor: .trailing)
+            }
+            let t = Double(i) / Double(count - 1)
+            let x = firstCenter + t * span
+            let dayIndex: Int
+            if dayCount <= count {
+                dayIndex = i
+            } else {
+                let fraction = plotWidth > 0 ? min(1, max(0, (x - plotMinX) / plotWidth)) : t
+                dayIndex = ModelsTabModel.dayIndex(atFraction: fraction, dayCount: dayCount) ?? i
+            }
+            return DateTick(dayIndex: dayIndex, x: x, anchor: .center)
+        }
+    }
+
+    /// Clean step multipliers paired with a tie-breaking cleanliness rank (lower is cleaner).
+    private static let stepCandidates: [(multiplier: Double, rank: Int)] = [
+        (1, 0), (1.5, 7), (2, 2), (2.5, 3), (3, 5), (4, 4), (5, 1), (6, 6), (8, 8), (10, 0), (15, 7)
+    ]
+
+    /// The round step (a whole number of `unit`s) that covers `maximum` in at most `maxIntervals`
+    /// steps with at least 4 intervals when possible and the smallest ceiling above `maximum`,
+    /// breaking ties toward cleaner step multiples.
+    static func step(for maximum: Double, unit: Double, maxIntervals: Int) -> Double {
+        let magnitude = pow(10, (log10(maximum / Double(maxIntervals))).rounded(.down))
+        var best: (step: Double, top: Double, tooFew: Int, rank: Int, count: Int)?
+        for candidate in stepCandidates {
+            let step = max(unit, candidate.multiplier * magnitude)
+            let units = step / unit
+            if abs(units - units.rounded()) > 1e-6 { continue }
+            let count = max(1, Int((maximum / step - 1e-9).rounded(.up)))
+            if count > maxIntervals { continue }
+            let top = Double(count) * step
+            let tooFew = count >= 4 ? 0 : 4 - count
+            let isBetter: Bool
+            if let current = best {
+                if tooFew != current.tooFew {
+                    isBetter = tooFew < current.tooFew
+                } else if abs(top - current.top) > 1e-9 {
+                    isBetter = top < current.top
+                } else {
+                    isBetter = (candidate.rank, count) < (current.rank, current.count)
+                }
+            } else {
+                isBetter = true
+            }
+            if isBetter {
+                best = (step, top, tooFew, candidate.rank, count)
+            }
+        }
+        return best?.step ?? max(unit, 10 * magnitude)
+    }
+
+    /// Short enough for the chart's left inset: `$12.3K`, `$950`, `$0.50`, `1.5M`, `800`.
+    static func label(_ value: Double, _ metric: ModelsMetric) -> String {
+        switch metric {
+        case .cost:
+            if value >= 1000 {
+                return "$" + value.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US")))
+            }
+            let whole = value >= 100 || (value * 100).rounded() == value.rounded() * 100
+            return "$" + value.formatted(.number.precision(.fractionLength(whole ? 0 : 2)).locale(Locale(identifier: "en_US")))
+        default:
+            let rounded = value.rounded()
+            if abs(rounded) >= 1000 {
+                return MetricFormatter.compactCount(rounded, trimTrailingZeros: true)
+            }
+            return MetricFormatter.number(rounded, kind: .count, style: .row)
+        }
+    }
+}
+
+enum ChartTooltipPlacement {
+    /// Top-left of a tooltip for a pointer at `anchor`: right of the pointer over the left half of the
+    /// container and left of it over the right half, then clamped 8pt inside the container on both axes.
+    /// The side depends on the pointer alone, so tooltips of different widths never flip it back and forth.
+    static func origin(anchor: CGPoint, size: CGSize, container: CGSize) -> CGPoint {
+        var x = anchor.x <= container.width / 2 ? anchor.x + 12 : anchor.x - 12 - size.width
+        x = max(8, min(container.width - 8 - size.width, x))
+        let y = max(8, min(container.height - 8 - size.height, anchor.y))
+        return CGPoint(x: x, y: y)
+    }
+}

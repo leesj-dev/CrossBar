@@ -1,0 +1,27 @@
+[package]
+name = "crossbar-engine"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+description = "CrossBar's local history reader"
+
+[dependencies]
+# The same commit as Chronicles; see README.md.
+tokscale-core = { git = "https://github.com/junhoyeo/tokscale", rev = "b265e83" }
+chrono = "0.4"
+chrono-tz = "0.10"
+clap = { version = "4", features = ["derive"] }
+dirs = "5"
+memchr = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[profile.release]
+opt-level = 3
+codegen-units = 16
+strip = true

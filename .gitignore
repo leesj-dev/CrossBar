@@ -1,0 +1,14 @@
+.build/
+dist/
+.superpowers/
+docs/superpowers/
+docs/verification/
+.DS_Store
+*.xcuserstate
+.swiftpm/
+.claude/
+graphify-out/
+xcuserdata/
+DerivedData/
+.env*
+engine/target/

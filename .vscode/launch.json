@@ -1,0 +1,44 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:CrossBar}",
+      "name": "Debug CrossBar",
+      "target": "CrossBar",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug CrossBar"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:CrossBar}",
+      "name": "Release CrossBar",
+      "target": "CrossBar",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release CrossBar"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:CrossBar}",
+      "name": "Debug crossbar-cli",
+      "target": "crossbar-cli",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug crossbar-cli"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:CrossBar}",
+      "name": "Release crossbar-cli",
+      "target": "crossbar-cli",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release crossbar-cli"
+    }
+  ]
+}

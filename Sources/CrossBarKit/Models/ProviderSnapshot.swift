@@ -1,0 +1,63 @@
+import Foundation
+
+struct ProviderSnapshot: Hashable, Sendable, Codable {
+    let providerID: String
+    let displayName: String
+    var plan: String?
+    var lines: [MetricLine]
+    /// Row titles this reading renames, keyed by line label. Older snapshots carry none.
+    var lineTitles: [String: String]?
+    var notice: String?
+    var refreshedAt: Date
+
+    init(
+        providerID: String,
+        displayName: String,
+        plan: String? = nil,
+        lines: [MetricLine],
+        notice: String? = nil,
+        refreshedAt: Date = Date()
+    ) {
+        self.providerID = providerID
+        self.displayName = displayName
+        self.plan = plan
+        self.lines = lines
+        self.notice = notice
+        self.refreshedAt = refreshedAt
+    }
+
+    func line(label: String) -> MetricLine? {
+        lines.first { $0.label == label }
+    }
+
+    var staleAt: Date { refreshedAt.addingTimeInterval(RefreshSetting.stalenessThreshold) }
+
+    func isStale(at date: Date) -> Bool { date >= staleAt }
+
+    init(provider: Provider, plan: String?, lines: [MetricLine], notice: String? = nil, refreshedAt: Date = Date()) {
+        self.init(providerID: provider.id, displayName: provider.displayName, plan: plan, lines: lines, notice: notice,
+                  refreshedAt: refreshedAt)
+    }
+}
+
+struct RefreshFailure: Error, Hashable, Sendable {
+    enum Kind: Hashable, Sendable {
+        case rateLimited(retryAfter: TimeInterval?)
+        case unreachable
+        case refused
+    }
+
+    var message: String
+    var kind: Kind
+}
+
+extension RefreshFailure {
+    init(error: Error) {
+        let kind: Kind = switch error {
+        case ProviderError.rateLimited(let retryAfter): .rateLimited(retryAfter: retryAfter)
+        case is URLError, ProviderError.connectionFailed, ProviderError.unreachable: .unreachable
+        default: .refused
+        }
+        self.init(message: error.localizedDescription, kind: kind)
+    }
+}

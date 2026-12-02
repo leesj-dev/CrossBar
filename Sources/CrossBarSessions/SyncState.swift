@@ -1,0 +1,105 @@
+import Foundation
+
+/// What each folder held, and which sessions it had archived, after the last pass.
+public struct ArchiveMemory: Codable, Equatable, Sendable {
+    public var consensus: [String]
+    public var folders: [String: [String]]
+
+    public init(consensus: [String] = [], folders: [String: [String]] = [:]) {
+        self.consensus = consensus; self.folders = folders
+    }
+
+    private enum CodingKeys: String, CodingKey { case consensus, folders }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        consensus = try c.decodeIfPresent([String].self, forKey: .consensus) ?? []
+        folders = try c.decodeIfPresent([String: [String]].self, forKey: .folders) ?? [:]
+    }
+}
+
+/// The persisted memory of the session sync; the JSON keys match the original tool's `state.json`.
+public struct SyncState: Codable, Equatable, Sendable {
+    public var version: Int
+    public var known: [String: [String]]
+    /// Session id to the time (ms) it was seen deleted.
+    public var tombstones: [String: Double]
+    public var held: [String: [String]]
+    public var firstBackup: String?
+    public var lastChange: Double?
+    public var archive: ArchiveMemory?
+
+    public static let empty = SyncState()
+
+    public init(version: Int = 1, known: [String: [String]] = [:], tombstones: [String: Double] = [:],
+                held: [String: [String]] = [:], firstBackup: String? = nil, lastChange: Double? = nil,
+                archive: ArchiveMemory? = nil) {
+        self.version = version; self.known = known; self.tombstones = tombstones; self.held = held
+        self.firstBackup = firstBackup; self.lastChange = lastChange; self.archive = archive
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, known, tombstones, held, firstBackup, lastChange, archive }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        known = try c.decodeIfPresent([String: [String]].self, forKey: .known) ?? [:]
+        tombstones = try c.decodeIfPresent([String: Double].self, forKey: .tombstones) ?? [:]
+        held = try c.decodeIfPresent([String: [String]].self, forKey: .held) ?? [:]
+        firstBackup = try c.decodeIfPresent(String.self, forKey: .firstBackup)
+        lastChange = try c.decodeIfPresent(Double.self, forKey: .lastChange)
+        archive = try c.decodeIfPresent(ArchiveMemory.self, forKey: .archive)
+    }
+}
+
+/// Where the session sync reads Claude Desktop's folders and keeps its own files.
+public struct SessionSyncPaths: Sendable {
+    public var sessionsRoot: URL
+    public var mainLog: URL
+    public var stateDir: URL
+
+    public var stateFile: URL { stateDir.appendingPathComponent("state.json") }
+    public var lockFile: URL { stateDir.appendingPathComponent("lock") }
+    public var stagingDir: URL { stateDir.appendingPathComponent("staging", isDirectory: true) }
+    public var backupsDir: URL { stateDir.appendingPathComponent("backups", isDirectory: true) }
+    public var trashDir: URL { stateDir.appendingPathComponent("trash", isDirectory: true) }
+
+    public init(sessionsRoot: URL, mainLog: URL, stateDir: URL) {
+        self.sessionsRoot = sessionsRoot; self.mainLog = mainLog; self.stateDir = stateDir
+    }
+
+    public static func standard(home: URL) -> SessionSyncPaths {
+        let library = home.appendingPathComponent("Library", isDirectory: true)
+        let support = library.appendingPathComponent("Application Support", isDirectory: true)
+        return SessionSyncPaths(
+            sessionsRoot: support.appendingPathComponent("Claude/claude-code-sessions", isDirectory: true),
+            mainLog: library.appendingPathComponent("Logs/Claude/main.log"),
+            stateDir: support.appendingPathComponent("CrossBar/session-sync", isDirectory: true))
+    }
+}
+
+extension SyncState {
+    /// A missing file is an empty state. A file that does not parse is set aside and replaced by an empty
+    /// state: with nothing remembered, nothing counts as deleted, so starting over is safe.
+    public static func load(_ paths: SessionSyncPaths) throws -> SyncState {
+        let data: Data
+        do {
+            data = try Data(contentsOf: paths.stateFile)
+        } catch let error as NSError {
+            let posix = (error.userInfo[NSUnderlyingErrorKey] as? NSError).map { Int32($0.code) }
+            if error.code == NSFileReadNoSuchFileError || posix == ENOENT { return .empty }
+            throw error
+        }
+        if let state = try? JSONDecoder().decode(SyncState.self, from: data) { return state }
+        let ms = Int((Date().timeIntervalSince1970 * 1000).rounded())
+        let aside = paths.stateFile.deletingLastPathComponent().appendingPathComponent("state.json.corrupt-\(ms)")
+        try FileManager.default.moveItem(at: paths.stateFile, to: aside)
+        return .empty
+    }
+
+    public func save(_ paths: SessionSyncPaths) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try writePrivate(try encoder.encode(self), to: paths.stateFile)
+    }
+}

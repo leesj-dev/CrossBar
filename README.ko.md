@@ -1,0 +1,218 @@
+<p align="center"><img src="docs/images/icon.png" width="128" alt="CrossBar 아이콘" /></p>
+
+<h1 align="center">CrossBar</h1>
+
+<p align="center"><b>AI 코딩 도구의 사용 한도와 비용, 세션을 메뉴 막대에서 한 번에 확인하세요.</b></p>
+
+<p align="center"><a href="README.md">English</a> · 한국어</p>
+
+CrossBar는 Claude, Codex, Antigravity를 비롯한 AI 도구로 코딩하는 사람을 위한 macOS 메뉴 막대 앱입니다. 계정마다 사용 한도를 얼마나 썼는지 보여 주고, 그 사용량을 정가로 계산하면 얼마인지와 어떤 모델에 쓰였는지도 함께 보여 줍니다. 최근에 실행한 세션 목록도 확인할 수 있습니다. 모든 정보는 사용자의 Mac에서 읽으며, 외부로 업로드하지 않습니다.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><a href="docs/images/usage.png"><img src="docs/images/usage.png" alt="Usage 탭" /></a></td>
+    <td width="33%" valign="top"><a href="docs/images/models.png"><img src="docs/images/models.png" alt="Models 탭" /></a></td>
+    <td width="33%" valign="top"><a href="docs/images/sessions.png"><img src="docs/images/sessions.png" alt="Sessions 탭" /></a></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Usage</b>: 오늘, 어제, 최근 30일의 비용과 계정별 세션·주간 한도</td>
+    <td valign="top"><b>Models</b>: 모델별 비용이나 토큰을 일 단위 또는 시간 단위로 표시</td>
+    <td valign="top"><b>Sessions</b>: 최근 세션의 비용, 토큰, 모델을 프로젝트별 또는 도구별로 표시</td>
+  </tr>
+</table>
+
+## 왜 CrossBar인가
+
+### 시작하게 된 계기
+
+CrossBar는 [OpenUsage](https://github.com/robinebers/openusage)에서 출발했습니다. OpenUsage는 0.7.x까지 사용 한도 옆에 Cost 카드를 보여 주었고, 이 카드는 로컬에 남은 Claude Code와 Codex 기록을 정가로 계산한 비용을 표시했습니다. 그런데 0.8.0에서 이 카드가 사라지고 사용 한도만 남았습니다. 이 점이 아쉬워서, CrossBar는 OpenUsage 0.8의 제공자와 사용 한도에 0.7의 Cost 카드를 다시 합쳤습니다.
+
+여기에 더해, 메뉴 막대에서 한눈에 보기에는 아직 부족했던 기능을 추가했습니다.
+
+- **Models 탭**: 같은 개발자가 만든 사용량 대시보드인 [Chronicles](https://github.com/leesj-dev/Chronicles)에서는 사용량이 어떤 모델에 쓰였는지 날짜별로 쉽게 확인할 수 있습니다. Models 탭은 이 화면을 메뉴 막대로 가져왔기 때문에, 대시보드를 따로 열지 않아도 됩니다.
+- **Sessions 탭**: 세션마다 토큰을 얼마나 썼고 비용이 얼마인지, 그리고 지금 어떤 세션이 실행 중인지를 한 목록에서 관리할 수 있습니다.
+
+### 기존 도구가 놓치는 부분
+
+- **한도만 보여 주고 비용은 보여 주지 않습니다.** 사용 한도를 보여 주는 메뉴 막대 앱은 요금제의 남은 양을 알려 주지만, 그 사용량이 얼마어치였는지, 어떤 모델에 쓰였는지는 알려 주지 않습니다.
+- **비용만 보여 주고 한도는 보여 주지 않습니다.** 로컬 기록으로 비용을 계산하는 도구는 터미널이나 브라우저에서 따로 실행되기 때문에, 실제로 신경 쓰는 사용 한도와 떨어져 있습니다. 또한 상당수는 모든 요청에 기본 단가 하나만 적용하므로, 긴 컨텍스트 구간이나 fast 모드 같은 할증과 무료 요청을 반영하지 못합니다.
+- **Claude 계정마다 세션 목록이 따로 있습니다.** Claude 데스크톱 앱은 계정별로 세션 목록을 따로 보관합니다. 그래서 계정을 바꾸면 다른 계정에서 만든 세션이 목록에서 사라집니다.
+
+### CrossBar가 다른 점
+
+- **한도와 비용을 한 패널에서 보여 줍니다.** 추가한 모든 계정에 대해 세션 한도와 주간 한도가 사용 비용과 나란히 표시됩니다. 메뉴 막대에도 계정별 한도가 바로 표시되므로, 패널을 열어야 하는 경우가 많지 않습니다.
+- **공개된 요금 체계를 그대로 따릅니다.** 모든 요청에 긴 컨텍스트 구간, 1시간 캐시 쓰기, priority 구간 단가를 적용합니다. tokscale-core가 다루지 않는 규칙도 추가로 반영합니다: Claude fast 모드, Codex Ultrafast와 GPT-5.5 Fast, 무료인 Codex 자동 리뷰, 피크 시간 외에 절반 가격인 DeepSeek API가 여기에 해당합니다. 가격을 알 수 없는 사용량은 추정하지 않고, 따로 집계해서 표시합니다.
+- **여러 도구를 한 화면에 모읍니다.** Claude Code, Codex, Antigravity, Copilot, OpenCode, Grok의 로컬 기록을 함께 집계합니다. Amp, Cursor, Devin, Muse Code, Ollama, OpenRouter, Z.ai의 사용 한도도 표시합니다.
+- **Claude 세션 목록을 계정 사이에서 하나로 맞춥니다.** CrossBar가 실행되는 동안에는 Claude 데스크톱 앱의 세션 목록이 모든 계정에서 같게 유지됩니다. 처음 변경하기 전에 폴더를 백업하고, 삭제된 세션은 휴지통 폴더로 옮기며, 한꺼번에 많이 삭제되면 사용자가 확인할 때까지 보류합니다.
+- **로컬에서만 동작합니다.** 기록은 Mac 안에서만 읽고, 로그인 정보는 macOS 키체인에 보관합니다. Privacy Mode를 켜면 스크린샷과 화면 녹화에서 사용량과 계정 이름이 가려집니다.
+
+## 빠른 시작
+
+CrossBar는 macOS 15 이상이 필요하며, Apple silicon과 Intel Mac에서 모두 실행됩니다.
+
+### 앱 내려받기
+
+1. [Releases](https://github.com/leesj-dev/CrossBar/releases/latest)에서 `CrossBar-<version>.dmg`를 내려받습니다.
+2. DMG를 열고 **CrossBar**를 Applications 폴더로 끌어다 놓습니다.
+3. CrossBar를 실행합니다. CrossBar는 메뉴 막대에 나타나며, Dock 아이콘은 없습니다.
+
+CrossBar는 Apple Developer ID로 서명하거나 공증하지 않았기 때문에, 처음 실행할 때 macOS가 실행을 막습니다. 다음 두 가지 방법 중 하나로 허용할 수 있습니다.
+
+- 한 번 실행을 시도한 뒤 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
+- 터미널에서 다운로드 격리 속성을 제거합니다.
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/CrossBar.app
+  ```
+
+CrossBar는 하루에 한 번 업데이트를 확인하고, 설치하기 전에 먼저 묻습니다. 패널의 ⋯ 메뉴에 있는 **Check for Updates…**를 누르면 바로 확인하고, **Settings → Advanced → Updates**에서 자동 확인을 끌 수 있습니다. 업데이트는 설치 전에 CrossBar의 업데이트 키로 검증됩니다. 모든 릴리스는 같은 인증서로 서명되므로, 업데이트한 뒤에도 macOS가 CrossBar의 키체인 접근 권한을 유지합니다.
+
+### 직접 서명해서 빌드하기
+
+내려받은 앱을 허용하고 싶지 않다면, 자신의 Mac에서 직접 빌드할 수 있습니다. 직접 빌드하고 서명한 앱은 경고 없이 실행됩니다.
+
+다음이 필요합니다.
+
+- Xcode 26 (Swift 6.2 툴체인과, 앱 아이콘을 컴파일하는 `actool`이 필요합니다)
+- [rustup](https://rustup.rs)으로 설치한 Rust (`brew install rustup`). 빌드할 때 `engine/rust-toolchain.toml`에 지정된 툴체인을 사용합니다.
+
+```sh
+git clone https://github.com/leesj-dev/CrossBar.git
+cd CrossBar
+script/make_signing_identity.sh
+script/build_dmg.sh --local
+open dist/release/CrossBar-*.dmg
+```
+
+- `make_signing_identity.sh`는 로그인 키체인에 자체 서명 코드 서명 인증서 "CrossBar Self-Signed"를 만듭니다. 인증서는 한 번만 만들어지고 이후 빌드에서 계속 재사용되므로, 다시 빌드해도 macOS가 CrossBar의 키체인 접근 권한을 유지합니다.
+- `build_dmg.sh --local`은 유니버설 앱을 빌드하고, 그 인증서로 서명한 뒤 DMG로 묶습니다.
+
+첫 빌드에서는 tokscale-core와 Swift 패키지를 내려받기 때문에 몇 분이 걸립니다. `--local`로 빌드한 앱은 업데이트를 확인하지 않으므로, 업데이트하려면 저장소를 pull한 뒤 같은 명령을 다시 실행합니다.
+
+### 처음 사용하기
+
+1. 메뉴 막대의 CrossBar 아이콘을 누르거나, **Settings → General → Global Shortcut**에 지정한 단축키를 누릅니다.
+2. Usage 탭의 Cost 카드는 로컬 기록만으로 동작하므로, 로그인하지 않아도 바로 표시됩니다.
+3. 사용 한도를 보려면 **Add Account**를 누르고 Claude, ChatGPT 또는 다른 제공자에 로그인합니다.
+
+## 기능
+
+### Usage 탭
+
+- **Cost 카드**: Today, Yesterday, 30 Days의 사용량을 Cost, Cost/MTok, Tokens 중 하나로 보여 줍니다.
+- **사용 한도 카드**: 계정마다 하나씩 표시되며, 세션 한도와 주간 한도, 각 한도가 초기화되는 시각을 보여 줍니다.
+- **메뉴 막대**: **Settings → Display → Menu Bar Icons**에서 체크한 계정은 제공자 마크 옆에 세션 한도와 주간 한도를 표시합니다. 한 제공자에 계정이 여러 개 있으면, 마크에 계정 이름의 첫 글자가 붙습니다.
+
+CrossBar는 계정을 전환하지 않습니다. 다른 계정을 쓰려면 Claude 앱이나 Codex 앱에서 직접 그 계정으로 로그인합니다.
+
+### Models 탭
+
+- 지표와 기간(7일, 30일, 90일, 전체)을 고를 수 있습니다.
+- 합계와 일평균, 일별 누적 막대 차트, 모델 목록을 보여 줍니다.
+- 모델을 누르면 차트에서 숨기거나 다시 표시합니다. 날짜를 누르면 그날을 시간 단위로 보여 주고, 뒤로 가기 버튼이나 Esc를 누르면 일별 화면으로 돌아갑니다.
+
+### Sessions 탭
+
+- 최근 세션마다 비용, 토큰, 마지막으로 사용한 모델을 보여 주고, 아직 실행 중인 세션에는 표시를 붙입니다.
+- 세션을 프로젝트별 또는 도구별로 묶을 수 있습니다.
+- 세션을 우클릭하면 resume 명령을 복사하거나, 프로젝트 폴더를 Finder에서 열 수 있습니다.
+- 하단에는 Claude 세션 목록 동기화 상태가 표시되며, Pause와 Resume으로 동기화를 멈추거나 다시 시작할 수 있습니다.
+
+### Settings
+
+General(Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, 화면 모드), Display, Alerts, Advanced(Privacy Mode, 업데이트, 명령줄 도구, 로그 수준)로 구성되어 있습니다.
+
+## 지원하는 도구
+
+### 로컬 기록 (비용, Models, Sessions)
+
+Claude Code, Codex, Antigravity, Copilot, OpenCode, Grok의 기록을 읽습니다.
+
+Copilot 기록에는 Chronicles와 마찬가지로 tokscale-core가 건너뛰는 VS Code Chat 요청도 포함됩니다. 토큰 수 없이 저장된 요청은 Requests 합계에만 더해지며, 가격이 없는 사용량으로 집계됩니다.
+
+Finder에서 실행한 앱은 셸에서 export한 `CLAUDE_CONFIG_DIR`이나 `CODEX_HOME`을 알 수 없기 때문에, `~/.claude`와 `~/.codex`를 읽습니다. 명령줄 도구는 이 환경 변수를 따릅니다.
+
+### 사용 한도
+
+Claude와 ChatGPT에 더해, OpenUsage 0.8에서 가져온 다음 제공자의 한도를 표시합니다.
+
+| 제공자      | 로그인 방식                                                                      |
+| ----------- | -------------------------------------------------------------------------------- |
+| Amp         | 브라우저 로그인                                                                  |
+| Antigravity | 브라우저에서 Google 로그인                                                       |
+| Copilot     | GitHub 로그인(github.com 또는 GHE.com 도메인), 또는 조직 이름과 결제 정보용 토큰 |
+| Cursor      | 브라우저 로그인                                                                  |
+| Devin       | 브라우저 로그인                                                                  |
+| Grok        | 브라우저 로그인                                                                  |
+| Muse Code   | 브라우저 로그인                                                                  |
+| Ollama      | API 키                                                                           |
+| OpenCode    | OpenCode Console 로그인                                                          |
+| OpenRouter  | API 키 (Management 키는 계정 잔액을, 일반 키는 그 키의 한도를 보여 줍니다)       |
+| Z.ai        | API 키                                                                           |
+
+API 키와 토큰은 키체인에 보관합니다. 이 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 녹화된 응답으로 작성한 테스트로만 동작을 검증했습니다.
+
+## 비용 계산 방식
+
+표시되는 비용은 정가로 계산한 추정치이며, 실제로 청구된 금액이 아닙니다. 사용량 엔진 `crossbar-engine`([engine/](engine/README.md))이 기록을 읽고, [tokscale-core](https://github.com/junhoyeo/tokscale)로 모든 요청의 가격을 계산합니다.
+
+- 단가는 LiteLLM, OpenRouter, models.dev에서 가져옵니다. 도구가 직접 기록한 비용이 있으면 그 값을 그대로 사용합니다.
+- tokscale-core가 다루지 않는 단가 규칙은 출처와 함께 [engine/src/rules.rs](engine/src/rules.rs)에 정리되어 있습니다.
+- 가격을 알 수 없는 요청은 토큰에는 포함하지만 비용에는 포함하지 않으며, Cost 카드와 Models 탭에 가격이 없는 사용량이 있다고 표시합니다.
+- 사용한 날짜와 관계없이 현재 단가를 적용합니다. 단가는 앱이 실행되는 동안 내려받아 `~/Library/Application Support/CrossBar/engine/`에 저장합니다. 처음 실행할 때 네트워크에 연결되어 있지 않으면, 단가를 내려받을 때까지 비용이 표시되지 않습니다.
+
+## Claude 세션 목록 동기화
+
+CrossBar가 실행되는 동안에는 Claude 데스크톱 앱이 계정별로 보관하는 세션 폴더를 지켜보면서, 모든 계정의 목록을 같게 맞춥니다.
+
+- 한 계정에만 있는 세션은 다른 계정에도 만들어집니다. 사본끼리 내용이 다르면 가장 최근 것을 기준으로 맞춥니다.
+- 한 계정에서 세션을 보관하거나 보관을 해제하면, 다른 계정에도 똑같이 적용됩니다.
+- 세션을 몇 개 삭제하면 다른 계정에서도 삭제됩니다. 이때 세션은 완전히 지워지지 않고 `session-sync/trash/`로 옮겨집니다. 한 계정에서 세션이 한꺼번에 5개를 넘게 사라지면 CrossBar가 삭제를 보류하고, Sessions 탭에서 Delete Everywhere(실행 전에 다시 확인합니다)나 Bring Back을 고를 수 있습니다.
+- Claude가 실행 중일 때도 새 세션은 열려 있는 계정에 바로 추가됩니다. 다만 그 계정에 이미 있는 기록은 Claude가 종료될 때까지 덮어쓰거나 삭제하지 않습니다.
+- 처음 변경하기 전에 세션 폴더를 `session-sync/backups/`에 복사합니다. 폴더 구조가 예상과 다르면 추측해서 진행하지 않고, 동기화를 멈춘 뒤 그 사실을 알립니다.
+- Sessions 탭에서 Pause를 누르면 Resume을 누를 때까지 동기화하지 않습니다.
+
+동기화 상태와 백업, 휴지통은 `~/Library/Application Support/CrossBar/session-sync/`에 있습니다.
+
+제약 사항은 다음과 같습니다.
+
+- CrossBar가 실행되는 동안에는 같은 폴더를 동기화하는 다른 도구나 CrossBar의 두 번째 사본을 함께 실행하지 마세요.
+- SSH 환경은 아직 계정 사이에서 복사하지 않습니다. 다른 계정으로 복사된 SSH 세션을 쓰려면 그 계정에 환경을 직접 추가해야 할 수 있습니다.
+- Codex 세션은 동기화하지 않습니다. Codex 데스크톱 앱이 이미 Mac에 있는 모든 계정의 세션을 보여 주기 때문입니다. Sessions 탭에서 복사하는 `codex resume <id>` 명령은 어느 계정의 세션이든 열 수 있습니다.
+
+## 명령줄 도구
+
+**Settings → Advanced → Terminal Helper → Install…** 을 누르면 명령줄 도구가 `crossbar`로 설치됩니다.
+
+```text
+crossbar [provider]
+crossbar usage [--json] [--timezone <IANA name>]
+```
+
+- `crossbar`는 앱이 마지막으로 가져온 사용 한도를 JSON으로 출력합니다.
+- `crossbar usage`는 로컬 기록을 읽어 요약을 출력하고, `--json`을 붙이면 전체 보고서를 출력합니다. 앱이 마지막으로 가져온 단가로 계산하며, 네트워크와 키체인은 사용하지 않습니다.
+
+## 개인정보
+
+- 코딩 도구의 기록은 Mac 안에서만 읽으며, 업로드하지 않습니다.
+- 단가를 가져올 때는 공개된 가격표만 내려받으며, 사용자에 대한 정보는 보내지 않습니다.
+- 업데이트를 확인할 때는 GitHub에서 appcast를 내려받습니다. Sparkle의 시스템 프로필은 보내지 않습니다.
+- 계정 로그인 정보는 macOS 키체인에 보관합니다.
+- Privacy Mode를 켜면 화면이 캡처되는 동안 사용량과 계정 이름을 가립니다.
+
+## 개발
+
+개발용 빌드, 테스트 실행, 릴리스 절차는 [docs/development.md](docs/development.md)에 정리되어 있습니다.
+
+## 라이선스
+
+[MIT](LICENSE)
+
+CrossBar는 다음 프로젝트를 바탕으로 만들어졌습니다.
+
+- [OpenUsage](https://github.com/robinebers/openusage) (Robin Ebers, MIT): 제공자별 사용 한도를 읽는 코드를 가져왔습니다. CrossBar는 독립적인 프로젝트이며, OpenUsage와 제휴하거나 보증을 받지 않았습니다.
+- [tokscale-core](https://github.com/junhoyeo/tokscale) (Junho Yeo, MIT): 로컬 기록을 해석하고 요청마다 가격을 계산합니다.
+- [Chronicles](https://github.com/leesj-dev/Chronicles) (MIT): 같은 개발자가 만든 사용량 대시보드로, 로그 해석과 모델 이름 규칙, Models 차트를 가져왔습니다.
+- [Sparkle](https://sparkle-project.org) (MIT): 업데이트를 설치합니다.
+
+포함된 모든 코드의 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.

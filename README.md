@@ -1,0 +1,218 @@
+<p align="center"><img src="docs/images/icon.png" width="128" alt="CrossBar icon" /></p>
+
+<h1 align="center">CrossBar</h1>
+
+<p align="center"><b>Your AI coding limits, costs and sessions, one click away in the menu bar.</b></p>
+
+<p align="center">English · <a href="README.ko.md">한국어</a></p>
+
+CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigravity, and other AI tools. It shows how much of each account's usage limit you have used. It also shows what your usage would cost at list prices and which models it went to. Finally, it lists the sessions you ran. Everything is read from your own Mac; nothing is uploaded.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><a href="docs/images/usage.png"><img src="docs/images/usage.png" alt="Usage tab" /></a></td>
+    <td width="33%" valign="top"><a href="docs/images/models.png"><img src="docs/images/models.png" alt="Models tab" /></a></td>
+    <td width="33%" valign="top"><a href="docs/images/sessions.png"><img src="docs/images/sessions.png" alt="Sessions tab" /></a></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Usage</b>: today's, yesterday's and the last 30 days' cost, and the session and weekly limits of every account</td>
+    <td valign="top"><b>Models</b>: cost or tokens per model, day by day or hour by hour</td>
+    <td valign="top"><b>Sessions</b>: recent sessions with their cost, tokens and model, by project or by tool</td>
+  </tr>
+</table>
+
+## Why CrossBar
+
+### How it started
+
+CrossBar began with [OpenUsage](https://github.com/robinebers/openusage). Up to 0.7.x, OpenUsage showed a Cost card next to the usage limits, with the list-price cost of your local Claude Code and Codex history. In 0.8.0 the card was gone, and only the limits were left. CrossBar puts the two back together: the providers and usage limits of OpenUsage 0.8, with the Cost card of 0.7.
+
+Then it adds what a glance at the menu bar was still missing:
+
+- **Models tab.** [Chronicles](https://github.com/leesj-dev/Chronicles), a usage dashboard by the same author, makes it easy to see which models your usage went to, day by day. The Models tab brings that view into the menu bar, so you don't need to open a separate dashboard.
+- **Sessions tab.** It shows how many tokens each session used and what it would cost, and which sessions are still running, so you can keep track of them in one list.
+
+### What other tools leave out
+
+- **Limits without costs.** Menu bar apps for usage limits tell you how much of a plan is left, but not what that usage was worth or which models it went to.
+- **Costs without limits.** Tools that price your local history run in a terminal or a browser, apart from the limits you are actually watching. Many of them also price every request at a single base rate. They miss long-context tiers, fast modes and other surcharges, and free requests.
+- **One session list per Claude account.** The Claude desktop app keeps a separate session list for each account. After you switch accounts, the sessions from the other one are gone from the list.
+
+### What CrossBar does instead
+
+- **Limits and costs in one panel.** Session and weekly limits sit beside the cost of your usage, for every account you add. The menu bar itself shows each account's limits, so you rarely need to open the panel.
+- **Prices that follow the published rates.** Every request is priced with long-context tiers, 1-hour cache writes and priority tiers. The rules tokscale-core leaves out are added on top: Claude fast mode, Codex Ultrafast and GPT-5.5 Fast, free Codex auto-review, and DeepSeek's half price outside peak hours. Usage without a known price is counted and flagged, never guessed.
+- **Many tools, one view.** Local history from Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok is counted together. Usage limits are also shown for Amp, Cursor, Devin, Muse Code, Ollama, OpenRouter and Z.ai.
+- **One Claude session list across accounts.** While CrossBar runs, it keeps the Claude desktop app's session lists the same in every account. It backs up the folder first, moves deleted sessions to a trash folder, and holds large deletions until you confirm them.
+- **Local and private.** History is read on your Mac, credentials stay in the macOS Keychain, and Privacy Mode hides usage and account names from screenshots and screen recordings.
+
+## Quick start
+
+CrossBar needs macOS 15 or later and runs on Apple silicon and Intel Macs.
+
+### Download the app
+
+1. Download `CrossBar-<version>.dmg` from [Releases](https://github.com/leesj-dev/CrossBar/releases/latest).
+2. Open it and drag **CrossBar** into Applications.
+3. Open CrossBar. It appears in the menu bar and has no Dock icon.
+
+CrossBar is not signed with an Apple Developer ID or notarized, so macOS blocks it the first time you open it. To allow it, either:
+
+- try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**, or
+- remove the download quarantine flag in Terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/CrossBar.app
+  ```
+
+CrossBar checks for updates once a day and asks before installing one. **Check for Updates…** in the panel's ⋯ menu checks right away, and **Settings → Advanced → Updates** turns the daily check off. Updates are verified with CrossBar's update key before they are installed. Every release is signed with the same certificate, so macOS keeps CrossBar's Keychain access after an update.
+
+### Build and sign it yourself
+
+If you would rather not allow a downloaded app, build CrossBar on your own Mac. A copy you build and sign yourself opens without the warning.
+
+You need:
+
+- Xcode 26, for its Swift 6.2 toolchain and `actool`, which compiles the app icon
+- Rust through [rustup](https://rustup.rs) (`brew install rustup`); the build picks the toolchain pinned in `engine/rust-toolchain.toml`
+
+```sh
+git clone https://github.com/leesj-dev/CrossBar.git
+cd CrossBar
+script/make_signing_identity.sh
+script/build_dmg.sh --local
+open dist/release/CrossBar-*.dmg
+```
+
+- `make_signing_identity.sh` creates a self-signed code signing certificate, "CrossBar Self-Signed", in your login keychain. It is created only once; later builds reuse it, so macOS keeps CrossBar's Keychain access across rebuilds.
+- `build_dmg.sh --local` builds a universal app, signs it with that certificate, and packs it into a DMG.
+
+The first build downloads tokscale-core and the Swift packages, and takes several minutes. A copy built with `--local` never checks for updates; pull and run the same commands to update it.
+
+### First steps
+
+1. Click the CrossBar icon in the menu bar, or press the shortcut set in **Settings → General → Global Shortcut**.
+2. The Cost card on the Usage tab works right away, from your local history, with no sign-in.
+3. To see usage limits, click **Add Account** and sign in to Claude, ChatGPT or another provider.
+
+## Features
+
+### Usage tab
+
+- **Cost card**: Today, Yesterday and 30 Days, shown as Cost, Cost/MTok or Tokens.
+- **Usage-limit cards**: one per account, with its session and weekly limits and when they reset.
+- **Menu bar**: every account checked under **Settings → Display → Menu Bar Icons** shows its session and weekly limits beside the provider's mark. When a provider has more than one account, the mark carries the first letter of the account's name.
+
+CrossBar does not switch accounts. To use another account, sign in to it in the Claude or Codex app itself.
+
+### Models tab
+
+- Choose the metric and the range (7 days, 30 days, 90 days or All time).
+- See the total with its daily average, a daily stacked-bar chart, and the model list.
+- Click a model to hide or show it. Click a day to see it hour by hour; the back chevron or Esc returns to the days.
+
+### Sessions tab
+
+- Recent sessions with each one's cost, tokens and latest model, and an indicator on the ones still running.
+- Group them by project or by tool.
+- Right-click a session to copy its resume command or show its project in Finder.
+- The footer shows the Claude session list sync, with Pause and Resume.
+
+### Settings
+
+General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts, and Advanced (Privacy Mode, updates, the command line tool, log level).
+
+## Supported tools
+
+### Local history (costs, Models and Sessions)
+
+Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok.
+
+Copilot's history includes the VS Code Chat requests tokscale-core skips, as in Chronicles. Requests stored without token counts add to the Requests total only, and count as unpriced.
+
+An app opened from Finder does not see `CLAUDE_CONFIG_DIR` or `CODEX_HOME` exported in a shell, so it reads `~/.claude` and `~/.codex`. The command line tool honours the variables.
+
+### Usage limits
+
+Claude and ChatGPT, plus these providers ported from OpenUsage 0.8:
+
+| Provider    | Sign-in                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| Amp         | Browser sign-in                                                                                 |
+| Antigravity | Google sign-in in the browser                                                                   |
+| Copilot     | GitHub sign-in (github.com or a GHE.com domain), or an organization and a token for its billing |
+| Cursor      | Browser sign-in                                                                                 |
+| Devin       | Browser sign-in                                                                                 |
+| Grok        | Browser sign-in                                                                                 |
+| Muse Code   | Browser sign-in                                                                                 |
+| Ollama      | API key                                                                                         |
+| OpenCode    | OpenCode Console sign-in                                                                        |
+| OpenRouter  | API key (a Management key shows the account's balance; a standard key shows its own limits)     |
+| Z.ai        | API key                                                                                         |
+
+API keys and tokens are stored in the Keychain. These providers have not been checked with live accounts yet; their behavior is covered by the tests OpenUsage wrote against recorded responses.
+
+## How costs are counted
+
+Costs are estimates at list prices, not what you were billed. The usage engine, `crossbar-engine` ([engine/](engine/README.md)), reads the history and prices every request with [tokscale-core](https://github.com/junhoyeo/tokscale).
+
+- Rates come from LiteLLM, OpenRouter and models.dev. A cost the tool recorded itself is used as it is.
+- The rates tokscale-core leaves out are listed with their sources in [engine/src/rules.rs](engine/src/rules.rs).
+- A request without a price counts toward tokens but not cost, and the Cost card and the Models tab say that some usage is unpriced.
+- Rates are today's, whatever the day of the usage. They are fetched while the app runs and cached in `~/Library/Application Support/CrossBar/engine/`. Without a network on the very first launch, costs stay unpriced until the rates arrive.
+
+## Claude session list sync
+
+While CrossBar runs, it watches the Claude desktop app's per-account session folders and makes them agree:
+
+- A session that exists in one account is created in the others. When copies differ, the newest one wins.
+- Archiving or unarchiving a session in one account applies to the others.
+- Deleting a few sessions removes them from the others too. They are moved to `session-sync/trash/`, not erased. If more than 5 vanish from one account at once, CrossBar holds them, and the Sessions tab offers Delete Everywhere, which asks first, or Bring Back.
+- While Claude is running, new sessions are added to its open account right away. Existing records in that account are not overwritten or removed until Claude quits.
+- Before its first change, CrossBar copies the sessions folder to `session-sync/backups/`. If the folder layout is not what it expects, it stops and says so instead of guessing.
+- Pause in the Sessions tab stops syncing until you choose Resume.
+
+Its state, backups and trash live in `~/Library/Application Support/CrossBar/session-sync/`.
+
+Limits:
+
+- Don't run another tool that syncs the same folders while CrossBar runs, or a second copy of CrossBar.
+- SSH environments are not copied between accounts yet. An SSH session copied to another account may need its environment added there.
+- Codex sessions are not synced, because the Codex desktop app already lists the sessions of every account on the Mac. `codex resume <id>`, the command the Sessions tab copies, opens a session from any account.
+
+## Command line
+
+**Settings → Advanced → Terminal Helper → Install…** adds the command line tool as `crossbar`:
+
+```text
+crossbar [provider]
+crossbar usage [--json] [--timezone <IANA name>]
+```
+
+- `crossbar` prints the usage limits the app last fetched, as JSON.
+- `crossbar usage` reads your local history and prints a summary, or a full report with `--json`. It prices with the rates the app last fetched, never uses the network and does not read the Keychain.
+
+## Privacy
+
+- Your coding tools' history is read on your Mac and never uploaded.
+- The price fetch downloads public price lists and sends nothing about you.
+- The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
+- Account credentials stay in the macOS Keychain.
+- Privacy Mode hides usage and account names while the screen is being captured.
+
+## Development
+
+Building a development copy, running the tests and the release steps are in [docs/development.md](docs/development.md).
+
+## License
+
+[MIT](LICENSE).
+
+CrossBar builds on these projects:
+
+- [OpenUsage](https://github.com/robinebers/openusage) by Robin Ebers (MIT): CrossBar includes its code for the provider usage limits. CrossBar is an independent project and is not affiliated with or endorsed by OpenUsage.
+- [tokscale-core](https://github.com/junhoyeo/tokscale) by Junho Yeo (MIT) parses local history and prices each request.
+- [Chronicles](https://github.com/leesj-dev/Chronicles) (MIT), a usage dashboard by the same author: its log parsing, model naming and Models chart were ported to CrossBar.
+- [Sparkle](https://sparkle-project.org) (MIT) installs updates.
+
+The licenses of all bundled code are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
