@@ -33,10 +33,4 @@ final class CostCardTests: XCTestCase {
         XCTAssertEqual(MetricFormatter.number(12_000, kind: .count, style: .row), "12.0K")
         XCTAssertEqual(MetricFormatter.costPerMtok(4, style: .full), "$4.00/MTok")
     }
-
-    func test_infoTooltipNamesThePriceSources() {
-        let tooltip = CostCard.infoTooltip
-        XCTAssertTrue(tooltip.contains("(LiteLLM, OpenRouter and models.dev)"), tooltip)
-        XCTAssertTrue(tooltip.hasSuffix("Models without a published price count toward tokens only."))
-    }
 }

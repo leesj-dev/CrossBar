@@ -7,6 +7,8 @@ struct Provider: Identifiable, Hashable {
     var organization: String? = nil
     /// The GHE.com domain a Copilot account signs in at; github.com accounts have none.
     var domain: String? = nil
+    var antigravityProfileID: UUID? = nil
+    var needsAntigravitySignIn: Bool { kind == .antigravity && antigravityProfileID == nil }
     /// The letter of the account's name on its menu bar mark. `WidgetRegistry` sets it for every account of a kind with several.
     var badge: String? = nil
 
@@ -20,12 +22,12 @@ struct Provider: Identifiable, Hashable {
 
     var accountName: String {
         guard let accountLabel, !accountLabel.isEmpty else { return displayName }
-        return accountLabel
+        return kind.accountName(accountLabel)
     }
 
     var fullName: String {
         guard let label = labelBesideName else { return displayName }
-        return "\(displayName) · \(label)"
+        return "\(displayName) · \(kind.accountName(label))"
     }
 
     var labelBesideName: String? {

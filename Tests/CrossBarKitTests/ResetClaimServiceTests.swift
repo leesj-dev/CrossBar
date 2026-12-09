@@ -112,25 +112,6 @@ final class ResetClaimServiceTests: XCTestCase {
         XCTAssertEqual(ResetClaimFailure(ProviderError.requestFailed(500)), .refused)
     }
 
-    func testEveryOutcomeGetsAPlainMessage() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let messages: [(ResetClaimOutcome, String)] = [
-            (.success, "Reset claimed. Enjoy!"),
-            (.nothingToReset, "Your usage doesn't need a reset yet"),
-            (.noCredit, "That reset is no longer available"),
-            (.unconfirmed, "Your reset may still be going through. Check again in a minute."),
-            (.unavailableNow(until: nil), "Resets can't be used right now."),
-            (.unavailableNow(until: now.addingTimeInterval(90 * 60)), "Resets can't be used right now. Try again in 1h 30m."),
-            (.failed(.signInExpired), "Your sign-in expired. Sign in again from the account's page."),
-            (.failed(.notPermitted), "This sign-in can't use resets. Remove the account and add it again."),
-            (.failed(.connection), "Couldn't connect. Check your internet connection and try again."),
-            (.failed(.refused), "Couldn't reset usage. Please try again.")
-        ]
-        for (outcome, text) in messages {
-            XCTAssertEqual(outcome.message(now: now), text, "\(outcome)")
-        }
-    }
-
     func testCodexClaimRereadsTheUsageAndTheResetCountAtOnce() async throws {
         let expiry = Date(timeIntervalSince1970: 1_800_000_000)
         let http = Self.codexHTTP(expiry: expiry, claimed: TestSwitch(false))

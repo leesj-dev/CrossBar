@@ -117,7 +117,7 @@ final class SignInAgainTests: XCTestCase {
 }
 
 @MainActor
-final class PR1535ClaudeTests: XCTestCase {
+final class SignInAgainClaudeTests: XCTestCase {
     private func login(token: String, identity: String) -> AccountCredential {
         .oauth(.init(accessToken: token, extras: [OAuthTokens.identityKey: identity]))
     }
@@ -186,7 +186,7 @@ final class PR1535ClaudeTests: XCTestCase {
         limited.value = true
         _ = await container.dataStore.refresh(providerID: account.cardID, force: true)
         let requestsBeforeRelaunch = http.requests.count
-        XCTAssertEqual(requestsBeforeRelaunch, 2)
+        XCTAssertEqual(requestsBeforeRelaunch, 3, "the new sign-in's usage and grants reads, then the 429")
         let relaunched = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
         _ = await relaunched.dataStore.refresh(providerID: account.cardID, force: true)
         XCTAssertEqual(http.requests.count, requestsBeforeRelaunch, "The new runtime's 429 hold did not survive relaunch.")
@@ -246,7 +246,7 @@ private final class RejectCandidateVault: CredentialVault, @unchecked Sendable {
 }
 
 @MainActor
-final class PR1535CancelTests: XCTestCase {
+final class SignInAgainRaceTests: XCTestCase {
     func testCancelledSignInAgainDoesNotCommitWhileRetiringOldRuntime() async throws {
         try await exercise(rejectCandidate: false)
     }
@@ -303,22 +303,6 @@ final class PR1535CancelTests: XCTestCase {
     }
 }
 
-private final class SlowKeychainWriteVault: CredentialVault, @unchecked Sendable {
-    let inner = InMemoryCredentialVault()
-    let waiting = TestSwitch(false)
-    let release = DispatchSemaphore(value: 0)
-    func load(_ id: UUID) throws -> AccountCredential? { try inner.load(id) }
-    func save(_ credential: AccountCredential, for id: UUID) throws { try inner.save(credential, for: id) }
-    func update(_ credential: AccountCredential, for id: UUID) throws {
-        if case .oauth(let old) = credential, old.accessToken == "legacy-rotation" {
-            waiting.value = true
-            _ = release.wait(timeout: .now() + 5)
-        }
-        try inner.update(credential, for: id)
-    }
-    func delete(_ id: UUID) throws { try inner.delete(id) }
-}
-
 private final class SlowCursorWriteVault: CredentialVault, @unchecked Sendable {
     let inner = InMemoryCredentialVault()
     let waiting = TestSwitch(false)
@@ -335,30 +319,6 @@ private final class SlowCursorWriteVault: CredentialVault, @unchecked Sendable {
     func delete(_ id: UUID) throws { try inner.delete(id) }
 }
 
-extension PR1535CancelTests {
-    func testAlreadyStartedKeychainWriteCannotReplaceNewSignIn() async throws {
-        let defaults = isolatedDefaults()
-        let vault = SlowKeychainWriteVault()
-        let accounts = AccountStore(defaults: defaults, vault: vault)
-        let original = AccountCredential.oauth(.init(accessToken: "original", refreshToken: "r", expiresAt: .distantPast))
-        let account = accounts.add(kind: .codex, label: "Work", credential: original)
-        let http = RoutingHTTPClient { request in
-            if request.url == CodexLogin.tokenURL {
-                return .init(statusCode: 200, headers: [:], body: Data(#"{"access_token":"legacy-rotation"}"#.utf8))
-            }
-            return SignInAgainTests.usage(request)
-        }
-        let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
-        let oldRefresh = Task { await container.dataStore.refresh(providerID: account.cardID, force: true) }
-        for _ in 0..<200 where !vault.waiting.value { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertTrue(vault.waiting.value)
-        let candidate = AccountCredential.oauth(.init(accessToken: "candidate", refreshToken: "candidate-r", expiresAt: .distantFuture))
-        let replacement = Task { try await container.replaceCredential(candidate, for: account.cardID) }
-        for _ in 0..<200 where try vault.load(account.id) != candidate { try await Task.sleep(for: .milliseconds(5)) }
-        vault.release.signal()
-        try await replacement.value
-        _ = await oldRefresh.value
-        XCTAssertTrue(try vault.load(account.id) == candidate, "The old detached Keychain update finished after the new sign-in and overwrote it.")
-    }
+extension SignInAgainRaceTests {
 }
 

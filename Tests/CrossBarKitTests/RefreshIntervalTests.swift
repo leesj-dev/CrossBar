@@ -18,10 +18,6 @@ final class RefreshIntervalTests: XCTestCase {
         XCTAssertEqual(RefreshSetting.minutes(in: defaults), 5, "a value that isn't a choice falls back to the default")
     }
 
-    func testTheFailureBackoffDoesNotFollowRefreshEvery() {
-        XCTAssertEqual(RefreshSetting.failureBackoffBase, 300)
-    }
-
     func testOpeningThePanelRefreshesOnlyLimitsOverAMinuteOld() {
         XCTAssertFalse(RefreshSetting.panelOpenNeedsRefresh(lastRefreshAt: nil, now: start))
         XCTAssertFalse(RefreshSetting.panelOpenNeedsRefresh(lastRefreshAt: start.addingTimeInterval(-60), now: start))

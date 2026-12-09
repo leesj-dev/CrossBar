@@ -25,7 +25,7 @@ CrossBar는 Claude, Codex, Antigravity를 비롯한 AI 도구로 코딩하는 �
 
 ### 시작하게 된 계기
 
-CrossBar는 [OpenUsage](https://github.com/robinebers/openusage)에서 출발했습니다. OpenUsage는 0.7.x까지 사용 한도 옆에 Cost 카드를 보여 주었고, 이 카드는 로컬에 남은 Claude Code와 Codex 기록을 정가로 계산한 비용을 표시했습니다. 그런데 0.8.0에서 이 카드가 사라지고 사용 한도만 남았습니다. 이 점이 아쉬워서, CrossBar는 OpenUsage 0.8의 제공자와 사용 한도에 0.7의 Cost 카드를 다시 합쳤습니다.
+CrossBar는 [OpenUsage](https://github.com/robinebers/openusage)에서 출발했습니다. OpenUsage는 0.7.x까지 사용 한도 옆에 Cost 카드를 보여 주었고, 이 카드는 로컬에 남은 Claude Code와 Codex 기록을 정가로 계산한 비용을 표시했습니다. 그런데 0.8.0에서 이 카드가 사라지고 사용 한도만 남았습니다. 이 점이 아쉬워서, CrossBar는 OpenUsage 0.8.2의 제공자와 사용 한도에 0.7의 Cost 카드를 다시 합쳤습니다.
 
 여기에 더해, 메뉴 막대에서 한눈에 보기에는 아직 부족했던 기능을 추가했습니다.
 
@@ -41,10 +41,10 @@ CrossBar는 [OpenUsage](https://github.com/robinebers/openusage)에서 출발했
 ### CrossBar가 다른 점
 
 - **한도와 비용을 한 패널에서 보여 줍니다.** 추가한 모든 계정에 대해 세션 한도와 주간 한도가 사용 비용과 나란히 표시됩니다. 메뉴 막대에도 계정별 한도가 바로 표시되므로, 패널을 열어야 하는 경우가 많지 않습니다.
-- **공개된 요금 체계를 그대로 따릅니다.** 모든 요청에 긴 컨텍스트 구간, 1시간 캐시 쓰기, priority 구간 단가를 적용합니다. tokscale-core가 다루지 않는 규칙도 추가로 반영합니다: Claude fast 모드, Codex Ultrafast와 GPT-5.5 Fast, 무료인 Codex 자동 리뷰, 피크 시간 외에 절반 가격인 DeepSeek API가 여기에 해당합니다. 가격을 알 수 없는 사용량은 추정하지 않고, 따로 집계해서 표시합니다.
-- **여러 도구를 한 화면에 모읍니다.** Claude Code, Codex, Antigravity, Copilot, OpenCode, Grok의 로컬 기록을 함께 집계합니다. Amp, Cursor, Devin, Muse Code, Ollama, OpenRouter, Z.ai의 사용 한도도 표시합니다.
+- **공개된 요금 체계를 그대로 따릅니다.** 모든 요청에 긴 컨텍스트 구간, 1시간 캐시 쓰기, priority 구간 단가를 적용합니다. tokscale-core가 다루지 않는 규칙도 추가로 반영합니다: Claude fast 모드, Codex Ultrafast와 GPT-5.5 Fast, 무료인 Codex 자동 리뷰, 피크 시간 외에 절반 가격인 DeepSeek API가 여기에 해당합니다. 가격을 알 수 없는 사용량은 추정하지 않고 비용에서 제외합니다.
+- **여러 도구를 한 화면에 모읍니다.** Claude Code, Codex, Antigravity, Copilot, OpenCode, Grok의 로컬 기록을 함께 집계합니다. Amp, Grok Build(옛 Cursor), Devin, Muse Code, Ollama, OpenRouter, Z.ai의 사용 한도도 표시합니다.
 - **Claude 세션 목록을 계정 사이에서 하나로 맞춥니다.** CrossBar가 실행되는 동안에는 Claude 데스크톱 앱의 세션 목록이 모든 계정에서 같게 유지됩니다. 처음 변경하기 전에 폴더를 백업하고, 삭제된 세션은 휴지통 폴더로 옮기며, 한꺼번에 많이 삭제되면 사용자가 확인할 때까지 보류합니다.
-- **로컬에서만 동작합니다.** 기록은 Mac 안에서만 읽고, 로그인 정보는 macOS 키체인에 보관합니다. Privacy Mode를 켜면 스크린샷과 화면 녹화에서 사용량과 계정 이름이 가려집니다.
+- **로컬에서만 동작합니다.** 기록은 Mac 안에서만 읽고, 로그인 정보도 Mac 안에만 보관합니다. Privacy Mode를 켜면 스크린샷과 화면 녹화에서 사용량과 계정 이름이 가려집니다.
 
 ## 빠른 시작
 
@@ -100,7 +100,8 @@ open dist/release/CrossBar-*.dmg
 ### Usage 탭
 
 - **Cost 카드**: Today, Yesterday, 30 Days의 사용량을 Cost, Cost/MTok, Tokens 중 하나로 보여 줍니다.
-- **사용 한도 카드**: 계정마다 하나씩 표시되며, 세션 한도와 주간 한도, 각 한도가 초기화되는 시각을 보여 줍니다.
+- **사용 한도 카드**: 제공자마다 하나씩 표시되며, 계정별 세션 한도와 주간 한도, 각 한도가 초기화될 때까지 남은 시간을 보여 줍니다. 막대 위의 눈금은 일정한 속도로 사용했을 때의 위치이며, **Settings → Display**에서 켤 수 있습니다. 같은 곳의 **Unify Accounts**를 켜면 여러 Claude 계정이나 ChatGPT 계정을 하나로 합쳐 보여 줍니다.
+- **한도 초기화**: Claude, ChatGPT, Z.ai가 계정에 한도 초기화 기회를 제공하면 만료 시각과 함께 카드에 표시되며, 그 자리에서 바로 사용할 수 있습니다.
 - **메뉴 막대**: **Settings → Display → Menu Bar Icons**에서 체크한 계정은 제공자 마크 옆에 세션 한도와 주간 한도를 표시합니다. 한 제공자에 계정이 여러 개 있으면, 마크에 계정 이름의 첫 글자가 붙습니다.
 
 CrossBar는 계정을 전환하지 않습니다. 다른 계정을 쓰려면 Claude 앱이나 Codex 앱에서 직접 그 계정으로 로그인합니다.
@@ -108,19 +109,19 @@ CrossBar는 계정을 전환하지 않습니다. 다른 계정을 쓰려면 Clau
 ### Models 탭
 
 - 지표와 기간(7일, 30일, 90일, 전체)을 고를 수 있습니다.
-- 합계와 일평균, 일별 누적 막대 차트, 모델 목록을 보여 줍니다.
+- 합계(토큰이나 요청 수를 누르면 모든 자릿수를 표시합니다)와 일평균, 일별 누적 막대 차트, 모델 목록을 보여 줍니다.
 - 모델을 누르면 차트에서 숨기거나 다시 표시합니다. 날짜를 누르면 그날을 시간 단위로 보여 주고, 뒤로 가기 버튼이나 Esc를 누르면 일별 화면으로 돌아갑니다.
 
 ### Sessions 탭
 
-- 최근 세션마다 비용, 토큰, 마지막으로 사용한 모델을 보여 주고, 아직 실행 중인 세션에는 표시를 붙입니다.
-- 세션을 프로젝트별 또는 도구별로 묶을 수 있습니다.
+- 최근 세션을 보여 주고, 아직 실행 중인 세션에는 표시를 붙입니다. **Show**에서 세션마다 표시할 항목(비용, 토큰, 마지막으로 사용한 모델)을 고릅니다.
+- **Group**에서 세션을 프로젝트별 또는 제공자별로 묶을 수 있습니다.
 - 세션을 우클릭하면 resume 명령을 복사하거나, 프로젝트 폴더를 Finder에서 열 수 있습니다.
 - 하단에는 Claude 세션 목록 동기화 상태가 표시되며, Pause와 Resume으로 동기화를 멈추거나 다시 시작할 수 있습니다.
 
 ### Settings
 
-General(Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, 화면 모드), Display, Alerts, Advanced(Privacy Mode, 업데이트, 명령줄 도구, 로그 수준)로 구성되어 있습니다.
+General(Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, 화면 모드), Display, Alerts(Warning, Critical, Burning Fast, Use It or Lose It), Advanced(Privacy Mode, 업데이트, 명령줄 도구, 로그 수준)로 구성되어 있습니다.
 
 ## 지원하는 도구
 
@@ -134,23 +135,25 @@ Finder에서 실행한 앱은 셸에서 export한 `CLAUDE_CONFIG_DIR`이나 `COD
 
 ### 사용 한도
 
-Claude와 ChatGPT에 더해, OpenUsage 0.8에서 가져온 다음 제공자의 한도를 표시합니다.
+Claude와 ChatGPT에 더해, OpenUsage 0.8.2에서 가져온 다음 제공자의 한도를 표시합니다.
 
 | 제공자      | 로그인 방식                                                                      |
 | ----------- | -------------------------------------------------------------------------------- |
 | Amp         | 브라우저 로그인                                                                  |
-| Antigravity | 브라우저에서 Google 로그인                                                       |
+| Antigravity | Antigravity CLI(`agy`)를 통한 Google 로그인                                      |
 | Copilot     | GitHub 로그인(github.com 또는 GHE.com 도메인), 또는 조직 이름과 결제 정보용 토큰 |
-| Cursor      | 브라우저 로그인                                                                  |
 | Devin       | 브라우저 로그인                                                                  |
 | Grok        | 브라우저 로그인                                                                  |
+| Grok Build  | cursor.com에서 브라우저 로그인 (Cursor가 Grok Build로 바뀌었습니다)              |
 | Muse Code   | 브라우저 로그인                                                                  |
 | Ollama      | API 키                                                                           |
-| OpenCode    | OpenCode Console 로그인                                                          |
+| OpenCode    | OpenCode Console 로그인 또는 Go API 키                                           |
 | OpenRouter  | API 키 (Management 키는 계정 잔액을, 일반 키는 그 키의 한도를 보여 줍니다)       |
 | Z.ai        | API 키                                                                           |
 
-API 키와 토큰은 키체인에 보관합니다. 이 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 녹화된 응답으로 작성한 테스트로만 동작을 검증했습니다.
+Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 설치되어 있어야 합니다. Antigravity 한도는 자동으로 갱신되지 않으며, Refresh를 선택하거나 ⌘R을 누를 때만 읽습니다.
+
+API 키와 토큰은 키체인에 보관합니다. Antigravity 로그인 정보는 `agy`가 `~/Library/Application Support/io.github.leesj-dev.crossbar/` 아래의 비공개 폴더에 계정별로 보관합니다. Antigravity를 제외한 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 녹화된 응답으로 작성한 테스트로만 동작을 검증했습니다.
 
 ## 비용 계산 방식
 
@@ -158,7 +161,7 @@ API 키와 토큰은 키체인에 보관합니다. 이 제공자들은 아직 �
 
 - 단가는 LiteLLM, OpenRouter, models.dev에서 가져옵니다. 도구가 직접 기록한 비용이 있으면 그 값을 그대로 사용합니다.
 - tokscale-core가 다루지 않는 단가 규칙은 출처와 함께 [engine/src/rules.rs](engine/src/rules.rs)에 정리되어 있습니다.
-- 가격을 알 수 없는 요청은 토큰에는 포함하지만 비용에는 포함하지 않으며, Cost 카드와 Models 탭에 가격이 없는 사용량이 있다고 표시합니다.
+- 가격을 알 수 없는 요청은 토큰에는 포함하지만 비용에는 포함하지 않습니다. Models 탭에서 날짜별, 모델별로 그런 요청이 몇 개인지 확인할 수 있습니다.
 - 사용한 날짜와 관계없이 현재 단가를 적용합니다. 단가는 앱이 실행되는 동안 내려받아 `~/Library/Application Support/CrossBar/engine/`에 저장합니다. 처음 실행할 때 네트워크에 연결되어 있지 않으면, 단가를 내려받을 때까지 비용이 표시되지 않습니다.
 
 ## Claude 세션 목록 동기화
@@ -197,7 +200,7 @@ crossbar usage [--json] [--timezone <IANA name>]
 - 코딩 도구의 기록은 Mac 안에서만 읽으며, 업로드하지 않습니다.
 - 단가를 가져올 때는 공개된 가격표만 내려받으며, 사용자에 대한 정보는 보내지 않습니다.
 - 업데이트를 확인할 때는 GitHub에서 appcast를 내려받습니다. Sparkle의 시스템 프로필은 보내지 않습니다.
-- 계정 로그인 정보는 macOS 키체인에 보관합니다.
+- 계정 로그인 정보는 macOS 키체인에 보관합니다. 단, Antigravity 계정의 로그인 정보는 Antigravity CLI가 보관합니다.
 - Privacy Mode를 켜면 화면이 캡처되는 동안 사용량과 계정 이름을 가립니다.
 
 ## 개발

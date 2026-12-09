@@ -103,15 +103,6 @@ public struct UsageRow: Codable, Hashable, Sendable {
         self.pricedRequests = pricedRequests
         self.pricedTokens = pricedTokens
     }
-
-    /// The clock hour (0–23) of `hourStart` in `timeZone`, which must be the zone the row was aggregated in.
-    /// On a day that falls back an hour, both copies of the repeated hour share one value; on a day that
-    /// springs forward, the skipped hour has no rows.
-    public func localHour(in timeZone: TimeZone) -> Int {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar.component(.hour, from: hourStart)
-    }
 }
 
 /// One session's usage, its files' events de-duplicated among themselves.

@@ -78,13 +78,14 @@ struct ProviderMark {
         )
     }
 
-    func fitted(side: CGFloat, inset: CGFloat) -> NSImage {
-        let fitted = NSImage(size: NSSize(width: side, height: side), flipped: false) { square in
+    func fitted(side: CGFloat, inset: CGFloat, trimWidth: Bool = false) -> NSImage {
+        let targetSide = side * (1 - 2 * inset)
+        let scale = min(targetSide / bounds.width, targetSide / bounds.height)
+        let width = trimWidth ? ceil(bounds.width * scale * 2) / 2 : side
+        let fitted = NSImage(size: NSSize(width: width, height: side), flipped: false) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            let target = square.insetBy(dx: square.width * inset, dy: square.height * inset)
-            let scale = min(target.width / bounds.width, target.height / bounds.height)
             context.saveGState()
-            context.translateBy(x: target.midX - bounds.midX * scale, y: target.midY - bounds.midY * scale)
+            context.translateBy(x: rect.midX - bounds.midX * scale, y: rect.midY - bounds.midY * scale)
             context.scaleBy(x: scale, y: scale)
             rep.draw(in: NSRect(origin: .zero, size: rep.size))
             context.restoreGState()
@@ -110,10 +111,10 @@ enum ProviderMarks {
         return mark
     }
 
-    static func image(for id: String, side: CGFloat, inset: CGFloat) -> NSImage {
-        let key = "\(id)@\(side)@\(inset)"
+    static func image(for id: String, side: CGFloat, inset: CGFloat, trimWidth: Bool = false) -> NSImage {
+        let key = "\(id)@\(side)@\(inset)@\(trimWidth)"
         if let cached = images[key] { return cached }
-        let image = mark(for: id).fitted(side: side, inset: inset)
+        let image = mark(for: id).fitted(side: side, inset: inset, trimWidth: trimWidth)
         images[key] = image
         return image
     }

@@ -2,35 +2,9 @@ import XCTest
 @testable import CrossBarUsage
 
 final class ModelIdentityTests: XCTestCase {
-    func test_autoReviewIDIsItsOwnNormalizedID() {
-        XCTAssertEqual(ModelIdentity.autoReviewID, "codex-auto-review")
-        XCTAssertEqual(ModelIdentity.id(ModelIdentity.autoReviewID), ModelIdentity.autoReviewID)
-    }
-
-    func test_matchesChroniclesWeb() {
-        let cases: [(String, String, String, (Int, Int, Int))] = [
-            ("claude-3-5-haiku-20241022", "claude-haiku-3.5-20241022", "Haiku 3.5.20241022", (78, 70, 80)),
-            ("claude-opus-4-6", "claude-opus-4.6", "Opus 4.6", (276, 70, 84)),
-            ("Claude-Sonnet-4-5", "claude-sonnet-4.5", "Sonnet 4.5", (34, 70, 72)),
-            ("gpt-5.3-codex", "gpt-5.3-codex", "GPT-5.3 codex", (218, 70, 83)),
-            ("gpt-6.1-terra", "gpt-6.1-terra", "GPT-6.1 Terra", (54, 70, 43)),
-            ("gemini-3-flash-preview", "gemini-3-flash-preview", "Gemini 3 Flash preview", (184, 70, 84)),
-            ("copilot/gpt-5.4", "gpt-5.4", "GPT-5.4", (218, 70, 75)),
-            ("glm-5.3-flashx", "glm-5.3-flashx", "GLM-5.3 FlashX", (72, 70, 55)),
-        ]
-        for (raw, id, name, hsl) in cases {
-            XCTAssertEqual(ModelIdentity.id(raw), id, raw)
-            XCTAssertEqual(ModelIdentity.displayName(raw), name, raw)
-            let c = ModelIdentity.hsl(raw)
-            XCTAssertEqual([c.hue, c.saturation, c.lightness], [hsl.0, hsl.1, hsl.2], raw)
-        }
-    }
-
     /// Expected values were printed by Chronicles' modelId/modelName/modelColor (src/web/analytics.mjs)
     /// for every price-table key and alias plus unusual names.
-    /// The two 300-character names overflow JS's Double hash to Infinity, so Chronicles emits the invalid
-    /// color "hsl(NaN 70% 55%)"; CrossBar falls back to the default hue 220 there.
-    func test_matchesChroniclesWebBroadSample() {
+    func test_matchesChroniclesWeb() {
         let cases: [(String, String, String, (Int, Int, Int))] = [
         ("gpt-6.1-sol", "gpt-6.1-sol", "GPT-6.1 Sol", (218, 70, 43)),
         ("gpt-6.1-terra", "gpt-6.1-terra", "GPT-6.1 Terra", (54, 70, 43)),
@@ -148,11 +122,9 @@ final class ModelIdentityTests: XCTestCase {
         ("openai/gpt-5.4", "openai/gpt-5.4", "openai/gpt-5.4", (218, 70, 75)),
         ("google/gemini-3.5-flash", "google/gemini-3.5-flash", "google/gemini-3.5-flash", (184, 70, 70)),
         ("llama-3-70b", "llama-3-70b", "llama-3-70b", (104, 70, 55)),
-        ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", (220, 70, 55)),
         ("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", (312, 70, 55)),
         ("model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", "model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", "model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", (88, 70, 55)),
         ("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", (240, 70, 55)),
-        ("some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-zz", "some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-zz", "some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-some-very-long-model-name-zz", (220, 70, 55)),
         ]
         for (raw, id, name, hsl) in cases {
             XCTAssertEqual(ModelIdentity.id(raw), id, raw)

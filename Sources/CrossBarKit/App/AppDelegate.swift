@@ -32,6 +32,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.disableRelaunchOnLogin()
         AppearanceSetting.applyCurrent()
+        if singleInstanceLock != nil { AntigravityCLI().recoverInterruptedSignIns(defaults: .standard) }
         let container = AppContainer(usageHistory: AppContainer.makeStandardUsageHistory(), updater: Self.updater)
         self.container = container
         container.startRefreshing()

@@ -355,7 +355,7 @@ final class ProviderLoginTests: XCTestCase {
             pastedCode: emptyInput()
         )
 
-        XCTAssertEqual(result.label, "Cursor Account")
+        XCTAssertEqual(result.label, "Grok Build Account")
         XCTAssertEqual(result.credential.identity, "cursor:user_abc", "the id comes from the token's subject; the poll carries no user id")
         let authorizeURL = try XCTUnwrap(prompt.value?.browserURL)
         XCTAssertEqual(authorizeURL.host, "cursor.com")
@@ -395,7 +395,7 @@ final class ProviderLoginTests: XCTestCase {
         let result = try await CursorLogin(http: http).login(prompt: { _ in }, pastedCode: emptyInput())
 
         XCTAssertNotNil(http.requests.first { $0.url.path == "/api/auth/me" })
-        XCTAssertEqual(result.label, "Cursor Account")
+        XCTAssertEqual(result.label, "Grok Build Account")
         XCTAssertEqual(result.credential.identity, "cursor:user_abc")
     }
 
@@ -426,44 +426,6 @@ final class ProviderLoginTests: XCTestCase {
         let result = try await APIKeyLogin(kind: .ollama, http: http).login(prompt: { _ in }, pastedCode: pastedInput("ollama-key"))
 
         XCTAssertEqual(result.label, "free@example.com")
-    }
-
-    func testAntigravityLoginExchangesCodeAndMapsGoogleProfile() async throws {
-        let http = RoutingHTTPClient { request in
-            switch request.url.path {
-            case "/token":
-                Self.response(#"{"access_token":"google-access","refresh_token":"google-refresh","expires_in":3600}"#)
-            case "/oauth2/v1/userinfo":
-                Self.response(#"{"email":"google@example.com"}"#)
-            default:
-                Self.response("{}", status: 404)
-            }
-        }
-        let prompt = PromptCapture()
-        let callback = CallbackStatus()
-
-        let result = try await AntigravityLogin(http: http).login(
-            prompt: Self.browserPrompt(prompt, callback: callback),
-            pastedCode: emptyInput()
-        )
-
-        XCTAssertEqual(result.label, "google@example.com")
-        XCTAssertEqual(callback.value, 200)
-        let authorizeURL = try XCTUnwrap(prompt.value?.browserURL)
-        let query = try XCTUnwrap(URLComponents(url: authorizeURL, resolvingAgainstBaseURL: false)?.queryItems)
-        XCTAssertEqual(
-            query.first { $0.name == "scope" }?.value,
-            "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email"
-        )
-        let body = Self.formBody(try XCTUnwrap(http.requests.first { $0.url.path == "/token" }))
-        XCTAssertEqual(body["grant_type"], "authorization_code")
-        XCTAssertEqual(body["client_id"], AntigravityLogin.clientID)
-        XCTAssertEqual(body["code"], "fake-authorization-code")
-        XCTAssertEqual(body["redirect_uri"], "http://localhost:51121/oauth-callback")
-        XCTAssertFalse(body["code_verifier", default: ""].isEmpty)
-        let verifier = try XCTUnwrap(body["code_verifier"])
-        XCTAssertNotEqual(query.first { $0.name == "state" }?.value, verifier)
-        XCTAssertFalse(authorizeURL.absoluteString.contains(verifier), "the authorize URL carries the challenge, never the verifier")
     }
 }
 

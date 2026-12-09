@@ -236,12 +236,6 @@ final class SessionCatalogTests: XCTestCase {
         XCTAssertNil(rows["e1"]?.projectPath)
     }
 
-    func test_openFileProbeSmoke() {
-        XCTAssertTrue(OpenFileProbe.isAlive(getpid()))
-        XCTAssertFalse(OpenFileProbe.isAlive(Int32.max))
-        _ = OpenFileProbe.codexOpenPaths()
-    }
-
     func test_resumeCommandQuotesPath() {
         let a = SessionSummary(id: "claudeCode:abc", tool: .claudeCode, sessionID: "abc", title: "t",
                                projectPath: "/tmp/it's here", lastActivity: now, isRunning: false)

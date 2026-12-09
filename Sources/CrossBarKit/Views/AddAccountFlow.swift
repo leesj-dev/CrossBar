@@ -173,6 +173,7 @@ final class AddAccountFlow {
                     prompt: { prompt in await self.show(prompt) },
                     pastedCode: input
                 )
+                defer { store.finishSignIn(result.credential, cli: (login as? AntigravityLogin)?.cli) }
                 guard !Task.isCancelled else { return }
                 if let accountSignedInAgain {
                     try await replaceCredential(result.credential, accountSignedInAgain.cardID)
@@ -191,10 +192,7 @@ final class AddAccountFlow {
     private func show(_ prompt: LoginPrompt) {
         guard !Task.isCancelled else { return }
         self.prompt = prompt
-        switch prompt {
-        case .browser(let url, _): openURL(url)
-        case .deviceCode: break
-        }
+        if provider != .antigravity, case .browser(let url, _) = prompt { openURL(url) }
     }
 
     private func save(
@@ -228,6 +226,6 @@ final class AddAccountFlow {
     }
 }
 
-private extension String {
+extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }

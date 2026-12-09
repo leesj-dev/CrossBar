@@ -25,7 +25,7 @@ CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigra
 
 ### How it started
 
-CrossBar began with [OpenUsage](https://github.com/robinebers/openusage). Up to 0.7.x, OpenUsage showed a Cost card next to the usage limits, with the list-price cost of your local Claude Code and Codex history. In 0.8.0 the card was gone, and only the limits were left. CrossBar puts the two back together: the providers and usage limits of OpenUsage 0.8, with the Cost card of 0.7.
+CrossBar began with [OpenUsage](https://github.com/robinebers/openusage). Up to 0.7.x, OpenUsage showed a Cost card next to the usage limits, with the list-price cost of your local Claude Code and Codex history. In 0.8.0 the card was gone, and only the limits were left. CrossBar puts the two back together: the providers and usage limits of OpenUsage 0.8.2, with the Cost card of 0.7.
 
 Then it adds what a glance at the menu bar was still missing:
 
@@ -41,10 +41,10 @@ Then it adds what a glance at the menu bar was still missing:
 ### What CrossBar does instead
 
 - **Limits and costs in one panel.** Session and weekly limits sit beside the cost of your usage, for every account you add. The menu bar itself shows each account's limits, so you rarely need to open the panel.
-- **Prices that follow the published rates.** Every request is priced with long-context tiers, 1-hour cache writes and priority tiers. The rules tokscale-core leaves out are added on top: Claude fast mode, Codex Ultrafast and GPT-5.5 Fast, free Codex auto-review, and DeepSeek's half price outside peak hours. Usage without a known price is counted and flagged, never guessed.
-- **Many tools, one view.** Local history from Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok is counted together. Usage limits are also shown for Amp, Cursor, Devin, Muse Code, Ollama, OpenRouter and Z.ai.
+- **Prices that follow the published rates.** Every request is priced with long-context tiers, 1-hour cache writes and priority tiers. The rules tokscale-core leaves out are added on top: Claude fast mode, Codex Ultrafast and GPT-5.5 Fast, free Codex auto-review, and DeepSeek's half price outside peak hours. Usage without a known price is left out of the cost, never guessed.
+- **Many tools, one view.** Local history from Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok is counted together. Usage limits are also shown for Amp, Grok Build (formerly Cursor), Devin, Muse Code, Ollama, OpenRouter and Z.ai.
 - **One Claude session list across accounts.** While CrossBar runs, it keeps the Claude desktop app's session lists the same in every account. It backs up the folder first, moves deleted sessions to a trash folder, and holds large deletions until you confirm them.
-- **Local and private.** History is read on your Mac, credentials stay in the macOS Keychain, and Privacy Mode hides usage and account names from screenshots and screen recordings.
+- **Local and private.** History is read on your Mac, credentials stay on it too, and Privacy Mode hides usage and account names from screenshots and screen recordings.
 
 ## Quick start
 
@@ -100,7 +100,8 @@ The first build downloads tokscale-core and the Swift packages, and takes severa
 ### Usage tab
 
 - **Cost card**: Today, Yesterday and 30 Days, shown as Cost, Cost/MTok or Tokens.
-- **Usage-limit cards**: one per account, with its session and weekly limits and when they reset.
+- **Usage-limit cards**: one per provider, with the session and weekly limits of each account and when they reset. The tick on a bar is where you would be at an even pace; **Settings → Display** turns it on. **Unify Accounts** there shows all your Claude or ChatGPT accounts as one.
+- **Limit resets**: when Claude, ChatGPT or Z.ai has granted your account a reset, the card lists it with its expiry, and you can use it from there.
 - **Menu bar**: every account checked under **Settings → Display → Menu Bar Icons** shows its session and weekly limits beside the provider's mark. When a provider has more than one account, the mark carries the first letter of the account's name.
 
 CrossBar does not switch accounts. To use another account, sign in to it in the Claude or Codex app itself.
@@ -108,19 +109,19 @@ CrossBar does not switch accounts. To use another account, sign in to it in the 
 ### Models tab
 
 - Choose the metric and the range (7 days, 30 days, 90 days or All time).
-- See the total with its daily average, a daily stacked-bar chart, and the model list.
+- See the total with its daily average (click a total of tokens or requests for every digit), a daily stacked-bar chart, and the model list.
 - Click a model to hide or show it. Click a day to see it hour by hour; the back chevron or Esc returns to the days.
 
 ### Sessions tab
 
-- Recent sessions with each one's cost, tokens and latest model, and an indicator on the ones still running.
-- Group them by project or by tool.
+- Recent sessions with an indicator on the ones still running. **Show** picks what each one lists: cost, tokens and latest model.
+- **Group** groups them by project or by provider.
 - Right-click a session to copy its resume command or show its project in Finder.
 - The footer shows the Claude session list sync, with Pause and Resume.
 
 ### Settings
 
-General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts, and Advanced (Privacy Mode, updates, the command line tool, log level).
+General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts (Warning, Critical, Burning Fast, Use It or Lose It), and Advanced (Privacy Mode, updates, the command line tool, log level).
 
 ## Supported tools
 
@@ -134,23 +135,25 @@ An app opened from Finder does not see `CLAUDE_CONFIG_DIR` or `CODEX_HOME` expor
 
 ### Usage limits
 
-Claude and ChatGPT, plus these providers ported from OpenUsage 0.8:
+Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.2:
 
 | Provider    | Sign-in                                                                                         |
 | ----------- | ----------------------------------------------------------------------------------------------- |
 | Amp         | Browser sign-in                                                                                 |
-| Antigravity | Google sign-in in the browser                                                                   |
+| Antigravity | Google sign-in through the Antigravity CLI (`agy`)                                              |
 | Copilot     | GitHub sign-in (github.com or a GHE.com domain), or an organization and a token for its billing |
-| Cursor      | Browser sign-in                                                                                 |
 | Devin       | Browser sign-in                                                                                 |
 | Grok        | Browser sign-in                                                                                 |
+| Grok Build  | Browser sign-in at cursor.com (Grok Build is the app Cursor became)                             |
 | Muse Code   | Browser sign-in                                                                                 |
 | Ollama      | API key                                                                                         |
-| OpenCode    | OpenCode Console sign-in                                                                        |
+| OpenCode    | OpenCode Console sign-in, or a Go API key                                                       |
 | OpenRouter  | API key (a Management key shows the account's balance; a standard key shows its own limits)     |
 | Z.ai        | API key                                                                                         |
 
-API keys and tokens are stored in the Keychain. These providers have not been checked with live accounts yet; their behavior is covered by the tests OpenUsage wrote against recorded responses.
+Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Its limits are read only when you choose Refresh or press ⌘R, not on a schedule.
+
+API keys and tokens are stored in the Keychain; `agy` keeps each Antigravity sign-in in a private folder under `~/Library/Application Support/io.github.leesj-dev.crossbar/`. Apart from Antigravity, these providers have not been checked with live accounts yet; their behavior is covered by the tests OpenUsage wrote against recorded responses.
 
 ## How costs are counted
 
@@ -158,7 +161,7 @@ Costs are estimates at list prices, not what you were billed. The usage engine, 
 
 - Rates come from LiteLLM, OpenRouter and models.dev. A cost the tool recorded itself is used as it is.
 - The rates tokscale-core leaves out are listed with their sources in [engine/src/rules.rs](engine/src/rules.rs).
-- A request without a price counts toward tokens but not cost, and the Cost card and the Models tab say that some usage is unpriced.
+- A request without a price counts toward tokens but not cost. The Models tab says how many such requests a day or a model has.
 - Rates are today's, whatever the day of the usage. They are fetched while the app runs and cached in `~/Library/Application Support/CrossBar/engine/`. Without a network on the very first launch, costs stay unpriced until the rates arrive.
 
 ## Claude session list sync
@@ -197,7 +200,7 @@ crossbar usage [--json] [--timezone <IANA name>]
 - Your coding tools' history is read on your Mac and never uploaded.
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
-- Account credentials stay in the macOS Keychain.
+- Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts.
 - Privacy Mode hides usage and account names while the screen is being captured.
 
 ## Development

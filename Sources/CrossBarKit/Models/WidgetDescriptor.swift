@@ -18,8 +18,6 @@ struct WidgetDescriptor: Identifiable, Hashable {
         self.sample = sample
     }
 
-    var kindScopedKey: String { "\(providerKind.rawValue).\(key)" }
-
     var title: String { sample.title }
 
     static func == (lhs: WidgetDescriptor, rhs: WidgetDescriptor) -> Bool { lhs.id == rhs.id }

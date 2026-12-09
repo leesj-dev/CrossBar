@@ -84,7 +84,7 @@ final class PanelHeightController {
         anchorTopLeft = topLeft
 
         let remembered = loadHeight(for: currentScreen(), tab: tab) ?? Self.defaultHeight
-        let height = clampedHeight(remembered)
+        let height = clampedHeight(remembered, tab: tab)
         panel.setFrame(
             PanelGeometry.frame(topLeft: topLeft, width: PanelMetrics.width, height: height),
             display: false
@@ -117,7 +117,12 @@ final class PanelHeightController {
             return
         }
         contentHeight = rawHeight
-        let height = clampedHeight(PanelGeometry.height(content: rawHeight, attachedSheet: panel.attachedSheet?.frame.height))
+        // Only the screen caps a morph's frames: capped at `sessionsMaxHeight` too, shrinking from a
+        // taller tab would jump there on the first frame.
+        let height = min(
+            PanelGeometry.height(content: rawHeight, attachedSheet: panel.attachedSheet?.frame.height),
+            maximumHeight()
+        )
         guard abs(panel.frame.height - height) > 1 else { return }
         panel.setFrame(
             PanelGeometry.frame(topLeft: anchorTopLeft, width: PanelMetrics.width, height: height),
@@ -138,9 +143,9 @@ final class PanelHeightController {
         }
     }
 
-    private func clampedHeight(_ rawHeight: CGFloat) -> CGFloat {
+    private func clampedHeight(_ rawHeight: CGFloat, tab: DashboardTab? = nil) -> CGFloat {
         var cap = maximumHeight()
-        if currentScreen() == .dashboard, currentTab() == .sessions {
+        if currentScreen() == .dashboard, (tab ?? currentTab()) == .sessions {
             cap = min(cap, Self.sessionsMaxHeight)
         }
         return min(rawHeight, cap)

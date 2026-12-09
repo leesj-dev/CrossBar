@@ -9,12 +9,12 @@ enum DashboardGrid {
     static let sectionSpacing = Theme.Spacing.xxl
     static let accountSpacing = Theme.Spacing.m
     static let captionGap = Theme.Spacing.xs
-    static let columnGap = Theme.Spacing.m
+    static let columnGap = Theme.Spacing.s
     static let rowHeight: CGFloat = 22
     static let levelHeight: CGFloat = 9
     static let labelWidth: CGFloat = 90
-    static let valueWidth: CGFloat = 52
-    static let resetWidth: CGFloat = 48
+    static let valueWidth: CGFloat = 40
+    static let resetWidth: CGFloat = 46
     static let clockResetWidth: CGFloat = 80
 
     static let headerFont: Font = .system(size: 15, weight: .semibold)

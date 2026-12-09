@@ -60,7 +60,7 @@ struct MenuBarTextStrip: View {
     var body: some View {
         HStack(spacing: 11) {
             ForEach(content.groups) { group in
-                HStack(spacing: 4) {
+                HStack(spacing: markSpacing(group)) {
                     glyph(group.provider.icon)
                         .overlay(alignment: .bottomTrailing) {
                             if group.showsBadge, let badge = group.provider.badge {
@@ -93,6 +93,11 @@ struct MenuBarTextStrip: View {
         group.showsBadge && group.provider.badge != nil
     }
 
+    /// The "1" of "100%" carries its own blank edge, so it sits a point closer.
+    private func markSpacing(_ group: MenuBarContent.Group) -> CGFloat {
+        group.columns.first?.contains { $0.value == "100%" } == true ? 4 : 5
+    }
+
     /// No labels, read by position: one value as a single larger figure, two stacked on tight lines.
     @ViewBuilder
     private func values(_ values: [MenuBarContent.Value]) -> some View {
@@ -111,7 +116,7 @@ struct MenuBarTextStrip: View {
     private static let glyphSide: CGFloat = 16
 
     private func glyph(_ icon: String) -> some View {
-        Image(nsImage: ProviderMarks.image(for: icon, side: Self.glyphSide, inset: 0.04))
+        Image(nsImage: ProviderMarks.image(for: icon, side: Self.glyphSide, inset: 0.04, trimWidth: true))
             .renderingMode(.template)
             .foregroundStyle(Color.black)
     }

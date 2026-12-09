@@ -77,10 +77,17 @@ private struct MethodChoiceStep: View {
         SheetHeader(
             provider: provider,
             title: "Add \(provider.displayName)",
-            message: "Sign in to your own seat, or add your organization’s billing with a token."
+            message: provider == .copilot
+                ? "Sign in to your own seat, or add your organization’s billing with a token."
+                : "Sign in to your \(provider.displayName) account, or enter an API key."
         )
         ChoiceList(items: provider.authMethods, selection: $selection, choose: { flow.choose($0) }) { method in
-            Text(method == .organizationToken ? "Organization Billing" : "Sign In with GitHub")
+            switch method {
+            case .oauth where provider == .copilot: Text("Sign In with GitHub")
+            case .oauth: Text("Sign In with \(provider.displayName)")
+            case .apiKey: Text("Use an API Key")
+            case .organizationToken: Text("Organization Billing")
+            }
         }
         CancelRow(cancel: cancel)
     }
@@ -161,6 +168,9 @@ private struct BrowserSignInStep: View {
     }
 
     private var message: String {
+        if provider == .antigravity {
+            return "Sign in with Google in your browser, then paste the code or redirect URL here."
+        }
         let enterpriseDomain = flow.gitHubDomain?.saved
         return switch flow.prompt {
         case .deviceCode:
@@ -173,7 +183,8 @@ private struct BrowserSignInStep: View {
 
     private var pasteField: (name: String, footer: String?)? {
         switch flow.prompt {
-        case .browser(_, acceptsPastedCode: true): ("Code", "Paste the code here if your browser shows one.")
+        case .browser(_, acceptsPastedCode: true):
+            ("Code", provider == .antigravity ? nil : "Paste the code here if your browser shows one.")
         case .browser, .deviceCode, nil: nil
         }
     }

@@ -14,8 +14,9 @@ struct DashboardView: View {
     @State private var measuredIdeal = MeasuredPanelHeights()
     @State private var isOpening = false
     /// Set while a dashboard tab switch settles, so the panel eases to the new tab's height instead of
-    /// snapping to a remembered height and then again to the measured one.
+    /// taking it in one step.
     @State private var isSwitchingTab = false
+    @State private var tabSwitchSettleTask: Task<Void, Never>?
     @State private var slideProgress: CGFloat = 1
     @State private var animatedSlideID = 0
     /// The `popover.screenSlideID` whose slide has ended. Until the store's id lands here the pager keeps
@@ -65,10 +66,7 @@ struct DashboardView: View {
             )
             .onChange(of: popover.popoverShown) { _, shown in
                 if shown {
-                    if let target = heightTarget(for: popover.screen) {
-                        didEstablishHeight = true
-                        animatedHeight = target
-                    }
+                    setHeight(animated: false)
                     isOpening = true
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(300))
@@ -88,15 +86,17 @@ struct DashboardView: View {
             .onChange(of: popover.customizeProviderID) { reorderLift = nil }
             .onChange(of: popover.dashboardTab) { _, newTab in
                 DashboardTab.recordLastOpened(newTab)
-                guard !reduceAnimations, !isOpening, popover.screen == .dashboard else { return }
-                isSwitchingTab = true
-                if let target = heightTarget(for: popover.screen), abs(target - animatedHeight) > 1 {
-                    withAnimation(Motion.navigation) { animatedHeight = target }
+                guard popover.screen == .dashboard else { return }
+                if !reduceAnimations, !isOpening {
+                    isSwitchingTab = true
+                    tabSwitchSettleTask?.cancel()
+                    tabSwitchSettleTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        guard !Task.isCancelled else { return }
+                        isSwitchingTab = false
+                    }
                 }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(400))
-                    isSwitchingTab = false
-                }
+                fitHeight()
             }
             // Each screen switch: pin to the outgoing screen for one render (`slideProgress = 0`),
             // then spring to the incoming one on the next runloop tick. Deferring the animation one
@@ -109,10 +109,7 @@ struct DashboardView: View {
                     animatedSlideID = id
                     settledSlideID = id
                     slideProgress = 1
-                    if let target = heightTarget(for: popover.screen) {
-                        didEstablishHeight = true
-                        animatedHeight = target
-                    }
+                    setHeight(animated: false)
                     return
                 }
                 slideProgress = 0
@@ -126,41 +123,29 @@ struct DashboardView: View {
                         slideProgress = 1
                         if let coTarget { animatedHeight = coTarget }
                     } completion: {
-                        settledSlideID = id
-                        guard let target = heightTarget(for: popover.screen) else { return }
-                        if !didEstablishHeight {
-                            didEstablishHeight = true
-                            animatedHeight = target
-                        } else if abs(target - animatedHeight) > 1 {
-                            withAnimation(Motion.navigation) { animatedHeight = target }
-                        }
+                        if popover.screenSlideID == id { settledSlideID = id }
+                        setHeight(animated: true)
                     }
                 }
             }
             // A screen mounted by the slide can measure before its bars are inset (macOS 15 does), so the
             // slide's co-target may be short: follow the corrected height mid-slide, not after it.
             .onChange(of: measuredIdeal[popover.screen, popover.dashboardTab]) { _, _ in
-                guard let target = heightTarget(for: popover.screen) else { return }
-                if !didEstablishHeight {
-                    didEstablishHeight = true
-                    animatedHeight = target
-                } else if isSwitchingTab {
-                    if abs(target - animatedHeight) > 1 { withAnimation(Motion.navigation) { animatedHeight = target } }
-                } else if isOpening || !isSliding {
-                    // Outside a screen slide or a tab switch the panel takes its new size in one step, like a native window.
-                    animatedHeight = target
-                } else if abs(target - animatedHeight) > 1 {
-                    withAnimation(Motion.navigation) { animatedHeight = target }
-                }
+                fitHeight()
             }
     }
 
     private func resetTransientState() {
         container.renaming.commit()
         popover.reset()
+        // A mounted grouped Form leaks a SwiftUI observation on every refresh: https://github.com/robinebers/openusage/issues/1745
+        hasVisitedSettings = false
+        settledSlideID = popover.screenSlideID
         reorderLift = nil
         animatedHeight = 0
         didEstablishHeight = false
+        tabSwitchSettleTask?.cancel()
+        isSwitchingTab = false
         dashboardScrollPosition.scrollTo(edge: .top)
     }
 
@@ -191,14 +176,11 @@ struct DashboardView: View {
             .offset(x: pagerOffset)
 
             if keepSettings {
-                screenView(.settings, includeChrome: Self.settingsChromeIsVisible(pages: pages))
+                let index = pages.firstIndex(of: .settings)
+                screenView(.settings, includeChrome: index != nil)
                     .frame(width: PanelMetrics.width)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .offset(x: Self.settingsOverlayOffset(
-                        pages: pages,
-                        slideOffset: pagerOffset,
-                        pageWidth: PanelMetrics.width
-                    ))
+                    .offset(x: index.map { CGFloat($0) * PanelMetrics.width + pagerOffset } ?? PanelMetrics.width * 2)
                     .allowsHitTesting(popover.screen == .settings)
                     .accessibilityHidden(popover.screen != .settings)
             }
@@ -221,37 +203,8 @@ struct DashboardView: View {
         }
     }
 
-    static func settingsOverlayOffset(
-        pages: [PopoverScreen],
-        slideOffset: CGFloat,
-        pageWidth: CGFloat
-    ) -> CGFloat {
-        if let index = pages.firstIndex(of: .settings) {
-            return CGFloat(index) * pageWidth + slideOffset
-        }
-        return pageWidth * 2
-    }
-
-    static func settingsChromeIsVisible(pages: [PopoverScreen]) -> Bool {
-        pages.contains(.settings)
-    }
-
     private var isSliding: Bool {
-        Self.screenTransitionIsActive(
-            reduceAnimations: reduceAnimations,
-            screenSlideID: popover.screenSlideID,
-            settledSlideID: settledSlideID
-        )
-    }
-
-    static func screenTransitionIsActive(
-        reduceAnimations: Bool,
-        screenSlideID: Int,
-        settledSlideID: Int
-    ) -> Bool {
-        !reduceAnimations
-            && screenSlideID != 0
-            && screenSlideID != settledSlideID
+        !reduceAnimations && popover.screenSlideID != 0 && popover.screenSlideID != settledSlideID
     }
 
     private var slidePages: [PopoverScreen] {
@@ -286,6 +239,21 @@ struct DashboardView: View {
                     PopoverFooter(screen: screen)
                 }
             }
+    }
+
+    /// Outside a screen slide or a tab switch the panel takes its new size in one step, like a native window.
+    private func fitHeight() {
+        setHeight(animated: !isOpening && (isSliding || isSwitchingTab))
+    }
+
+    private func setHeight(animated: Bool) {
+        guard let target = heightTarget(for: popover.screen) else { return }
+        guard animated, didEstablishHeight else {
+            didEstablishHeight = true
+            animatedHeight = target
+            return
+        }
+        if abs(target - animatedHeight) > 1 { withAnimation(Motion.navigation) { animatedHeight = target } }
     }
 
     private func heightTarget(for screen: PopoverScreen) -> CGFloat? {

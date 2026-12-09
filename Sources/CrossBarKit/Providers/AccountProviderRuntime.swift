@@ -6,6 +6,7 @@ final class AccountProviderRuntime: ProviderRuntime {
     private(set) var provider: Provider
     private(set) var vault: any CredentialVault
     let http: any HTTPClient
+    var antigravityUsage: @Sendable (UUID) async throws -> Data = { try await AntigravityCLI().usage(profile: $0) }
     let now: () -> Date
     var planRead = SecondaryRead<String>()
     var planBodyRead = SecondaryRead<Data>()
@@ -68,7 +69,7 @@ final class AccountProviderRuntime: ProviderRuntime {
     static func provider(for account: Account) -> Provider {
         Provider(
             id: account.cardID, kind: account.kind, accountLabel: account.label, organization: account.organization,
-            domain: account.domain
+            domain: account.domain, antigravityProfileID: account.antigravityProfile?.id
         )
     }
 
@@ -81,7 +82,7 @@ final class AccountProviderRuntime: ProviderRuntime {
         let items: [ResetItem]
         switch account.kind {
         case .claude:
-            items = claude.session?.resetGrants.check?.status?.items(now: now()) ?? []
+            items = claudeResetGrants(claude.session)?.items(now: now()) ?? []
         case .codex:
             items = expiries.map { ResetItem(kind: .full, expiresAt: $0, claim: .codexCredit($0)) }
         case .zai:
@@ -115,6 +116,10 @@ final class AccountProviderRuntime: ProviderRuntime {
     }
 
     func loadCredential() async throws -> AccountCredential {
+        if account.kind == .antigravity {
+            guard let profile = account.antigravityProfile else { throw refusedCredential }
+            return .antigravity(profile)
+        }
         if let unsavedRenewal {
             await saveRenewal(unsavedRenewal)
             return .oauth(unsavedRenewal)
@@ -134,9 +139,13 @@ final class AccountProviderRuntime: ProviderRuntime {
     private var refusedCredential: ProviderError {
         switch account.authMethod {
         case .oauth: .signInExpired(account.kind)
-        case .apiKey: .keyRejected("\(account.kind.displayName) rejected the API key.")
+        case .apiKey: rejectedAPIKey
         case .organizationToken: .keyRejected("GitHub rejected the token.")
         }
+    }
+
+    private var rejectedAPIKey: ProviderError {
+        .keyRejected("\(account.kind.displayName) rejected the API key.")
     }
 
     private func refresh(_ credential: AccountCredential) async throws -> ProviderUsage {
@@ -285,35 +294,10 @@ final class AccountProviderRuntime: ProviderRuntime {
         return try await cursorUsage(usage, client: client, accessToken: tokens.accessToken)
     }
 
-    /// Antigravity's usage read with the sign-in renewed once on a 401, the way `authorizedRead` does it
-    /// for one response: a second 401 is the expired sign-in.
     private func refreshAntigravity(_ credential: AccountCredential) async throws -> ProviderUsage {
-        let tokens = try await freshTokens(credential, grant: AntigravityLogin.refresh)
-        do {
-            return try await antigravityUsage(token: tokens.accessToken)
-        } catch is AntigravityUsageClient.TokenRefused {
-            AppLog.debug(.auth, "\(account.cardID) usage read unauthorized; renewing the sign-in once")
-            let renewed = try await renewedTokens(tokens, grant: AntigravityLogin.refresh)
-            do {
-                return try await antigravityUsage(token: renewed.accessToken)
-            } catch is AntigravityUsageClient.TokenRefused {
-                throw ProviderError.signInExpired(.antigravity)
-            }
-        }
-    }
-
-    private func antigravityUsage(token: String) async throws -> ProviderUsage {
-        let client = AntigravityUsageClient(http: http)
-        if planBodyRead.isDue(at: now()), let codeAssist = try? await client.loadCodeAssist(token: token) {
-            planBodyRead.record(codeAssist, at: now())
-        }
-        let codeAssist = planBodyRead.value
-        let bodies = try await client.quotaSummary(
-            token: token,
-            project: codeAssist.flatMap(AntigravityUsageMapper.parseProject)
-        )
-        guard let lines = AntigravityUsageMapper.parseQuotaSummaries(bodies) else { throw ProviderError.invalidResponse }
-        return ProviderUsage(plan: codeAssist.flatMap(AntigravityUsageMapper.parseLoadCodeAssistPlan), lines: lines)
+        guard case .antigravity(let profile) = credential else { throw refusedCredential }
+        try Task.checkCancellation()
+        return try await AntigravityUsageMapper.map(antigravityUsage(profile.id))
     }
 
     private func refreshOllama(_ credential: AccountCredential) async throws -> ProviderUsage {
@@ -344,6 +328,7 @@ final class AccountProviderRuntime: ProviderRuntime {
         if response.statusCode == 403, OpenCodeUsageMapper.errorType(in: response) == "EntitlementError" {
             throw ProviderError.unavailable("No OpenCode Go subscription on this account.")
         }
+        if signIn == nil, ProviderError.isAuthFailure(response) { throw rejectedAPIKey }
         try ProviderError.requireSuccess(response, kind: .opencodeGo)
         let lines = try OpenCodeUsageMapper.meterLines(response)
         if let signIn, planRead.isDue(at: now()) {
@@ -436,7 +421,9 @@ final class AccountProviderRuntime: ProviderRuntime {
     func readSnapshot(using credential: AccountCredential) async throws -> ProviderSnapshot {
         let usage = try await refresh(credential)
         var snapshot = ProviderSnapshot(provider: provider, plan: usage.plan, lines: usage.lines, notice: usage.notice)
+        if case .antigravity(let profile) = credential { snapshot.antigravityProfileID = profile.id }
         snapshot.lineTitles = usage.lineTitles.isEmpty ? nil : usage.lineTitles
+        if account.kind == .claude { snapshot.resetGrants = claudeResetGrants(claude.session) }
         return snapshot
     }
 }

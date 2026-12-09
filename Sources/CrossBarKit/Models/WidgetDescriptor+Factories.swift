@@ -6,9 +6,10 @@ extension WidgetDescriptor {
         provider: Provider,
         title: String,
         metricLabel: String? = nil,
+        periodDurationMs: Int? = nil,
         sessionStartSignal: WidgetData.SessionStartSignal? = nil
     ) -> WidgetDescriptor {
-        var sample = WidgetData(title: title, kind: .percent, used: 0, limit: 100)
+        var sample = WidgetData(title: title, kind: .percent, used: 0, limit: 100, periodDurationMs: periodDurationMs)
         sample.sessionStartSignal = sessionStartSignal
         return WidgetDescriptor(provider: provider, key: key, metricLabel: metricLabel ?? title, sample: sample)
     }

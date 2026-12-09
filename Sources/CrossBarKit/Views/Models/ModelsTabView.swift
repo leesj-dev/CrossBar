@@ -11,6 +11,7 @@ struct ModelsTabView: View {
     @AppStorage(ModelsSetting.metricKey) private var metricRaw = ModelsMetric.total.rawValue
     @AppStorage(ModelsSetting.rangeKey) private var rangeRaw = ModelsRange.days30.rawValue
     @State private var hidden: Set<String> = ModelsSetting.hidden()
+    @State private var showExactTotal = false
 
     private var metric: ModelsMetric { ModelsSetting.metric(metricRaw) }
     private var range: ModelsRange { ModelsSetting.range(rangeRaw) }
@@ -31,29 +32,22 @@ struct ModelsTabView: View {
         let model = history.modelsTab(metric: metric, range: range, hidden: hidden, focusDay: focusDay)
         let isLoading = history.isRefreshing && history.report.rows.isEmpty
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                picker(metric.title, ModelsMetric.allCases, selected: metric, label: "Metric") { metricRaw = $0.rawValue }
-                picker(range.title, ModelsRange.allCases, selected: range, label: "Range") {
-                    rangeRaw = $0.rawValue
-                    setFocusDay(nil)
-                }
-                Spacer(minLength: 0)
-            }
             VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    picker(metric.title, ModelsMetric.allCases, selected: metric, label: "Metric") { metricRaw = $0.rawValue }
+                    picker(range.title, ModelsRange.allCases, selected: range, label: "Range") {
+                        rangeRaw = $0.rawValue
+                        setFocusDay(nil)
+                    }
+                    Spacer(minLength: 0)
+                }
                 if let focusDay {
                     hourlyHeader(focusDay)
                         .transition(.opacity)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(metric == .cost && model.costUnavailable ? "Unavailable" : metric.format(model.total))
-                        .font(.system(size: 22, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .hoverTooltip(metric == .cost && model.costUnavailable ? nil : metric.format(model.total, compact: false))
-                    Text("\(metric.format(model.average)) / \(model.isHourly ? "hour" : "day")")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
+                totalSummary(model)
             }
+            .padding(.horizontal, 4)
             VStack(spacing: 8) {
                 if model.models.isEmpty {
                     Text(isLoading ? "Reading local history…" : model.isHourly ? "No usage on this day" : "No usage in this period")
@@ -79,12 +73,41 @@ struct ModelsTabView: View {
                 }
             }
             .padding(.horizontal, DashboardGrid.cardPadding)
-            .padding(.vertical, 12)
+            .padding(.top, 11)
+            .padding(.bottom, 6)
             .frame(maxWidth: .infinity)
             .cardSurface()
             modelList(model)
         }
         .onChange(of: rangeRaw) { setFocusDay(nil) }
+    }
+
+    /// The total on the left, the average on the right. A click on a total of tokens or requests shows
+    /// every digit.
+    private func totalSummary(_ model: ModelsTabModel) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Group {
+                if metric.isInteger {
+                    Button { showExactTotal.toggle() } label: {
+                        Text(metric.format(model.total, compact: !showExactTotal))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(showExactTotal ? "Click to show abbreviated value" : "Click to show exact value")
+                } else {
+                    Text(model.costUnavailable ? "Unavailable" : metric.format(model.total))
+                }
+            }
+            .font(.system(size: 22, weight: .semibold, design: .rounded))
+            .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            Text("\(metric.format(model.average)) / \(model.isHourly ? "hour" : "day")")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .layoutPriority(1)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
     }
 
     /// The hourly view's heading: a back chevron and the date.
@@ -150,7 +173,7 @@ struct ModelsTabView: View {
                     modelRow(item)
                 }
             }
-            .padding(.horizontal, DashboardGrid.cardPadding)
+            .padding(.horizontal, Theme.Spacing.s)
         }
     }
 

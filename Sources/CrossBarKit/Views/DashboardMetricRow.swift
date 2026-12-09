@@ -25,9 +25,9 @@ struct DashboardMetricRow: View {
                         .frame(height: DashboardGrid.levelHeight)
                         .hoverTooltip(paceTooltip)
                     valueText(value, severity: severity)
-                        .frame(width: DashboardGrid.valueWidth, alignment: .trailing)
+                        .frame(minWidth: DashboardGrid.valueWidth, alignment: .trailing)
                     resetText(reset, isUsedUp: isUsedUp)
-                        .frame(width: model.showsClockTimes ? DashboardGrid.clockResetWidth : DashboardGrid.resetWidth, alignment: .trailing)
+                        .frame(minWidth: model.showsClockTimes ? DashboardGrid.clockResetWidth : DashboardGrid.resetWidth, alignment: .trailing)
                 }
                 .opacity(model.isFaded ? 0.5 : 1)
             case .value(let text, let detail, let severity):
@@ -67,6 +67,8 @@ struct DashboardMetricRow: View {
         } else {
             Text(model.label)
                 .lineLimit(1)
+                .allowsTightening(true)
+                .minimumScaleFactor(0.75)
         }
     }
 

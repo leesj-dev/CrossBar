@@ -2,11 +2,6 @@ import XCTest
 @testable import CrossBarKit
 
 final class DashboardTabTests: XCTestCase {
-    func test_tabsInOrder() {
-        XCTAssertEqual(DashboardTab.allCases, [.usage, .models, .sessions])
-        XCTAssertEqual(DashboardTab.allCases.map(\.label), ["Usage", "Models", "Sessions"])
-    }
-
     func test_preferredFallsBackToUsage() {
         let defaults = UserDefaults(suiteName: #function)!
         defaults.removePersistentDomain(forName: #function)

@@ -164,7 +164,8 @@ extension AppContainer {
         accounts: AccountStore,
         defaults: UserDefaults,
         http: any HTTPClient = URLSessionHTTPClient(),
-        usageHistory: UsageHistoryStore? = nil
+        usageHistory: UsageHistoryStore? = nil,
+        runtimeFactory: RuntimeFactory? = nil
     ) -> AppContainer {
         let home = TemporaryHome()
         retainedHomes.append(home)
@@ -173,6 +174,7 @@ extension AppContainer {
             defaults: defaults,
             http: http,
             usageHistory: usageHistory ?? UsageHistoryStore(collector: EmptyUsageCollector()),
+            runtimeFactory: runtimeFactory,
             // Under the same temporary home, so no test can sync or list the real Claude folders.
             sessionSync: Self.sessionSyncForTesting(defaults: defaults, home: home.url),
             sessionList: SessionListStore(catalog: SessionCatalog(
@@ -213,7 +215,8 @@ extension WidgetDataStore {
         cache: ProviderSnapshotCache? = nil,
         defaults: UserDefaults,
         now: @escaping () -> Date = Date.init,
-        providerRefreshTimeout: TimeInterval = WidgetDataStore.defaultProviderRefreshTimeout
+        providerRefreshTimeout: TimeInterval = WidgetDataStore.defaultProviderRefreshTimeout,
+        offlineRetryDelays: [TimeInterval] = []
     ) -> WidgetDataStore {
         WidgetDataStore(
             registry: registry ?? .from(runtimes),
@@ -221,7 +224,8 @@ extension WidgetDataStore {
             cache: cache ?? ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots"),
             defaults: defaults,
             now: now,
-            providerRefreshTimeout: providerRefreshTimeout
+            providerRefreshTimeout: providerRefreshTimeout,
+            offlineRetryDelays: offlineRetryDelays
         )
     }
 }

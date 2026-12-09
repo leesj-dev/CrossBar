@@ -53,11 +53,10 @@ final class CostSummaryTests: XCTestCase {
         XCTAssertEqual(claude.amountUSD, 4.0, accuracy: 1e-9)
         XCTAssertEqual(claude.tokenCount, 1_000_000)
         XCTAssertEqual(claude.pricedTokenCount, 1_000_000)
-        XCTAssertFalse(claude.estimated)
         XCTAssertEqual(total.slices[1].amountUSD, 30.0, accuracy: 1e-9)
     }
 
-    func test_unpricedTokensMarkSliceEstimated() throws {
+    func test_unpricedRequestsAddTokensButNoCost() throws {
         let priced = row(.claude, "claude-opus-5-5", claudeToday, input: 1_000_000)
         let base = try XCTUnwrap(make(report([priced])).slices.first)
         let withUnpriced = try XCTUnwrap(
@@ -65,8 +64,6 @@ final class CostSummaryTests: XCTestCase {
         XCTAssertEqual(withUnpriced.tokenCount, base.tokenCount + 1000)
         XCTAssertEqual(withUnpriced.amountUSD, base.amountUSD)
         XCTAssertEqual(withUnpriced.pricedTokenCount, base.pricedTokenCount)
-        XCTAssertFalse(base.estimated)
-        XCTAssertTrue(withUnpriced.estimated)
     }
 
     func test_autoReviewExcluded() {
@@ -77,7 +74,6 @@ final class CostSummaryTests: XCTestCase {
             row(.codex, "gpt-5.5", claudeToday, output: 1_000_000)
         ])
         XCTAssertEqual(make(mixed).slices.first?.tokenCount, 1_000_000)
-        XCTAssertFalse(make(mixed).slices[0].estimated)
     }
 
     func test_emptyReportShowsEmptyState() {
@@ -98,7 +94,6 @@ final class CostSummaryTests: XCTestCase {
         let projection = total.projection(for: .costPerMtok)
         XCTAssertEqual(projection.centerValue, slice.amountUSD / (slice.pricedTokenCount / 1e6), accuracy: 1e-9)
         XCTAssertEqual(projection.centerValue, 4.0, accuracy: 1e-9)
-        XCTAssertTrue(projection.isEstimated)
     }
 
     func test_projectionRanksSlicesAndSumsCenter() {
@@ -111,7 +106,6 @@ final class CostSummaryTests: XCTestCase {
         XCTAssertEqual(cost.centerValue, 34.0, accuracy: 1e-9)
         let tokens = make(r).projection(for: .tokens)
         XCTAssertEqual(tokens.centerValue, 2_000_000)
-        XCTAssertFalse(tokens.isEstimated)
     }
 
     func test_unpricedOnlySliceHasTokensButNoCostOrRate() {

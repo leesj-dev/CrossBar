@@ -30,6 +30,32 @@ extension View {
     }
 }
 
+/// Where the page is under the bars. Read only where it is drawn, so scrolling redraws neither bar.
+@Observable
+@MainActor
+private final class PanelBarsState {
+    /// How much of the bottom bar's frost shows, from 0 with nothing under the bar to 1.
+    var underBottom: CGFloat = 0
+    var hasContentUnderBottom = false
+    /// Whether the panel is at another height than this page's. A tab switch draws its new rows a frame
+    /// before the panel takes their height, and in that frame they would show through the bottom bar.
+    var isResizing = false
+}
+
+private struct FooterBackdrop: View {
+    let opaque: Bool
+    let state: PanelBarsState
+
+    var body: some View {
+        if opaque || state.isResizing {
+            Theme.panelBody
+        } else if #unavailable(macOS 27) {
+            FooterFrost(opacity: state.underBottom)
+                .padding(.top, -FooterFrost.reach)
+        }
+    }
+}
+
 private struct PanelBars<Top: View, Bottom: View>: ViewModifier {
     /// How far content must be under the bottom bar to frost it fully.
     private static var fullFrost: CGFloat { 12 }
@@ -37,11 +63,9 @@ private struct PanelBars<Top: View, Bottom: View>: ViewModifier {
     let opaqueFooter: Bool
     let top: Top
     let bottom: Bottom
-    @State private var underBottom: CGFloat = 0
-    /// Whether the panel is at another height than this page's. A tab switch draws its new rows a frame
-    /// before the panel takes their height, and in that frame they would show through the bottom bar.
-    @State private var isResizing = false
+    @State private var state = PanelBarsState()
 
+    /// `opaqueFooter` must not pick a branch here: that would rebuild the page and its top bar.
     func body(content: Content) -> some View {
         let barred = content
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -49,33 +73,27 @@ private struct PanelBars<Top: View, Bottom: View>: ViewModifier {
                     - geometry.containerSize.height - geometry.contentOffset.y
                 return min(max(below / Self.fullFrost, 0), 1)
             } action: { _, under in
-                underBottom = under
+                state.underBottom = under
+                if state.hasContentUnderBottom != (under > 0) { state.hasContentUnderBottom = under > 0 }
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 guard let clampHeight = MenuBarPopover.clampHeight else { return false }
                 let ideal = geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
                 return abs(geometry.visibleRect.height - clampHeight(ideal)) > 1
             } action: { _, resizing in
-                isResizing = resizing
+                state.isResizing = resizing
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 top.background(Theme.panelBody)
             }
-        let footer = bottom.background { if opaqueFooter || isResizing { Theme.panelBody } }
-        if opaqueFooter {
-            barred.safeAreaInset(edge: .bottom, spacing: 0) { footer }
-        } else if #available(macOS 27, *) {
+        let footer = bottom.background { FooterBackdrop(opaque: opaqueFooter, state: state) }
+        if #available(macOS 27, *) {
             barred
                 .safeAreaBar(edge: .bottom, spacing: 0) { footer }
                 .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .scrollEdgeEffectHidden(true, for: underBottom > 0 ? .top : .vertical)
+                .scrollEdgeEffectHidden(true, for: !opaqueFooter && state.hasContentUnderBottom ? .top : .vertical)
         } else {
-            barred.safeAreaInset(edge: .bottom, spacing: 0) {
-                footer.background {
-                    FooterFrost(opacity: underBottom)
-                        .padding(.top, -FooterFrost.reach)
-                }
-            }
+            barred.safeAreaInset(edge: .bottom, spacing: 0) { footer }
         }
     }
 }

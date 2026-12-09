@@ -26,8 +26,6 @@ public struct TokenCounts: Codable, Hashable, Sendable {
 
     public var total: Int { input + output + cacheRead + cacheWrite }
 
-    public var isZero: Bool { input == 0 && output == 0 && cacheRead == 0 && cacheWrite == 0 }
-
     private enum CodingKeys: String, CodingKey { case input, output, cacheRead, cacheWrite }
 
     public static func + (lhs: TokenCounts, rhs: TokenCounts) -> TokenCounts {

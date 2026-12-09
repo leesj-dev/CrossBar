@@ -22,11 +22,13 @@ enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case openrouter
     case zai
 
+    var refreshesAutomatically: Bool { self != .antigravity }
+
     var displayName: String {
         switch self {
         case .claude: "Claude"
         case .codex: "ChatGPT"
-        case .cursor: "Cursor"
+        case .cursor: "Grok Build"
         case .amp: "Amp"
         case .antigravity: "Antigravity"
         case .copilot: "Copilot"
@@ -38,6 +40,20 @@ enum ProviderKind: String, Codable, CaseIterable, Sendable {
         case .openrouter: "OpenRouter"
         case .zai: "Z.ai"
         }
+    }
+
+    /// The name CrossBar 0.1 showed, which a saved account name can still carry.
+    var formerName: String? {
+        switch self {
+        case .cursor: "Cursor"
+        default: nil
+        }
+    }
+
+    var defaultAccountName: String { "\(displayName) Account" }
+
+    func accountName(_ label: String) -> String {
+        label == defaultAccountName || label == formerName.map { "\($0) Account" } ? defaultAccountName : label
     }
 
     var links: [ProviderLink] {
@@ -69,9 +85,10 @@ enum ProviderKind: String, Codable, CaseIterable, Sendable {
 
     var authMethods: [ProviderAuthMethod] {
         switch self {
-        case .claude, .codex, .cursor, .amp, .antigravity, .devin, .grok, .muse, .opencodeGo: [.oauth]
+        case .claude, .codex, .cursor, .amp, .antigravity, .devin, .grok, .muse: [.oauth]
         case .copilot: [.oauth, .organizationToken]
         case .ollama: [.apiKey(keyPage: URL(string: "https://ollama.com/settings/keys")!)]
+        case .opencodeGo: [.oauth, .apiKey(keyPage: URL(string: "https://opencode.ai/console")!)]
         case .openrouter: [.apiKey(keyPage: URL(string: "https://openrouter.ai/settings/management-keys")!)]
         case .zai: [.apiKey(keyPage: URL(string: "https://z.ai/manage-apikey/apikey-list")!)]
         }
@@ -88,8 +105,10 @@ struct Account: Codable, Identifiable, Hashable, Sendable {
     /// A Copilot account signed in on GitHub Enterprise Cloud carries its GHE.com domain; a github.com
     /// account, like every other account, has none.
     let domain: String?
+    var antigravityProfile: AntigravityProfile?
     let addedAt: Date
 
+    /// Sign In Again always uses the Console for OpenCode, even when the saved credential is a Go key.
     var authMethod: ProviderAuthMethod {
         organization != nil ? .organizationToken : kind.authMethods[0]
     }
@@ -99,13 +118,15 @@ struct Account: Codable, Identifiable, Hashable, Sendable {
     }
 
     init(
-        id: UUID = UUID(), kind: ProviderKind, label: String, organization: String? = nil, domain: String? = nil, addedAt: Date = Date()
+        id: UUID = UUID(), kind: ProviderKind, label: String, organization: String? = nil, domain: String? = nil,
+        antigravityProfile: AntigravityProfile? = nil, addedAt: Date = Date()
     ) {
         self.id = id
         self.kind = kind
         self.label = label
         self.organization = organization
         self.domain = domain
+        self.antigravityProfile = antigravityProfile
         self.addedAt = addedAt
     }
 }
@@ -126,16 +147,28 @@ struct OAuthTokens: Codable, Sendable, Equatable {
     }
 }
 
+struct AntigravityProfile: Codable, Hashable, Sendable {
+    let id: UUID
+    let email: String?
+}
+
 enum AccountCredential: Codable, Sendable, Equatable {
     case oauth(OAuthTokens)
     case apiKey(String)
+    case antigravity(AntigravityProfile)
+
+    var signInIdentity: String? {
+        switch self {
+        case .oauth(let tokens): tokens.extras[OAuthTokens.identityKey]
+        case .antigravity(let profile): profile.email?.lowercased()
+        case .apiKey: nil
+        }
+    }
 
     var identity: String? {
-        switch self {
-        case .oauth(let tokens):
-            tokens.extras[OAuthTokens.identityKey]
-        case .apiKey(let key):
-            "key:" + SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        if case .apiKey(let key) = self {
+            return "key:" + SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         }
+        return signInIdentity
     }
 }

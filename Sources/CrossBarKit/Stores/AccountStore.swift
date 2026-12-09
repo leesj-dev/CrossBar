@@ -15,19 +15,24 @@ final class AccountStore {
     private let defaults: UserDefaults
     let credentialVault: any CredentialVault
     @ObservationIgnored private let makeID: () -> UUID
+    private let removeProfile: (UUID) throws -> Void
 
     init(
         defaults: UserDefaults = .standard,
         vault: any CredentialVault = KeychainCredentialVault(),
+        removeProfile: @escaping (UUID) throws -> Void = { try AntigravityCLI().remove(profile: $0) },
         makeID: @escaping () -> UUID = { UUID() }
     ) {
         self.defaults = defaults
         credentialVault = vault
+        self.removeProfile = removeProfile
         self.makeID = makeID
         let stored = Self.load(from: defaults)
         accounts = stored.accounts.map { account in
             var named = account
-            named.label = Self.name(account.label, for: account.kind)
+            if account.kind.formerName == nil || account.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                named.label = Self.name(account.label, for: account.kind)
+            }
             return named
         }
         unreadableEntries = stored.unreadableEntries
@@ -56,20 +61,33 @@ final class AccountStore {
         for (index, entry) in entries.enumerated() {
             do {
                 let entryData = try JSONSerialization.data(withJSONObject: entry, options: .fragmentsAllowed)
-                accounts.append(try JSONDecoder().decode(Account.self, from: entryData))
+                var account = try JSONDecoder().decode(Account.self, from: entryData)
+                if account.kind != .antigravity { account.antigravityProfile = nil }
+                accounts.append(account)
             } catch {
                 AppLog.error(LogTag.auth("accounts"), "cannot read stored account entry \(index), keeping it unchanged: \(error)")
                 unreadableEntries.append(entry)
             }
+        }
+        let profiles = accounts.compactMap { $0.antigravityProfile?.id }
+        let counts = Dictionary(profiles.map { ($0, 1) }, uniquingKeysWith: +)
+        for index in accounts.indices {
+            guard let id = accounts[index].antigravityProfile?.id, counts[id] != 1 else { continue }
+            AppLog.error(LogTag.auth("antigravity"), "shared profile for \(accounts[index].cardID), please sign in again")
+            accounts[index].antigravityProfile = nil
         }
         return (accounts.sorted { $0.addedAt < $1.addedAt }, unreadableEntries)
     }
 
     @discardableResult
     func add(kind: ProviderKind, label: String, organization: String? = nil, domain: String? = nil, credential: AccountCredential) -> Account {
-        let account = newAccount(kind: kind, label: label, organization: organization, domain: domain)
+        var account = newAccount(kind: kind, label: label, organization: organization, domain: domain)
         do {
-            try credentialVault.save(credential, for: account.id)
+            if case .antigravity(let profile) = credential {
+                account.antigravityProfile = profile
+            } else {
+                try credentialVault.save(credential, for: account.id)
+            }
             accounts.append(account)
             persist()
             didChange?()
@@ -90,7 +108,7 @@ final class AccountStore {
     func remove(_ id: UUID) {
         guard let accountIndex = accounts.firstIndex(where: { $0.id == id }) else { return }
         do {
-            try credentialVault.delete(id)
+            try removeSignIn(for: accounts[accountIndex])
             accounts.remove(at: accountIndex)
             persist()
             didChange?()
@@ -104,13 +122,46 @@ final class AccountStore {
     /// check that the account is still added and the write. It saves rather than updates: a pasted key
     /// is the whole credential, so it also restores an account whose Keychain item has gone missing.
     func replaceCredential(_ credential: AccountCredential, for id: UUID) throws {
-        guard let account = accounts.first(where: { $0.id == id }) else { return }
+        guard let index = accounts.firstIndex(where: { $0.id == id }) else { return }
+        let account = accounts[index]
         try checkForDuplicate(credential, kind: account.kind, organization: account.organization, excluding: id)
-        try credentialVault.save(credential, for: id)
+        if case .antigravity(let profile) = credential {
+            if account.antigravityProfile?.id != profile.id { try removeSignIn(for: account) }
+            accounts[index].antigravityProfile = profile
+            persist()
+            didChange?()
+        } else {
+            try credentialVault.save(credential, for: id)
+        }
+    }
+
+    private func removeSignIn(for account: Account) throws {
+        if let profile = account.antigravityProfile {
+            try removeProfile(profile.id)
+        } else {
+            try credentialVault.delete(account.id)
+        }
+    }
+
+    func finishSignIn(_ credential: AccountCredential, cli: AntigravityCLI?) {
+        guard case .antigravity(let profile) = credential else { return }
+        do {
+            if accounts.contains(where: { $0.antigravityProfile?.id == profile.id }) {
+                try cli?.accept(profile.id)
+            } else {
+                try removeProfile(profile.id)
+            }
+        } catch {
+            lastError = error.localizedDescription
+            AppLog.error(LogTag.auth("antigravity"), "could not finish sign-in")
+        }
     }
 
     func credential(for id: UUID) throws -> AccountCredential? {
-        try credentialVault.load(id)
+        if let account = accounts.first(where: { $0.id == id }), account.kind == .antigravity {
+            return account.antigravityProfile.map(AccountCredential.antigravity)
+        }
+        return try credentialVault.load(id)
     }
 
     /// Matches a direct sign-in by organization or credential identity. A missing Keychain item
@@ -124,7 +175,7 @@ final class AccountStore {
                 guard account.organization == nil else { continue }
                 guard let identity else { return }
                 do {
-                    guard try credentialVault.load(account.id)?.identity == identity else { continue }
+                    guard try self.credential(for: account.id)?.identity == identity else { continue }
                 } catch {
                     AppLog.error(.auth, "\(account.cardID) could not check its Keychain item for a duplicate sign-in: \(error.localizedDescription)")
                     throw ProviderError.unavailable("CrossBar couldn't check the saved sign-in for \(account.label). Check Keychain access and try again.")

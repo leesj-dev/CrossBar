@@ -16,7 +16,7 @@ struct SettingsScreen: View {
     @AppStorage(RefreshSetting.minutesKey) private var refreshMinutes = RefreshSetting.defaultMinutes
     @AppStorage(PaceMilestone.critical.settingKey) private var criticalAlert = false
     @AppStorage(PaceMilestone.warning.settingKey) private var warningAlert = false
-    @AppStorage(PaceMilestone.closeToRunningOut.settingKey) private var closeToRunningOut = false
+    @AppStorage(PaceMilestone.burningFast.settingKey) private var burningFastAlert = false
     @AppStorage(PaceMilestone.useItOrLoseIt.settingKey) private var useItOrLoseIt = false
     @AppStorage(LogLevelSetting.key) private var logLevel = LogLevelSetting.info
     @AppStorage(CostSetting.visibleKey) private var showsCost = true
@@ -49,7 +49,7 @@ struct SettingsScreen: View {
                 scrollPosition.scrollTo(edge: .top)
                 container.launchAtLogin.refreshStatusInBackground()
                 container.commandLineTool.refreshStatusInBackground()
-                if criticalAlert || warningAlert || closeToRunningOut || useItOrLoseIt { checkNotificationPermission() }
+                if criticalAlert || warningAlert || burningFastAlert || useItOrLoseIt { checkNotificationPermission() }
             }
         }
     }
@@ -144,7 +144,7 @@ struct SettingsScreen: View {
             alertRow("Critical", info: "When a limit turns critically low", notify: $criticalAlert) {
                 severityDot(.critical)
             }
-            alertRow("Burning Fast", info: "Will run out before it resets", notify: $closeToRunningOut) {
+            alertRow("Burning Fast", info: "Will run out before it resets", notify: $burningFastAlert) {
                 Image(systemName: "flame.fill")
                     .font(.system(size: 9))
                     .foregroundStyle(Theme.severityColor(.warning))

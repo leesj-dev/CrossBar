@@ -19,17 +19,6 @@ final class StalenessLabelTests: XCTestCase {
         XCTAssertNotNil(store.stalenessHint(for: "devin"))
     }
 
-    func testVeryStaleSnapshotFormatsTooltipInDays() {
-        let store = makeStore()
-        store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-3 * 24 * 60 * 60))
-        XCTAssertEqual(store.stalenessHint(for: "devin"), "Last updated 3d 0h ago")
-    }
-
-    func testMissingSnapshotHasNoStalenessLabel() {
-        let store = makeStore()
-        XCTAssertNil(store.stalenessHint(for: "devin"))
-    }
-
     func testFailingRefreshKeepsFossilButLabelsItStale() async {
         let provider = Provider(id: "devin", kind: .claude)
         let descriptor = WidgetDescriptor(

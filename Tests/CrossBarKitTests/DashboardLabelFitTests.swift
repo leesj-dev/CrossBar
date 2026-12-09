@@ -7,10 +7,14 @@ import XCTest
 final class DashboardLabelFitTests: XCTestCase {
     func testBoundedAmountsAndMetricNamesFitTheirColumns() {
         func width(_ text: Text) -> CGFloat { NSHostingView(rootView: text.fixedSize()).fittingSize.width }
-        let amount = Text("$999.99").font(DashboardMetricRow.font).monospacedDigit()
-        XCTAssertLessThanOrEqual(width(amount), DashboardGrid.valueWidth)
+        let percent = Text("100%").font(DashboardMetricRow.font).monospacedDigit()
+        XCTAssertLessThanOrEqual(width(percent), DashboardGrid.valueWidth)
+
+        let countdown = Text("29d 23h").font(DashboardMetricRow.resetFont).monospacedDigit()
+        XCTAssertLessThanOrEqual(width(countdown), DashboardGrid.resetWidth)
 
         XCTAssertLessThanOrEqual(width(Text("Free Requests").font(DashboardMetricRow.font)), DashboardGrid.labelWidth)
+        XCTAssertLessThanOrEqual(width(Text("Gemini Weekly").font(DashboardMetricRow.font)), DashboardGrid.labelWidth)
     }
 
     func testEveryEnglishClockResetFitsItsColumn() {

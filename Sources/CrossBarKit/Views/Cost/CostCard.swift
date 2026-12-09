@@ -170,6 +170,7 @@ struct CostRingContent: View {
             ring
             legend
         }
+        .padding(.horizontal, Theme.Spacing.s)
     }
 
     // MARK: - Ring
@@ -245,15 +246,6 @@ struct CostRingContent: View {
                 .lineLimit(1)
         }
         .padding(.horizontal, 10)
-        .hoverTooltip(centerTooltip)
-    }
-
-    private var centerTooltip: String {
-        let exact = formatValue(projection.centerValue, style: .full)
-        if projection.isEstimated, projection.metric.usesDollarEstimateNote {
-            return "\(exact) · Some models have no published price"
-        }
-        return exact
     }
 
     // MARK: - Legend

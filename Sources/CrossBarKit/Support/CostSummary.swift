@@ -44,14 +44,6 @@ enum CostMetric: String, CaseIterable, Identifiable, Sendable {
         case .tokens: "No token data for this period"
         }
     }
-
-    /// Dollar-backed modes carry the estimate note when any contributor has unpriced rows.
-    var usesDollarEstimateNote: Bool {
-        switch self {
-        case .cost, .costPerMtok: true
-        case .tokens: false
-        }
-    }
 }
 
 /// A history source the card breaks the total down by.
@@ -93,7 +85,6 @@ struct CostSlice: Identifiable, Equatable, Sendable {
     /// Sum of `total` over rows that have a price (the Cost/MTok denominator).
     let pricedTokenCount: Double
     /// True when any row has no price.
-    let estimated: Bool
 
     var id: String { source.id }
 
@@ -108,17 +99,15 @@ struct CostSlice: Identifiable, Equatable, Sendable {
 struct CostProjectedSlice: Identifiable, Equatable, Sendable {
     let source: CostSource
     let displayAmount: Double
-    let estimated: Bool
 
     var id: String { source.id }
 }
 
-/// A period's totals under one metric: ranked slices, center value and estimate flag.
+/// A period's totals under one metric: ranked slices, and center value.
 struct CostProjection: Equatable, Sendable {
     let metric: CostMetric
     let slices: [CostProjectedSlice]
     let centerValue: Double
-    let isEstimated: Bool
 
     var isEmpty: Bool { slices.isEmpty }
 }
@@ -152,26 +141,22 @@ struct CostTotal: Equatable, Sendable {
         }
 
         let projected = ranked.map {
-            CostProjectedSlice(source: $0.slice.source, displayAmount: $0.display, estimated: $0.slice.estimated)
+            CostProjectedSlice(source: $0.slice.source, displayAmount: $0.display)
         }
 
         let center: Double
-        let estimated: Bool
         switch metric {
         case .cost:
             center = ranked.reduce(0) { $0 + $1.slice.amountUSD }
-            estimated = ranked.contains { $0.slice.estimated }
         case .tokens:
             center = ranked.reduce(0) { $0 + $1.slice.tokenCount }
-            estimated = false
         case .costPerMtok:
             let usd = ranked.reduce(0) { $0 + $1.slice.amountUSD }
             let priced = ranked.reduce(0) { $0 + $1.slice.pricedTokenCount }
             center = priced > 0 ? usd / (priced / 1e6) : 0
-            estimated = ranked.contains { $0.slice.estimated }
         }
 
-        return CostProjection(metric: metric, slices: projected, centerValue: center, isEstimated: estimated)
+        return CostProjection(metric: metric, slices: projected, centerValue: center)
     }
 }
 
@@ -190,7 +175,7 @@ enum CostSummary {
         case .last30: days = today.adding(days: -29)...today
         }
 
-        struct Sum { var amount = 0.0, tokens = 0.0, priced = 0.0, estimated = false }
+        struct Sum { var amount = 0.0, tokens = 0.0, priced = 0.0 }
         var sums: [Harness: Sum] = [:]
         for row in report.rows where days.contains(row.date) {
             let id = ModelIdentity.id(row.model)
@@ -200,7 +185,6 @@ enum CostSummary {
             sum.tokens += tokens
             sum.amount += row.cost
             sum.priced += Double(row.pricedTokens)
-            if row.unpricedRequests > 0 { sum.estimated = true }
             sums[row.harness] = sum
         }
 
@@ -208,7 +192,7 @@ enum CostSummary {
             guard let sum = sums[harness] else { return nil }
             return CostSlice(
                 source: CostSource(harness), amountUSD: sum.amount, tokenCount: sum.tokens,
-                pricedTokenCount: sum.priced, estimated: sum.estimated)
+                pricedTokenCount: sum.priced)
         }
         return CostTotal(period: period, slices: slices)
     }

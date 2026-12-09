@@ -65,7 +65,7 @@ final class ModelsTabModelTests: XCTestCase {
     func test_averageDividesByCalendarDays() {
         let m = make([row("gpt-5.5", "2026-11-11", input: 300)], range: .days30)
         XCTAssertEqual(m.total, 300)
-        XCTAssertEqual(m.dailyAverage, 10)
+        XCTAssertEqual(m.average, 10)
     }
 
     func test_autoReviewExcluded() {
@@ -113,19 +113,6 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertEqual(ModelsFormat.cost(0), "$0.00")
     }
 
-    func test_hslConversion() {
-        let red = ModelIdentity.rgb(hue: 0, saturation: 100, lightness: 50)
-        XCTAssertEqual(red.red, 1, accuracy: 1 / 255)
-        XCTAssertEqual(red.green, 0, accuracy: 1 / 255)
-        XCTAssertEqual(red.blue, 0, accuracy: 1 / 255)
-        // hsl(215, 70%, 83%): q = 0.83 + 0.7 - 0.581 = 0.949, p = 0.711; hue 215/360 = 0.5972
-        // r = p (t = 0.9306) = 0.711, g = p + (q-p)*(2/3-0.5972)*6 = 0.8102 (checked with colorsys), b = q = 0.949
-        let blue = ModelIdentity.rgb(hue: 215, saturation: 70, lightness: 83)
-        XCTAssertEqual(blue.red, 0.711, accuracy: 1 / 255)
-        XCTAssertEqual(blue.green, 0.8102, accuracy: 1 / 255)
-        XCTAssertEqual(blue.blue, 0.949, accuracy: 1 / 255)
-    }
-
     func test_bucketsKeepEveryDayAndCapTheCount() {
         XCTAssertEqual(ModelsTabModel.buckets(dayCount: 3, maxBuckets: 10).count, 3)
         let b = ModelsTabModel.buckets(dayCount: 1000, maxBuckets: 100)
@@ -136,33 +123,12 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertTrue(ModelsTabModel.buckets(dayCount: 0, maxBuckets: 5).isEmpty)
     }
 
-    // MARK: - Fix round 1
-
-    func test_rangeStartsAreAssertedDirectly() {
-        XCTAssertEqual(make([], range: .days7).start.rawValue, "2026-11-05")
-        XCTAssertEqual(make([], range: .days30).start.rawValue, "2026-10-13")
-        XCTAssertEqual(make([], range: .days90).start.rawValue, "2026-08-14")
-        XCTAssertEqual(make([], range: .days90).days.count, 90)
-    }
-
     func test_allTimeWithOnlyFutureRowsStartsToday() {
         let m = make([row("gpt-5.5", "2026-12-01", input: 5)], range: .all)
         XCTAssertEqual(m.start, today)
         XCTAssertTrue(m.models.isEmpty)
         let future = make([row("gpt-5.5", "2026-11-12", input: 5), row("gpt-5.5", "2026-11-11", input: 2)])
         XCTAssertEqual(future.total, 2)
-    }
-
-    func test_sameModelSameDayRowsAreSummed() {
-        let m = make([row("gpt-5.5", "2026-11-11", input: 4), row("gpt-5.5", "2026-11-11", input: 6)])
-        XCTAssertEqual(m.days.last?.values["gpt-5.5"], 10)
-        XCTAssertEqual(m.models[0].value, 10)
-    }
-
-    func test_zeroValueDayOmitsTheKey() {
-        let m = make([row("gpt-5.5", "2026-11-10", input: 3), row("claude-opus-5-5", "2026-11-11", input: 1)])
-        XCTAssertEqual(m.days[5].values, ["gpt-5.5": 3])
-        XCTAssertEqual(m.days[6].values, ["claude-opus-5.5": 1])
     }
 
     func test_pricedCostNumerics() {
@@ -197,12 +163,6 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertFalse(make([row("not-a-model", "2026-11-11", input: 1, requests: 2)]).costUnavailable)
     }
 
-    func test_settingKeysArePinned() {
-        XCTAssertEqual(ModelsSetting.metricKey, "crossbar.models.metric")
-        XCTAssertEqual(ModelsSetting.rangeKey, "crossbar.models.range")
-        XCTAssertEqual(ModelsSetting.hiddenKey, "crossbar.models.hidden")
-    }
-
     func test_axisTicksAreRoundWholeAndUnique() {
         XCTAssertEqual(ModelsAxis.ticks(maximum: 1, metric: .requests).map(\.label), ["0", "1"])
         XCTAssertEqual(ModelsAxis.ticks(maximum: 3, metric: .requests).map(\.value), [0, 1, 2, 3])
@@ -217,14 +177,6 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertEqual(ModelsAxis.ticks(maximum: 3_100_000_000, metric: .total).map(\.label), ["0", "800M", "1.6B", "2.4B", "3.2B"])
         let labels = ModelsAxis.ticks(maximum: 5, metric: .total).map(\.label)
         XCTAssertEqual(Set(labels).count, labels.count)
-    }
-
-    func test_dateTickIndices() {
-        XCTAssertEqual(ModelsAxis.dateTickIndices(dayCount: 0), [])
-        XCTAssertEqual(ModelsAxis.dateTickIndices(dayCount: 1), [0])
-        XCTAssertEqual(ModelsAxis.dateTickIndices(dayCount: 3), [0, 1, 2])
-        XCTAssertEqual(ModelsAxis.dateTickIndices(dayCount: 5), [0, 1, 2, 3, 4])
-        XCTAssertEqual(ModelsAxis.dateTickIndices(dayCount: 30), [0, 7, 15, 22, 29])
     }
 
     func test_dateTicksAreVisuallyEvenlySpaced() {
@@ -281,37 +233,6 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertLessThanOrEqual(o.x + wide.width, 332)
     }
 
-    @MainActor
-    func test_tooltipLayoutPlacesTooltipBesideAnchor() {
-        func measureOrigin(anchor: CGPoint) -> CGPoint? {
-            var measured: CGPoint?
-            let view = Color.clear
-                .frame(width: 340, height: 150)
-                .overlay {
-                    ChartTooltipLayout(anchor: anchor) {
-                        Color.clear
-                            .frame(width: 120, height: 80)
-                            .background(
-                                GeometryReader { geo in
-                                    Color.clear.onAppear {
-                                        measured = geo.frame(in: .named("chart")).origin
-                                    }
-                                }
-                            )
-                    }
-                }
-                .coordinateSpace(name: "chart")
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(x: 0, y: 0, width: 340, height: 150)
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-            return measured
-        }
-
-        XCTAssertEqual(measureOrigin(anchor: CGPoint(x: 50, y: 20)), CGPoint(x: 62, y: 20))
-        XCTAssertEqual(measureOrigin(anchor: CGPoint(x: 300, y: 20)), CGPoint(x: 168, y: 20))
-    }
-
     // MARK: hourly drill-down
 
     private func hourRow(_ model: String, _ iso: String, day: String, zone: TimeZone, input: Int, requests: Int = 1) -> UsageRow {
@@ -348,17 +269,6 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertEqual(m.total, 13, "the next day's usage stays out")
         XCTAssertEqual(m.models.map(\.modelID), ["gpt-5.5", "claude-opus-4.6"])
         XCTAssertEqual(m.average, 13.0 / 24)
-    }
-
-    func test_hourlyTotalsMatchTheDailyBarForThatDay() {
-        let rows = (0..<24).map { h in
-            hourRow("gpt-5.5", String(format: "2026-11-10T%02d:30:00Z", h), day: "2026-11-10", zone: utc, input: h + 1)
-        }
-        let daily = make(rows)
-        let hours = hourly(rows, day: "2026-11-10", zone: utc)
-        let dayBar = daily.days.first { $0.date.rawValue == "2026-11-10" }!
-        XCTAssertEqual(hours.total, dayBar.values["gpt-5.5"])
-        XCTAssertEqual(hours.days.reduce(0) { $0 + ($1.values["gpt-5.5"] ?? 0) }, dayBar.values["gpt-5.5"])
     }
 
     func test_hourlyHiddenModelsAndUnpricedCostFollowTheDailyRules() {

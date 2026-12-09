@@ -94,7 +94,6 @@ struct ModelsTabModel: Equatable {
     let total: Double
     /// Per day, or per hour in an hourly model.
     let average: Double
-    var dailyAverage: Double { average }
     var isHourly: Bool { focusDay != nil }
     /// Cost metric only: unpriced requests of the visible models.
     let visibleUnpricedRequests: Int
@@ -255,16 +254,6 @@ enum ModelsAxis {
         let dayIndex: Int
         let x: Double
         let anchor: UnitPoint
-    }
-
-    /// Evenly spaced day indices for x-axis date labels (5 labels when `dayCount >= 5`).
-    static func dateTickIndices(dayCount: Int, targetCount: Int = 5) -> [Int] {
-        guard dayCount > 0, targetCount > 0 else { return [] }
-        if dayCount <= targetCount { return Array(0..<dayCount) }
-        if targetCount == 1 { return [0] }
-        let last = dayCount - 1
-        let segments = targetCount - 1
-        return (0...segments).map { Int((Double(last * $0) / Double(segments)).rounded()) }
     }
 
     /// X-axis date ticks placed at visually equal center-to-center spacing across the plot width,

@@ -108,7 +108,7 @@ final class MenuBarContentTests: XCTestCase {
             "\(antigravity.id).claudeWeekly": 70
         ], descriptors: { _ in descriptors })
         XCTAssertEqual(full.accounts.map(\.id), [antigravity.id])
-        XCTAssertEqual(full.accounts[0].values.map(\.label), ["Gemini 5h", "Gemini"])
+        XCTAssertEqual(full.accounts[0].values.map(\.label), ["Gemini 5h", "Gemini Weekly"])
         XCTAssertEqual(full.accounts[0].values.map(\.value), ["85%", "65%"])
         XCTAssertNotNil(MenuBarStripRenderer.image(for: full))
 
@@ -117,14 +117,14 @@ final class MenuBarContentTests: XCTestCase {
             "\(antigravity.id).claudeWeekly": 60
         ], descriptors: { _ in descriptors })
         XCTAssertEqual(claudeOnly.accounts.map(\.id), [antigravity.id])
-        XCTAssertEqual(claudeOnly.accounts[0].values.map(\.label), ["Claude 5h", "Claude"])
+        XCTAssertEqual(claudeOnly.accounts[0].values.map(\.label), ["Other 5h", "Other Weekly"])
         XCTAssertEqual(claudeOnly.accounts[0].values.map(\.value), ["75%", "40%"])
 
         let argonOnly = content([antigravity], readings: [
             "\(antigravity.id).argonWeekly": 45
         ], descriptors: { _ in descriptors })
         XCTAssertEqual(argonOnly.accounts.map(\.id), [antigravity.id])
-        XCTAssertEqual(argonOnly.accounts[0].values.map(\.label), ["Argon"])
+        XCTAssertEqual(argonOnly.accounts[0].values.map(\.label), ["Argon Weekly"])
         XCTAssertEqual(argonOnly.accounts[0].values.map(\.value), ["55%"])
     }
 

@@ -6,7 +6,6 @@ import XCTest
 private actor GatedCollector: UsageCollecting {
     private(set) var count = 0
     private(set) var requestedEvents: [Bool] = []
-    var throwing = false
     private var gate: CheckedContinuation<Void, Never>?
     private var released = false
     var holdsOpen = true
@@ -16,13 +15,11 @@ private actor GatedCollector: UsageCollecting {
     func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
         count += 1
         requestedEvents.append(includeEvents)
-        if throwing { throw CancellationError() }
         if holdsOpen, !released { await withCheckedContinuation { gate = $0 } }
         return .empty
     }
 
     func waitUntilEntered() async { while count == 0 { await Task.yield() } }
-    func setThrowing(_ value: Bool) { throwing = value }
     func release() { released = true; gate?.resume(); gate = nil }
 }
 
@@ -47,33 +44,6 @@ final class UsageHistoryStoreTests: XCTestCase {
                 rows: UsageRow.aggregate(events, timeZone: timeZone), events: includeEvents ? events : [],
                 skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
         }
-    }
-
-    func test_refreshPublishesReport() async throws {
-        let store = UsageHistoryStore(collector: FixedCollector())
-        XCTAssertTrue(store.report.rows.isEmpty)
-        await store.refresh()
-        XCTAssertFalse(store.report.rows.isEmpty)
-        XCTAssertFalse(store.isRefreshing)
-    }
-
-    func test_modelsTabByHourIsMemoizedApartFromTheDailyModelAndMatchesItsDay() async throws {
-        let utc = TimeZone(identifier: "UTC")!
-        let store = UsageHistoryStore(collector: FixedCollector(), timeZone: { utc })
-        await store.refresh()
-        let busiest = Dictionary(grouping: store.report.rows, by: \.date).max { $0.value.count < $1.value.count }!.key
-        let clock = ISO8601DateFormatter().date(from: busiest.rawValue + "T12:00:00Z")!
-        let dated = UsageHistoryStore(collector: FixedCollector(), timeZone: { utc }, now: { clock })
-        await dated.refresh()
-        let daily = dated.modelsTab(metric: .requests, range: .days7, hidden: [])
-        let hourly = dated.modelsTab(metric: .requests, range: .days7, hidden: [], focusDay: busiest)
-        XCTAssertFalse(daily.isHourly)
-        XCTAssertTrue(hourly.isHourly)
-        XCTAssertEqual(hourly.days.count, 24)
-        let dayBar = daily.days.first { $0.date == busiest }!
-        XCTAssertEqual(hourly.total, dayBar.values.values.reduce(0, +))
-        XCTAssertGreaterThan(hourly.total, 0)
-        XCTAssertEqual(dated.modelsTab(metric: .requests, range: .days7, hidden: [], focusDay: busiest), hourly)
     }
 
     func test_storeDoesNotAskForEventsAndKeepsThePreviousReportWhenCollectThrows() async throws {

@@ -2,7 +2,7 @@
 
 ## OpenUsage
 
-Source: https://github.com/robinebers/openusage, commit 8aafda28dfb34077031b502059d4d01e550c63a8 (v0.8: the app and the Amp, Antigravity, Copilot, Cursor, Devin, Grok, Muse Code, Ollama, OpenCode, OpenRouter and Z.ai providers), upstream commits 1bfd3175, 509c6282, c6c14f78 and e1ffa571 (fixes to four of those providers), tag v0.7.16 (Cost card UI and model pricing), and the pricing supplement data published on its gh-pages (`Sources/CrossBarUsage/Resources/pricing_supplement.json`).
+Source: https://github.com/robinebers/openusage, commit 8aafda28dfb34077031b502059d4d01e550c63a8 (v0.8: the app and the Amp, Antigravity, Copilot, Cursor, Devin, Grok, Muse Code, Ollama, OpenCode, OpenRouter and Z.ai providers), upstream commits through tag v0.8.2-beta.4 (487ab2df: official Antigravity CLI provider, OpenCode Go API keys, Grok Build rename, and provider/dashboard/panel fixes), tag v0.7.16 (Cost card UI and model pricing), and the pricing supplement data published on its gh-pages (`Sources/CrossBarUsage/Resources/pricing_supplement.json`).
 
 ```text
 MIT License

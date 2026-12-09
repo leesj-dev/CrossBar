@@ -12,13 +12,6 @@ struct SessionRow: View {
     @Environment(\.sessionActions) private var actions
     @Environment(UsageHistoryStore.self) private var history: UsageHistoryStore?
 
-    /// `home` becomes `~` only as a whole path component, so `/Users/a` does not shorten `/Users/ab`.
-    static func displayPath(_ path: String, home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> String {
-        if path == home { return "~" }
-        let prefix = home.hasSuffix("/") ? home : home + "/"
-        return path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
-    }
-
     static func canShowInFinder(_ session: SessionSummary) -> Bool {
         session.projectPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
     }

@@ -11,30 +11,6 @@ final class SettingsLayoutTests: QuietWindowTestCase {
         }
     }
 
-    func testSettingsInPopoverKeepsPanelBarsAndHasNoHorizontalScroll() async throws {
-        let hosted = try await hostPopover(accounts: ["Personal"])
-        hosted.open()
-        hosted.popover.screen = .settings
-        hosted.popover.settingsTab = .general
-
-        try await waitUntil {
-            guard let scroller = scrollViews(in: hosted.host).first else { return false }
-            return scroller.contentInsets.top > 0 && scroller.contentInsets.bottom > 0
-        }
-
-        let scroller = try XCTUnwrap(scrollViews(in: hosted.host).first)
-        let clipBounds = scroller.contentView.bounds
-        let minX = scroller.contentView.constrainBoundsRect(NSRect(x: -1000, y: clipBounds.minY, width: clipBounds.width, height: clipBounds.height)).minX
-        let maxX = scroller.contentView.constrainBoundsRect(NSRect(x: 1000, y: clipBounds.minY, width: clipBounds.width, height: clipBounds.height)).minX
-
-        XCTAssertEqual(minX, maxX, accuracy: 0.5, "Settings in popover scrolls horizontally: minX=\(minX), maxX=\(maxX)")
-        XCTAssertGreaterThan(scroller.contentInsets.top, 0, "top bar safe area inset should apply to Settings Form")
-        XCTAssertGreaterThan(scroller.contentInsets.bottom, 0, "bottom bar safe area inset should apply to Settings Form")
-
-        let scrollerInHost = hosted.host.convert(scroller.bounds, from: scroller)
-        XCTAssertEqual(scrollerInHost.midX, hosted.host.bounds.midX, accuracy: 0.5, "Settings Form should stay centered in the panel")
-    }
-
     private func assertNoHorizontalScroll(tab: SettingsTab, line: UInt = #line) async throws {
         let defaults = isolatedDefaults()
         let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())

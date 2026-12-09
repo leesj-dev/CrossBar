@@ -42,7 +42,7 @@ extension AccountProviderRuntime {
             [
                 .percent(key: "usage", provider: provider, title: "Total Usage", metricLabel: "Total usage")
                     .exportingLimit("totalUsage", unit: "percent"),
-                .percent(key: "auto", provider: provider, title: "Cursor Models")
+                .percent(key: "auto", provider: provider, title: "Build Models", metricLabel: "Cursor Models")
                     .exportingLimit("autoUsage", unit: "percent"),
                 .percent(key: "api", provider: provider, title: "Other Models")
                     .exportingLimit("apiUsage", unit: "percent"),
@@ -69,20 +69,11 @@ extension AccountProviderRuntime {
                     .exportingLimit("credits", kind: .balance, unit: "usd", source: .value(kind: .dollars))
             ]
         case .antigravity:
-            [
-                .percent(key: "geminiPro", provider: provider, title: "Gemini 5h",
-                         metricLabel: AntigravityMetric.sessionLabel, sessionStartSignal: .zeroUsage)
-                    .exportingLimit("geminiSession", unit: "percent"),
-                .percent(key: "geminiWeekly", provider: provider, title: "Gemini", metricLabel: AntigravityMetric.weeklyLabel)
-                    .exportingLimit("geminiWeekly", unit: "percent"),
-                .percent(key: "argonWeekly", provider: provider, title: "Argon", metricLabel: AntigravityMetric.argonWeeklyLabel)
-                    .exportingLimit("argonWeekly", unit: "percent"),
-                .percent(key: "claude", provider: provider, title: "Claude 5h",
-                         metricLabel: AntigravityMetric.claudeLabel, sessionStartSignal: .zeroUsage)
-                    .exportingLimit("nonGeminiSession", unit: "percent"),
-                .percent(key: "claudeWeekly", provider: provider, title: "Claude", metricLabel: AntigravityMetric.claudeWeeklyLabel)
-                    .exportingLimit("nonGeminiWeekly", unit: "percent")
-            ]
+            AntigravityMetric.all.map { metric in
+                .percent(key: metric.key, provider: provider, title: metric.title, metricLabel: metric.label,
+                         periodDurationMs: metric.window.periodMs, sessionStartSignal: metric.window == .session ? .missingResetDate : nil)
+                    .exportingLimit(metric.exportKey, unit: "percent")
+            }
         case .copilot where account.organization != nil:
             [
                 .values(key: "orgCredits", provider: provider, title: "Org Credits")

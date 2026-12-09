@@ -214,7 +214,7 @@ final class WidgetDataStoreNotificationTests: XCTestCase {
         let settings = isolatedDefaults()
         settings.set(false, forKey: PaceMilestone.critical.settingKey)
         settings.set(false, forKey: PaceMilestone.warning.settingKey)
-        settings.set(false, forKey: PaceMilestone.closeToRunningOut.settingKey)
+        settings.set(false, forKey: PaceMilestone.burningFast.settingKey)
         let recorder = Recorder()
         let (store, runtime, _) = makeStore(used: 80, settings: settings, recorder: recorder)
         await evaluate(store, runtime: runtime)
@@ -224,7 +224,7 @@ final class WidgetDataStoreNotificationTests: XCTestCase {
 
     func testAnOffTriggerDoesNotConsumeTheEdge() async {
         let settings = isolatedDefaults()
-        settings.set(true, forKey: PaceMilestone.closeToRunningOut.settingKey)
+        settings.set(true, forKey: PaceMilestone.burningFast.settingKey)
         let recorder = Recorder()
         let (store, runtime, _) = makeStore(used: 40, settings: settings, recorder: recorder)
         await evaluate(store, runtime: runtime)

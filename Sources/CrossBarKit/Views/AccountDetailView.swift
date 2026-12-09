@@ -13,7 +13,7 @@ struct AccountDetailView: View {
     @State private var activeMetricID: String?
     @State private var isConfirmingRemoval = false
     @State private var removalError: String?
-    @State private var signsInWithKey = false
+    @State private var keyAccountID: String?
 
     var body: some View {
         if let provider = layout.provider(id: providerID) {
@@ -22,15 +22,19 @@ struct AccountDetailView: View {
                 if let problem {
                     ProblemCard(message: problem)
                 }
-                if container.accounts.account(cardID: providerID)?.authMethod == .oauth, problem != nil || signsInWithKey {
+                let account = container.accounts.account(cardID: providerID)
+                if account?.authMethod == .oauth, problem != nil || keyAccountID == providerID {
                     signInAgainRow
                 }
                 metricsCard
+                if provider.kind == .antigravity, !provider.needsAntigravitySignIn {
+                    infoRow(icon: provider.icon, "Choose Refresh or press ⌘R.")
+                }
                 if let domain = provider.domain {
                     infoRow(icon: provider.icon, "Signed in at \(domain)")
                 }
                 VStack(spacing: 0) {
-                    if let field = container.accounts.account(cardID: providerID).flatMap(Self.replacedField) {
+                    if let account, let field = replacedField(account) {
                         ReplaceKeyRow(field: field) { try await container.replaceKey($0, for: providerID) }
                     }
                     removeAccountRow(provider)
@@ -41,7 +45,11 @@ struct AccountDetailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .task(id: providerID) { signsInWithKey = await container.signsInWithKey(providerID) }
+            .task(id: providerID) {
+                let usesKey = await container.signsInWithKey(providerID)
+                guard !Task.isCancelled else { return }
+                keyAccountID = usesKey ? providerID : nil
+            }
         } else {
             EmptyView()
         }
@@ -99,10 +107,11 @@ struct AccountDetailView: View {
         )
     }
 
-    private static func replacedField(_ account: Account) -> String? {
+    private func replacedField(_ account: Account) -> String? {
         switch account.authMethod {
         case .apiKey: "API Key"
         case .organizationToken: "Token"
+        case .oauth where keyAccountID == account.cardID: "API Key"
         case .oauth: nil
         }
     }

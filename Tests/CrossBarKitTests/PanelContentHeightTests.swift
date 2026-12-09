@@ -103,7 +103,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
         let hosted = try await hostPopover(accounts: accounts)
         let popover = hosted.popover
         let controller = PanelHeightController(
-            panel: hosted.panel, defaults: hosted.defaults, currentScreen: { popover.screen }, currentTab: { .usage }
+            panel: hosted.panel, defaults: hosted.defaults, currentScreen: { popover.screen }, currentTab: { popover.dashboardTab }
         )
         controller.installBridge()
         addTeardownBlock { withExtendedLifetime(controller) {} }

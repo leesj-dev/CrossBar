@@ -30,24 +30,23 @@ final class UsageHistoryStore {
     @ObservationIgnored private var summaries: [SummaryKey: CostTotal] = [:]
     @ObservationIgnored private var modelsMemo: [ModelsKey: ModelsTabModel] = [:]
     @ObservationIgnored private var sessionUsageMemoKey: SessionUsageCacheKey?
-    @ObservationIgnored private var sessionUsageMemo: [String: SessionUsageSummary] = [:]
+    @ObservationIgnored private var sessionUsageMemo: [String: SessionUsageSummary?] = [:]
 
     private struct SessionUsageCacheKey: Equatable {
         let updatedAt: Date
     }
 
     /// `childKeys` are sessions the session started itself; their usage counts toward it.
-    func cachedSessionUsage(forKey key: String, including childKeys: [String] = []) -> SessionUsageSummary? {
+    func cachedSessionUsage(forKey key: String, including childKeys: () -> [String] = { [] }) -> SessionUsageSummary? {
         let cacheKey = SessionUsageCacheKey(updatedAt: report.updatedAt)
         if sessionUsageMemoKey != cacheKey {
             sessionUsageMemoKey = cacheKey
             sessionUsageMemo.removeAll(keepingCapacity: true)
         }
         if let cached = sessionUsageMemo[key] { return cached }
-        let usage = childKeys.compactMap { report.sessions[$0] }
+        let usage = childKeys().compactMap { report.sessions[$0] }
             .reduce(report.sessions[key] ?? SessionUsage()) { $0.merging($1) }
-        guard usage.requests > 0 else { return nil }
-        let summary = SessionUsageSummary(usage)
+        let summary = usage.requests > 0 ? SessionUsageSummary(usage) : nil
         sessionUsageMemo[key] = summary
         return summary
     }

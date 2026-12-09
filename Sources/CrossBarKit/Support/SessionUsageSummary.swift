@@ -59,10 +59,11 @@ extension UsageHistoryStore {
         for session: SessionSummary,
         geminiHome: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini", isDirectory: true)
     ) -> SessionUsageSummary? {
-        let children = session.tool == .antigravity
-            ? AntigravitySubagents.childIDs(of: session.sessionID, geminiHome: geminiHome)
-                .map { "antigravity:\($0)" }
-            : []
-        return cachedSessionUsage(forKey: SessionUsageSummary.key(for: session), including: children)
+        cachedSessionUsage(forKey: SessionUsageSummary.key(for: session)) {
+            session.tool == .antigravity
+                ? AntigravitySubagents.childIDs(of: session.sessionID, geminiHome: geminiHome)
+                    .map { "antigravity:\($0)" }
+                : []
+        }
     }
 }

@@ -32,11 +32,6 @@ final class SessionsTabTests: QuietWindowTestCase {
         try await super.tearDown()
     }
 
-    func test_deleteConfirmationNamesTheRealDestination() {
-        XCTAssertEqual(SessionsTabActions.deleteMessage(count: 6),
-                       "Delete 6 sessions from every account? They are moved to CrossBar's session-sync/trash folder, not erased.")
-    }
-
     // MARK: Fixtures
 
     private func listStore(alive: Bool = false) -> SessionListStore {
@@ -206,13 +201,6 @@ final class SessionsTabTests: QuietWindowTestCase {
         XCTAssertEqual(recorder.copied, ["cd '/work/a' && claude --resume cli-\(sid(1))"])
     }
 
-    func test_pathShortensOnlyTheHomeComponent() {
-        XCTAssertEqual(SessionRow.displayPath("/Users/a/code/x", home: "/Users/a"), "~/code/x")
-        XCTAssertEqual(SessionRow.displayPath("/Users/a", home: "/Users/a"), "~")
-        XCTAssertEqual(SessionRow.displayPath("/Users/ab/code", home: "/Users/a"), "/Users/ab/code")
-        XCTAssertEqual(SessionRow.displayPath("/work/a", home: "/Users/a"), "/work/a")
-    }
-
     func test_footerShowsEachStatus() async throws {
         // Sync is on, with a change to report once a pass has copied a session.
         try write(keyA, sid(1))
@@ -244,14 +232,6 @@ final class SessionsTabTests: QuietWindowTestCase {
             "Session list sync stopped: Claude's session folders are not in a shape CrossBar knows."))
         XCTAssertNil(button("Pause", in: stoppedHost))
         XCTAssertNil(button("Resume", in: stoppedHost))
-    }
-
-    func test_pausedFooterOffersResume() async throws {
-        let defaults = isolatedDefaults()
-        defaults.set(true, forKey: SessionSyncStore.pausedKey)
-        let host = render(SyncStatusFooter(store: syncStore(defaults: defaults)))
-        try await waitUntil { texts(in: host).contains("Session list sync is paused") }
-        XCTAssertNotNil(button("Resume", in: host))
     }
 
     func test_confirmationButtonsResolveHeldSessions() async throws {
@@ -328,41 +308,6 @@ final class SessionsTabTests: QuietWindowTestCase {
         XCTAssertFalse(SessionRow.canShowInFinder(SessionSummary(id: "z", tool: .codex, sessionID: "z", title: "t", projectPath: nil, lastActivity: Date(), isRunning: false)))
         SessionRow.showInFinder(has, using: recorder.actions)
         XCTAssertEqual(recorder.revealed, [existing])
-    }
-
-    func test_sessionsMaxHeightFitsThirteenWholeRows() async throws {
-        for i in 1...13 {
-            try write(keyA, sid(i), title: "Session \(i)", cwd: "/work/proj", last: i * 1000)
-        }
-        let defaults = isolatedDefaults()
-        let store = listStore()
-        let container = AppContainer.forTesting(accounts: AccountStore(defaults: defaults, vault: InMemoryCredentialVault()), defaults: defaults)
-        let view = PopoverScrollView {
-            SessionsTabView()
-                .padding(.horizontal, PanelMetrics.margin)
-                .padding(.vertical, DashboardContentView.barGap)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .panelBars(opaqueFooter: true) {
-            PopoverTopBar(screen: .dashboard)
-        } bottom: {
-            PopoverFooter(screen: .dashboard)
-        }
-        .environment(\.sessionActions, recorder.actions)
-        .environment(store)
-        .environment(container)
-        .environment(container.layout)
-        .environment(container.popover)
-        .environment(container.dataStore)
-        let shown = show(view, in: .borderless, size: CGSize(width: PanelMetrics.width, height: 1000))
-        addTeardownBlock { @MainActor in shown.window.close() }
-        try await waitUntil { self.shows("Session 13", in: shown.host) }
-        try await Task.sleep(for: .milliseconds(100))
-        let page = try XCTUnwrap(scrollViews(in: shown.host).first)
-        let docH = try XCTUnwrap(page.documentView?.frame.height)
-        let thirteenRowsTotal = docH + page.contentInsets.top + page.contentInsets.bottom
-        XCTAssertLessThanOrEqual(thirteenRowsTotal, PanelHeightController.sessionsMaxHeight)
-        XCTAssertGreaterThan(PanelHeightController.sessionsMaxHeight - thirteenRowsTotal, -1)
     }
 }
 

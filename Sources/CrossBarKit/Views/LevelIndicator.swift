@@ -1,29 +1,35 @@
 import SwiftUI
 
-/// A limit's level as Apple's progress bar, with a tick where it would be at an even pace.
+/// A limit's level, with a tick where it would be at an even pace. Drawn here because `ProgressView`
+/// animates only when its value rises.
 struct LevelIndicator: View {
     let fill: Double
     let severity: WidgetData.MeterSeverity
     var paceMark: Double?
 
     var body: some View {
-        level
-            .overlay {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Theme.meterTrack)
+                Capsule()
+                    .fill(Theme.severityColor(severity))
+                    .frame(width: width * min(max(fill, 0), 1))
+            }
+            .clipShape(Capsule())
+            .overlay(alignment: .leading) {
                 if let paceMark {
                     Capsule()
                         .fill(Theme.paceMark)
                         .frame(width: 2, height: 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .visualEffect { content, proxy in content.offset(x: proxy.size.width * paceMark - 1) }
-                        .accessibilityHidden(true)
+                        .offset(x: width * paceMark - 1)
                 }
             }
-    }
-
-    private var level: some View {
-        ProgressView(value: min(max(fill, 0), 1))
-            .progressViewStyle(.linear)
-            .tint(Theme.severityColor(severity))
-            .accessibilityHidden(true)
+        }
+        .frame(height: 6)
+        .animation(Motion.spring, value: fill)
+        .animation(Motion.spring, value: paceMark)
+        .accessibilityHidden(true)
     }
 }

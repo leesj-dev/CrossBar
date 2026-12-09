@@ -52,6 +52,13 @@ class MenuBarPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        let configuredLevel = level
+        super.makeKeyAndOrderFront(sender)
+        // AppKit can reset the panel to the normal window level on macOS 27 (#1773).
+        level = configuredLevel
+    }
+
     /// A click on the panel while it isn't key (the app deactivated, or a menu or popover took key)
     /// makes it key first. Otherwise AppKit spends the click on making the panel key and the view under
     /// the pointer never sees it, so a double-click on a name reads as one click and opens no rename.
@@ -63,7 +70,7 @@ class MenuBarPanel: NSPanel {
         super.sendEvent(event)
     }
 
-    /// Settings stays mounted offscreen after its first visit, where its shortcut recorder is disabled.
+    /// Settings stays mounted offscreen until the panel closes, where its shortcut recorder is disabled.
     /// A disabled recorder still accepts focus, and then records the next key press as the global
     /// shortcut, so the panel refuses to focus it.
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {

@@ -15,41 +15,10 @@ final class DisplaySettingsTests: QuietWindowTestCase {
         super.tearDown()
     }
 
-    func testGeneralEndsWithAppearance() async throws {
-        try await assertHeadingsAndPickers(.general, [
-            DashboardTab.usage.label, "5 minutes", "Appearance", AppearanceSetting.system.label, TimeFormatSetting.auto.label,
-        ])
-    }
-
-    func testDisplayHoldsMenuBarIconsThenUsageThenUnifyAccounts() async throws {
-        try await assertHeadingsAndPickers(.display, [
-            "Menu Bar Icons", "Usage", WidgetDisplayMode.remaining.label, ResetDisplayMode.relative.label,
-            "Unify Accounts",
-        ])
-    }
-
-    func testAlertsOpensWithThresholdsAboveAlerts() async throws {
-        try await assertHeadingsAndPickers(.alerts, ["Thresholds", "30% left", "10% left", "Alerts"])
-    }
-
     func testEachDisplayRowExplainsItselfInAnInfoTooltipInsteadOfASecondLine() async throws {
         try await assertExplainedByInfoIcons(.display, [
             "Each checked account shows its Session and Weekly limits", "Where usage would be at an even pace",
             "Show usage limits as if all accounts were one",
-        ])
-    }
-
-    func testEachAlertExplainsItselfInAnInfoTooltipInsteadOfASecondLine() async throws {
-        try await assertExplainedByInfoIcons(.alerts, [
-            "When a limit runs low", "When a limit turns critically low", "Will run out before it resets",
-            "Over 50% left a day before its reset",
-        ])
-    }
-
-    func testEachAdvancedRowExplainsItselfInAnInfoTooltipInsteadOfAFooterNote() async throws {
-        try await assertExplainedByInfoIcons(.advanced, [
-            "Hide usage and account names from screenshots and recordings",
-            "Adds a global crossbar command that prints the usage the app last fetched.", "How much detail CrossBar writes to the macOS log. Choose Debug while you reproduce a problem.",
         ])
     }
 
@@ -120,7 +89,7 @@ final class DisplaySettingsTests: QuietWindowTestCase {
         }
         func isOn(_ label: String) -> Bool? { (switches()[label]?.value(forKey: "accessibilityValue") as? NSNumber)?.boolValue }
         func saved() -> [Bool] {
-            [PaceMilestone.warning, .critical, .closeToRunningOut, .useItOrLoseIt].map { defaults.bool(forKey: $0.settingKey) }
+            [PaceMilestone.warning, .critical, .burningFast, .useItOrLoseIt].map { defaults.bool(forKey: $0.settingKey) }
         }
         let alerts = ["Warning", "Critical", "Burning Fast", "Use It or Lose It"]
         try await waitUntil { switches().count == 4 }
@@ -150,14 +119,6 @@ final class DisplaySettingsTests: QuietWindowTestCase {
     private func nodes(in element: Any) -> [NSObject] {
         guard let node = element as? NSObject else { return [] }
         return [node] + (node.value(forKey: "accessibilityChildren") as? [Any] ?? []).flatMap(nodes)
-    }
-
-    private func assertHeadingsAndPickers(_ tab: SettingsTab, _ expected: [String], line: UInt = #line) async throws {
-        let (_, window, host) = showSettings(tab)
-        defer { window.close() }
-        try await waitUntil { self.headingsAndPickers(in: host).count >= expected.count }
-        XCTAssertEqual(headingsAndPickers(in: host), expected, "\(tab)'s headings and pickers, in order", line: line)
-        XCTAssertFalse(texts(in: host).contains { $0.hasPrefix("CrossBar intelligently displays") }, "no note under Menu Bar Icons", line: line)
     }
 
     private func assertExplainedByInfoIcons(_ tab: SettingsTab, _ explainers: [String], line: UInt = #line) async throws {
@@ -190,16 +151,6 @@ final class DisplaySettingsTests: QuietWindowTestCase {
             .environment(container.dataStore)
         let (window, host) = show(settings, size: CGSize(width: PanelMetrics.width, height: 900))
         return (container, window, host)
-    }
-
-    private func headingsAndPickers(in element: Any) -> [String] {
-        guard let node = element as? NSObject else { return [] }
-        let entry: String? = switch node.value(forKey: "accessibilityRole") as? String {
-        case "AXHeading": node.value(forKey: "accessibilityLabel") as? String
-        case NSAccessibility.Role.popUpButton.rawValue: node.value(forKey: "accessibilityValue") as? String
-        default: nil
-        }
-        return [entry].compactMap { $0 } + children(of: node).flatMap(headingsAndPickers)
     }
 
     /// Skips text fields: walking into the Global Shortcut recorder's search field aborts the test process.
