@@ -151,7 +151,7 @@ Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.2:
 | OpenRouter  | API key (a Management key shows the account's balance; a standard key shows its own limits)     |
 | Z.ai        | API key                                                                                         |
 
-Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Its limits are read only when you choose Refresh or press ⌘R, not on a schedule.
+Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Its limits refresh when you open CrossBar, choose Refresh, or press ⌘R — not on a background schedule.
 
 API keys and tokens are stored in the Keychain; `agy` keeps each Antigravity sign-in in a private folder under `~/Library/Application Support/io.github.leesj-dev.crossbar/`. Apart from Antigravity, these providers have not been checked with live accounts yet; their behavior is covered by the tests OpenUsage wrote against recorded responses.
 

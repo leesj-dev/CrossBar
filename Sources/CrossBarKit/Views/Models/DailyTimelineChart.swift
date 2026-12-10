@@ -203,7 +203,8 @@ struct DailyTimelineChart: View {
         let first = Self.label(model.days[bar.days.lowerBound], end: false)
         let lastDay = Self.label(model.days[bar.days.upperBound - 1], end: true)
         let sorted = bar.segments.sorted { $0.value != $1.value ? $0.value > $1.value : $0.modelID < $1.modelID }
-        let shown = sorted.prefix(Self.tooltipRowCap)
+        // A "+1 more" row takes the same space as showing the 7th model itself.
+        let shown = sorted.count == Self.tooltipRowCap + 1 ? sorted[...] : sorted.prefix(Self.tooltipRowCap)
         let extra = sorted.count - shown.count
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {

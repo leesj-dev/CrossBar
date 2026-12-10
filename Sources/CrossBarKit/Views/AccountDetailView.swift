@@ -28,7 +28,7 @@ struct AccountDetailView: View {
                 }
                 metricsCard
                 if provider.kind == .antigravity, !provider.needsAntigravitySignIn {
-                    infoRow(icon: provider.icon, "Choose Refresh or press ⌘R.")
+                    infoRow(icon: provider.icon, "Refreshes on open, Refresh, or ⌘R.")
                 }
                 if let domain = provider.domain {
                     infoRow(icon: provider.icon, "Signed in at \(domain)")

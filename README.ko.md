@@ -151,7 +151,7 @@ Claude와 ChatGPT에 더해, OpenUsage 0.8.2에서 가져온 다음 제공자의
 | OpenRouter  | API 키 (Management 키는 계정 잔액을, 일반 키는 그 키의 한도를 보여 줍니다)       |
 | Z.ai        | API 키                                                                           |
 
-Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 설치되어 있어야 합니다. Antigravity 한도는 자동으로 갱신되지 않으며, Refresh를 선택하거나 ⌘R을 누를 때만 읽습니다.
+Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 설치되어 있어야 합니다. Antigravity 한도는 백그라운드에서 주기적으로 갱신되지 않으며, CrossBar를 열거나 Refresh를 선택하거나 ⌘R을 누를 때 읽습니다.
 
 API 키와 토큰은 키체인에 보관합니다. Antigravity 로그인 정보는 `agy`가 `~/Library/Application Support/io.github.leesj-dev.crossbar/` 아래의 비공개 폴더에 계정별로 보관합니다. Antigravity를 제외한 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 녹화된 응답으로 작성한 테스트로만 동작을 검증했습니다.
 

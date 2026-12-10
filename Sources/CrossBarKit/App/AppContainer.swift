@@ -27,6 +27,7 @@ final class AppContainer {
     @ObservationIgnored private var providers: [ProviderRuntime]
     @ObservationIgnored private let makeRuntimes: RuntimeFactory
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var manualRefreshTask: Task<Void, Never>?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let claudeSessions: ClaudeSessions
@@ -109,6 +110,7 @@ final class AppContainer {
 
     deinit {
         refreshTask?.cancel()
+        manualRefreshTask?.cancel()
     }
 
     func resetClaim(for providerID: String) -> ResetClaimService? {
@@ -222,9 +224,34 @@ final class AppContainer {
     /// Panel open: limits read over a minute ago refresh now, and the loop counts from this pass so
     /// the footer's countdown stays right. Failure backoff still holds.
     func refreshLimitsIfStale(now: Date = Date()) {
-        guard refreshTask != nil,
-              RefreshSetting.panelOpenNeedsRefresh(lastRefreshAt: dataStore.lastRefreshAt, now: now) else { return }
-        runRefreshLoop(from: .panelOpened)
+        guard refreshTask != nil else { return }
+        if RefreshSetting.panelOpenNeedsRefresh(lastRefreshAt: dataStore.lastRefreshAt, now: now) {
+            runRefreshLoop(from: .panelOpened)
+            return
+        }
+        refreshManualLimitsIfStale()
+    }
+
+    private func refreshManualLimitsIfStale() {
+        guard manualRefreshTask == nil,
+              accounts.accounts.contains(where: { !$0.kind.refreshesAutomatically }) else { return }
+        manualRefreshTask = Task { [weak self] in
+            defer { self?.manualRefreshTask = nil }
+            guard let self else { return }
+            let outcomes = await dataStore.refreshManualProviders(maxAge: RefreshSetting.panelOpenMaxAge)
+            guard !Task.isCancelled, outcomes.contains(.refreshed) else { return }
+            await evaluateQuotaNotifications()
+        }
+    }
+
+    private func evaluateQuotaNotifications() async {
+        await quotaNotifications.evaluate(
+            layout.visibleDescriptors,
+            data: dataStore.data(for:),
+            isOn: { [defaults] in defaults.bool(forKey: $0.settingKey) },
+            now: Date(),
+            providerName: { [layout] id in layout.provider(id: id)?.fullName ?? id }
+        )
     }
 
     private func runRefreshLoop(from loopStart: LoopStart) {
@@ -240,17 +267,12 @@ final class AppContainer {
                 case .intervalChanged, nil: Task { await history.refreshIfStale() }
                 }
                 let maxAge = pass == .panelOpened ? RefreshSetting.panelOpenMaxAge : nil
+                let includeManual = pass == .panelOpened
                 pass = nil
-                await dataStore.refreshAll(maxAge: maxAge)
+                await dataStore.refreshAll(includeManual: includeManual, maxAge: maxAge)
                 // A replaced loop leaves the rest to its successor.
                 guard !Task.isCancelled else { return }
-                await quotaNotifications.evaluate(
-                    layout.visibleDescriptors,
-                    data: dataStore.data(for:),
-                    isOn: { [defaults] in defaults.bool(forKey: $0.settingKey) },
-                    now: Date(),
-                    providerName: { [layout] id in layout.provider(id: id)?.fullName ?? id }
-                )
+                await evaluateQuotaNotifications()
                 let interval = RefreshSetting.interval(in: defaults)
                 let next = ContinuousClock.now + .seconds(interval)
                 try? await Task.sleep(until: next - .seconds(interval / 2), clock: .continuous)

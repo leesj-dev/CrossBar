@@ -75,6 +75,41 @@ final class RefreshIntervalTests: XCTestCase {
         XCTAssertEqual(runtime.refreshCount, 2)
     }
 
+    func testManualProviderRefreshesWhenIncludeManualIsSetAndRespectsMaxAgeAndBackoff() async {
+        let clock = TestClock(start)
+        let agProvider = Provider(id: "ag", kind: .antigravity, antigravityProfileID: UUID())
+        let agDescriptor = WidgetDescriptor(
+            provider: agProvider, key: "geminiPro", metricLabel: "Gemini Pro",
+            sample: WidgetData(title: "Gemini Pro", kind: .percent, used: 0, limit: 100)
+        )
+        let failure = Result<ProviderSnapshot, RefreshFailure>.failure(RefreshFailure(error: ProviderError.requestFailed(500)))
+        let okSnapshot = Result<ProviderSnapshot, RefreshFailure>.success(ProviderSnapshot(
+            providerID: agProvider.id, displayName: agProvider.displayName,
+            lines: [.progress(label: "Gemini Pro", used: 20, limit: 100, format: .percent)],
+            refreshedAt: start
+        ))
+        let runtime = StubRuntime(provider: agProvider, descriptors: [agDescriptor], results: [okSnapshot, failure, okSnapshot])
+        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
+
+        await store.refreshAll(maxAge: 60)
+        XCTAssertEqual(runtime.refreshCount, 0, "background/scheduled passes skip manual-only providers")
+
+        await store.refreshAll(includeManual: true, maxAge: 60)
+        XCTAssertEqual(runtime.refreshCount, 1, "panel open refreshes manual-only provider when no snapshot exists")
+
+        clock.set(start.addingTimeInterval(30))
+        await store.refreshAll(includeManual: true, maxAge: 60)
+        XCTAssertEqual(runtime.refreshCount, 1, "panel open keeps a snapshot younger than maxAge")
+
+        clock.set(start.addingTimeInterval(61))
+        await store.refreshAll(includeManual: true, maxAge: 60)
+        XCTAssertEqual(runtime.refreshCount, 2, "panel open refreshes again once snapshot exceeds maxAge")
+
+        clock.set(start.addingTimeInterval(180))
+        await store.refreshAll(includeManual: true, maxAge: 60)
+        XCTAssertEqual(runtime.refreshCount, 2, "panel open still respects failure backoff")
+    }
+
     private var descriptor: WidgetDescriptor {
         WidgetDescriptor(
             provider: provider, key: "weekly", metricLabel: "Weekly quota",

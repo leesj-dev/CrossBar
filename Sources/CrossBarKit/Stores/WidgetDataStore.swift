@@ -112,14 +112,23 @@ final class WidgetDataStore {
     }
 
     /// `maxAge` replaces the Refresh Every interval as the age below which a shown snapshot is kept.
-    func refreshAll(force: Bool = false, maxAge: TimeInterval? = nil) async {
-        await refreshPass(registry.providers.map(\.id), force: force, maxAge: maxAge)
+    func refreshAll(force: Bool = false, includeManual: Bool = false, maxAge: TimeInterval? = nil) async {
+        await refreshPass(registry.providers.map(\.id), force: force, includeManual: includeManual, maxAge: maxAge)
     }
 
-    private func refreshPass(_ providerIDs: [String], force: Bool, maxAge: TimeInterval?) async {
+    @discardableResult
+    func refreshManualProviders(maxAge: TimeInterval = RefreshSetting.panelOpenMaxAge) async -> [RefreshOutcome] {
+        let manualIDs = registry.providers
+            .filter { !$0.kind.refreshesAutomatically }
+            .map(\.id)
+        guard !manualIDs.isEmpty else { return [] }
+        return await refresh(providerIDs: manualIDs, force: false, includeManual: true, maxAge: maxAge)
+    }
+
+    private func refreshPass(_ providerIDs: [String], force: Bool, includeManual: Bool, maxAge: TimeInterval?) async {
         let start = ProcessInfo.processInfo.systemUptime
         AppLog.notice(.refresh, "batch start (\(providerIDs.count) providers, force=\(force))")
-        let outcomes = await refresh(providerIDs: providerIDs, force: force, maxAge: maxAge)
+        let outcomes = await refresh(providerIDs: providerIDs, force: force, includeManual: includeManual, maxAge: maxAge)
         lastRefreshAt = now()
         let durationMs = durationMilliseconds(since: start)
         let refreshed = outcomes.count { $0 == .refreshed }
@@ -130,9 +139,9 @@ final class WidgetDataStore {
     }
 
     @discardableResult
-    func refresh(providerIDs: [String], force: Bool, maxAge: TimeInterval? = nil) async -> [RefreshOutcome] {
+    func refresh(providerIDs: [String], force: Bool, includeManual: Bool = false, maxAge: TimeInterval? = nil) async -> [RefreshOutcome] {
         let tasks = providerIDs.map { providerID in
-            Task { await self.refresh(providerID: providerID, force: force, rereadHourly: force, maxAge: maxAge) }
+            Task { await self.refresh(providerID: providerID, force: force, includeManual: includeManual, rereadHourly: force, maxAge: maxAge) }
         }
         var outcomes: [RefreshOutcome] = []
         outcomes.reserveCapacity(tasks.count)
@@ -146,8 +155,17 @@ final class WidgetDataStore {
     enum RefreshOutcome: Sendable { case refreshed, failed, cacheHit, skipped, backedOff }
 
     @discardableResult
-    func refresh(providerID: String, force: Bool = false, rereadHourly: Bool = false, maxAge: TimeInterval? = nil) async -> RefreshOutcome {
-        if !force, providersByID[providerID]?.provider.kind.refreshesAutomatically == false { return .skipped }
+    func refresh(
+        providerID: String,
+        force: Bool = false,
+        includeManual: Bool = false,
+        rereadHourly: Bool = false,
+        maxAge: TimeInterval? = nil
+    ) async -> RefreshOutcome {
+        if !force, let provider = providersByID[providerID]?.provider {
+            if !includeManual, !provider.kind.refreshesAutomatically { return .skipped }
+            if includeManual, provider.needsAntigravitySignIn { return .skipped }
+        }
         if !force, let shown = snapshots[providerID],
            (0..<(maxAge ?? RefreshSetting.interval(in: defaults))).contains(now().timeIntervalSince(shown.refreshedAt)) {
             AppLog.debug(.refresh, "cache hit \(providerID)")

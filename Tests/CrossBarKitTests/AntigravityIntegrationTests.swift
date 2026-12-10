@@ -111,6 +111,8 @@ final class AntigravityIntegrationTests: XCTestCase {
         XCTAssertTrue(app.dataStore.problem(for: account.cardID)?.contains("Sign in again") == true)
         XCTAssertNil(app.dataStore.snapshots[account.cardID])
         XCTAssertFalse(try UsageReader.read(defaults, providerID: "antigravity").hasSnapshots)
+        await app.dataStore.refreshAll(includeManual: true, maxAge: RefreshSetting.panelOpenMaxAge)
+        XCTAssertTrue(app.dataStore.backoffs.isEmpty)
         await app.refreshNow()
         XCTAssertTrue(app.dataStore.problem(for: account.cardID)?.contains("Sign in again") == true)
         XCTAssertEqual(reads.value, [])
@@ -263,6 +265,34 @@ final class AntigravityIntegrationTests: XCTestCase {
         XCTAssertEqual(removed, [cancelled.id, current.id, candidate.id])
         XCTAssertTrue(accounts.accounts.isEmpty)
         XCTAssertTrue(app.dataStore.snapshots.isEmpty)
+    }
+
+    func testOpeningThePanelRefreshesStaleAntigravity() async throws {
+        let defaults = isolatedDefaults()
+        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let profile = AntigravityProfile(id: UUID(), email: "work@example.test")
+        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        ProviderSnapshotCache(userDefaults: defaults).save([
+            account.cardID: ProviderSnapshot(
+                providerID: account.cardID, displayName: "Antigravity",
+                lines: [.percent("Session", 10)],
+                refreshedAt: Date().addingTimeInterval(-(RefreshSetting.panelOpenMaxAge + 5))
+            )
+        ])
+        let reads = TestSwitch<[UUID]>([])
+        let app = container(accounts, defaults) { id in
+            reads.value.append(id)
+            return Self.usage
+        }
+
+        app.startRefreshing()
+        try await waitUntil { app.dataStore.lastRefreshAt != nil }
+        XCTAssertEqual(reads.value, [], "launch should not spawn the Antigravity CLI automatically")
+
+        app.refreshLimitsIfStale(now: app.dataStore.lastRefreshAt ?? Date())
+        try await waitUntil { reads.value == [profile.id] && app.dataStore.refreshingProviderIDs.isEmpty }
+        XCTAssertEqual(app.dataStore.snapshots[account.cardID]?.line(label: "Session"),
+                       .percent("Session", 25, periodMs: MetricPeriod.sessionMs))
     }
 }
 
