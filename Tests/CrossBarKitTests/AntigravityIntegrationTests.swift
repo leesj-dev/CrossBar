@@ -294,6 +294,39 @@ final class AntigravityIntegrationTests: XCTestCase {
         XCTAssertEqual(app.dataStore.snapshots[account.cardID]?.line(label: "Session"),
                        .percent("Session", 25, periodMs: MetricPeriod.sessionMs))
     }
+
+    func testSlowAntigravityDoesNotHoldThePanelRefreshPass() async throws {
+        let defaults = isolatedDefaults()
+        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let profile = AntigravityProfile(id: UUID(), email: nil)
+        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        ProviderSnapshotCache(userDefaults: defaults).save([
+            account.cardID: ProviderSnapshot(
+                providerID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 10)],
+                refreshedAt: Date().addingTimeInterval(-120)
+            )
+        ])
+        let gate = HeldResponse()
+        let app = container(accounts, defaults) { _ in
+            await gate.hold()
+            return Self.usage
+        }
+        app.startRefreshing()
+        try await waitUntil { app.dataStore.lastRefreshAt != nil }
+        let previousPass = try XCTUnwrap(app.dataStore.lastRefreshAt)
+
+        app.refreshLimitsIfStale(now: previousPass.addingTimeInterval(61))
+        await gate.waitUntilHeld()
+        do {
+            try await waitUntil { (app.dataStore.lastRefreshAt ?? previousPass) > previousPass }
+            XCTAssertTrue(app.dataStore.refreshingProviderIDs.contains(account.cardID))
+        } catch {
+            await gate.release()
+            throw error
+        }
+        await gate.release()
+        try await waitUntil { app.dataStore.refreshingProviderIDs.isEmpty }
+    }
 }
 
 private struct AntigravityStubLogin: ProviderLogin {

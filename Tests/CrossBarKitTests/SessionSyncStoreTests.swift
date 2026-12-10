@@ -22,13 +22,15 @@ final class SessionSyncStoreTests: XCTestCase {
     override func tearDown() async throws { try? fm.removeItem(at: base) }
 
     private func makeStore(defaults: UserDefaults? = nil, interval: Duration = .seconds(3600),
-                           gate: PassGate? = nil) -> SessionSyncStore {
+                           gate: PassGate? = nil, running: Bool = false,
+                           minimumSyncingDisplay: Duration = .zero) -> SessionSyncStore {
         let engine = SessionSyncEngine(paths: paths, isClaudeRunning: {
             await gate?.enter()
-            return false
+            return running
         })
         return SessionSyncStore(engine: engine, sessionsRoot: paths.sessionsRoot,
-                                defaults: defaults ?? isolatedDefaults(), interval: interval)
+                                defaults: defaults ?? isolatedDefaults(), interval: interval,
+                                minimumSyncingDisplay: minimumSyncingDisplay)
     }
 
     private func sid(_ n: Int) -> String {
@@ -67,6 +69,53 @@ final class SessionSyncStoreTests: XCTestCase {
         await store.runNow(heldResolution: .restore)
         guard case .normal = store.status else { return XCTFail("expected normal, got \(store.status)") }
         XCTAssertTrue(ids.allSatisfy { fm.fileExists(atPath: file(keyA, $0).path) })
+    }
+
+    func test_folderTakingCopiesShowsSyncingForAMomentThenClears() async throws {
+        try write(keyA, sid(1)); try write(keyA, sid(2))
+        _ = try folder(keyB)
+        let store = makeStore(minimumSyncingDisplay: .milliseconds(300))
+        await store.runNow()
+        XCTAssertEqual(store.folderStates, [keyB: .syncing(count: 2)])
+        XCTAssertEqual(store.overall, .syncing(count: 2, accounts: 1))
+        XCTAssertEqual(store.syncingFolderCount, 1)
+        try await waitUntil("the mark clears once shown long enough") { await store.folderStates.isEmpty }
+    }
+
+    func test_folderInAgreementShowsNothing() async throws {
+        try write(keyA, sid(1))
+        _ = try folder(keyB)
+        let store = makeStore()
+        await store.runNow()
+        XCTAssertEqual(store.folderStates, [:])
+        XCTAssertNil(store.overall)
+    }
+
+    func test_folderClaudeHoldsOpenWaits() async throws {
+        let stale = "{\"sessionId\":\"\(sid(1))\",\"cliSessionId\":\"c\",\"lastActivityAt\":100,\"title\":\"old\",\"isArchived\":false}"
+        try Data(stale.utf8).write(to: folder(keyA).appendingPathComponent("\(sid(1)).json"))
+        let fresh = "{\"sessionId\":\"\(sid(1))\",\"cliSessionId\":\"c\",\"lastActivityAt\":200,\"title\":\"new\",\"isArchived\":false}"
+        try Data(fresh.utf8).write(to: folder(keyB).appendingPathComponent("\(sid(1)).json"))
+        let parts = keyA.split(separator: "/")
+        let line = "[info] [LocalSessionManager] Initialization succeeded — accountId=\(parts[0]), orgId=\(parts[1]), existingSessions=0\n"
+        try Data(line.utf8).write(to: paths.mainLog)
+
+        let store = makeStore(running: true)
+        await store.runNow()
+        XCTAssertEqual(store.folderStates, [keyA: .waiting(count: 1)])
+        XCTAssertEqual(store.overall, .waiting(count: 1))
+    }
+
+    func test_footerSaysHowManyAccountsAreSyncing() {
+        XCTAssertEqual(SyncStatusFooter.onText(lastChange: nil, syncing: 1), "Syncing sessions to 1 account…")
+        XCTAssertEqual(SyncStatusFooter.onText(lastChange: Date(), syncing: 2), "Syncing sessions to 2 accounts…")
+        XCTAssertEqual(SyncStatusFooter.onText(lastChange: nil), "Session list sync is on")
+    }
+
+    func test_syncMarkTooltips() {
+        XCTAssertEqual(SessionSyncMark.tooltip(for: .syncing(count: 1, accounts: 1)), "Syncing 1 session to 1 Claude account…")
+        XCTAssertEqual(SessionSyncMark.tooltip(for: .syncing(count: 40, accounts: 2)), "Syncing 40 sessions to 2 Claude accounts…")
+        XCTAssertEqual(SessionSyncMark.tooltip(for: .waiting(count: 3)), "3 session changes wait until you quit Claude or switch accounts.")
     }
 
     func test_unfamiliarLayoutShowsUnrecognized() async throws {

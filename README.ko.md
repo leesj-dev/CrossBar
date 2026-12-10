@@ -173,6 +173,7 @@ CrossBar가 실행되는 동안에는 Claude 데스크톱 앱이 계정별로 �
 - 세션을 몇 개 삭제하면 다른 계정에서도 삭제됩니다. 이때 세션은 완전히 지워지지 않고 `session-sync/trash/`로 옮겨집니다. 한 계정에서 세션이 한꺼번에 5개를 넘게 사라지면 CrossBar가 삭제를 보류하고, Sessions 탭에서 Delete Everywhere(실행 전에 다시 확인합니다)나 Bring Back을 고를 수 있습니다.
 - Claude가 실행 중일 때도 새 세션은 열려 있는 계정에 바로 추가됩니다. 다만 그 계정에 이미 있는 기록은 Claude가 종료될 때까지 덮어쓰거나 삭제하지 않습니다.
 - 처음 변경하기 전에 세션 폴더를 `session-sync/backups/`에 복사합니다. 폴더 구조가 예상과 다르면 추측해서 진행하지 않고, 동기화를 멈춘 뒤 그 사실을 알립니다.
+- 계정 사이에 세션을 복사하는 동안에는 Usage 탭의 Claude 제목 옆에서 화살표 아이콘이 돌고, Sessions 탭 하단에 동기화 중인 계정 수가 표시됩니다. 화살표 대신 시계 아이콘이 보이면 일부 변경이 Claude를 종료하거나 계정을 바꿀 때까지 보류된 상태입니다.
 - Sessions 탭에서 Pause를 누르면 Resume을 누를 때까지 동기화하지 않습니다.
 
 동기화 상태와 백업, 휴지통은 `~/Library/Application Support/CrossBar/session-sync/`에 있습니다.

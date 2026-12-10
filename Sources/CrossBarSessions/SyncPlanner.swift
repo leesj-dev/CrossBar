@@ -8,6 +8,11 @@ public enum SyncAction: Equatable, Sendable {
     case trash(folder: String, id: String)
     case hint(folder: String, ids: [String])
 
+    var isHint: Bool {
+        if case .hint = self { return true }
+        return false
+    }
+
     public var folder: String {
         switch self {
         case .create(let folder, _, _, _), .overwrite(let folder, _, _, _), .trash(let folder, _), .hint(let folder, _): folder

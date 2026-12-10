@@ -47,13 +47,26 @@ extension DashboardProviderSection where Header == DashboardProviderHeader {
 struct DashboardProviderHeader: View {
     let family: DashboardFamily
 
+    @Environment(SessionSyncStore.self) private var sessionSync: SessionSyncStore?
+
     private var provider: Provider { family.provider }
+
+    /// Session list sync is between Claude Desktop's accounts, whether or not CrossBar shows them, so it is
+    /// marked once beside the Claude heading rather than on each account.
+    private var sessionSyncState: SessionSyncStore.Overall? {
+        guard provider.kind == .claude else { return nil }
+        return sessionSync?.overall
+    }
 
     var body: some View {
         HStack(spacing: 0) {
             Text(provider.displayName)
                 .font(DashboardGrid.headerFont)
                 .lineLimit(1)
+            if let sessionSyncState {
+                SessionSyncMark(state: sessionSyncState)
+                    .padding(.leading, Theme.Spacing.s)
+            }
             Spacer(minLength: DashboardGrid.columnGap)
             ProviderIcon(id: provider.icon, side: DashboardGrid.iconSize, inset: 0.04)
                 .accessibilityHidden(true)
@@ -187,6 +200,43 @@ struct AccountStatus {
                 .foregroundStyle(.tertiary)
                 .hoverTooltip(staleness)
                 .accessibilityLabel(staleness)
+        }
+    }
+}
+
+/// Beside the Claude heading: arrows that turn while sessions are copied between accounts, or a still clock
+/// while Claude holds its open account and some changes wait.
+struct SessionSyncMark: View {
+    let state: SessionSyncStore.Overall
+
+    @Environment(\.reduceAnimations) private var reduceAnimations
+
+    var body: some View {
+        icon
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 12, height: 12)
+            .hoverTooltip(Self.tooltip(for: state))
+            .accessibilityLabel(Self.tooltip(for: state))
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        switch state {
+        case .syncing:
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: !reduceAnimations)
+        case .waiting:
+            Image(systemName: "clock.arrow.2.circlepath")
+        }
+    }
+
+    static func tooltip(for state: SessionSyncStore.Overall) -> String {
+        switch state {
+        case .syncing(let count, let accounts):
+            "Syncing \(count) \(count == 1 ? "session" : "sessions") to \(accounts) Claude \(accounts == 1 ? "account" : "accounts")…"
+        case .waiting(let count):
+            "\(count) session \(count == 1 ? "change waits" : "changes wait") until you quit Claude or switch accounts."
         }
     }
 }

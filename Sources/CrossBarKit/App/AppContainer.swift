@@ -225,11 +225,10 @@ final class AppContainer {
     /// the footer's countdown stays right. Failure backoff still holds.
     func refreshLimitsIfStale(now: Date = Date()) {
         guard refreshTask != nil else { return }
+        refreshManualLimitsIfStale()
         if RefreshSetting.panelOpenNeedsRefresh(lastRefreshAt: dataStore.lastRefreshAt, now: now) {
             runRefreshLoop(from: .panelOpened)
-            return
         }
-        refreshManualLimitsIfStale()
     }
 
     private func refreshManualLimitsIfStale() {
@@ -267,9 +266,8 @@ final class AppContainer {
                 case .intervalChanged, nil: Task { await history.refreshIfStale() }
                 }
                 let maxAge = pass == .panelOpened ? RefreshSetting.panelOpenMaxAge : nil
-                let includeManual = pass == .panelOpened
                 pass = nil
-                await dataStore.refreshAll(includeManual: includeManual, maxAge: maxAge)
+                await dataStore.refreshAll(maxAge: maxAge)
                 // A replaced loop leaves the rest to its successor.
                 guard !Task.isCancelled else { return }
                 await evaluateQuotaNotifications()

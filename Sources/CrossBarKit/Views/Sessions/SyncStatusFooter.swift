@@ -11,7 +11,7 @@ struct SyncStatusFooter: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             switch store.status {
             case .normal(let lastChange):
-                line(Self.onText(lastChange: lastChange)) { button("Pause") { store.isPaused = true } }
+                line(Self.onText(lastChange: lastChange, syncing: store.syncingFolderCount)) { button("Pause") { store.isPaused = true } }
             case .paused:
                 line("Session list sync is paused") { button("Resume") { store.isPaused = false } }
             case .unrecognized(let note):
@@ -36,7 +36,8 @@ struct SyncStatusFooter: View {
         .padding(.top, Theme.Spacing.m)
     }
 
-    static func onText(lastChange: Date?, now: Date = Date()) -> String {
+    static func onText(lastChange: Date?, syncing: Int = 0, now: Date = Date()) -> String {
+        if syncing > 0 { return "Syncing sessions to \(syncing) \(syncing == 1 ? "account" : "accounts")…" }
         guard let lastChange else { return "Session list sync is on" }
         return "Session list sync is on · last change \(Formatters.ago(lastChange, now: now))"
     }

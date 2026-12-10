@@ -1,6 +1,26 @@
 import Darwin
 import Foundation
 
+/// What one account folder still has to take from the others.
+public struct FolderSyncProgress: Equatable, Sendable {
+    /// Records to copy, overwrite, or move to the trash in this pass.
+    public var pending: Int
+    /// Records left alone because Claude holds the folder open; they wait for a later pass.
+    public var deferred: Int
+
+    public init(pending: Int = 0, deferred: Int = 0) {
+        self.pending = pending; self.deferred = deferred
+    }
+
+    /// Per folder, counting session records only: rewriting the archive index is not a session.
+    static func tally(_ actions: [SyncAction], deferred: [SyncAction]) -> [String: FolderSyncProgress] {
+        var result: [String: FolderSyncProgress] = [:]
+        for action in actions where !action.isHint { result[action.folder, default: .init()].pending += 1 }
+        for action in deferred where !action.isHint { result[action.folder, default: .init()].deferred += 1 }
+        return result
+    }
+}
+
 public struct SyncPassSummary: Equatable, Sendable {
     public var abort: String?
     public var changed: Int
@@ -16,13 +36,17 @@ public struct SyncPassSummary: Equatable, Sendable {
     /// The pass did not run (another CrossBar holds the lock, or it could not be taken); nothing was looked at.
     /// `notes` says which.
     public var skipped: Bool
+    /// After the pass: the folders that still lack something, by folder key. A folder in agreement is absent.
+    public var folderProgress: [String: FolderSyncProgress]
 
     public init(abort: String? = nil, changed: Int = 0, deferred: Int = 0, held: [String: [String]] = [:],
                 notes: [String] = [], errors: [String] = [], backup: String? = nil, running: Bool = false,
-                folders: Int = 0, sessions: Int = 0, lastChange: Date? = nil, skipped: Bool = false) {
+                folders: Int = 0, sessions: Int = 0, lastChange: Date? = nil, skipped: Bool = false,
+                folderProgress: [String: FolderSyncProgress] = [:]) {
         self.abort = abort; self.changed = changed; self.deferred = deferred; self.held = held
         self.notes = notes; self.errors = errors; self.backup = backup; self.running = running
         self.folders = folders; self.sessions = sessions; self.lastChange = lastChange; self.skipped = skipped
+        self.folderProgress = folderProgress
     }
 }
 
@@ -78,7 +102,11 @@ public actor SessionSyncEngine {
         }
     }
 
-    public func runPass(heldResolution: HeldResolution? = nil) async -> SyncPassSummary {
+    /// `onPlan` hears, once the pass has decided and before it writes anything, what each folder is about to
+    /// take, so a screen can show which accounts are catching up while the copies run. It is not called when
+    /// the pass stops before deciding.
+    public func runPass(heldResolution: HeldResolution? = nil,
+                        onPlan: (@Sendable ([String: FolderSyncProgress]) -> Void)? = nil) async -> SyncPassSummary {
         let lock: PassLock
         switch PassLock.acquire(paths.lockFile) {
         case .held(let held): lock = held
@@ -119,6 +147,7 @@ public actor SessionSyncEngine {
             summary.abort = abort
             return summary
         }
+        onPlan?(FolderSyncProgress.tally(plan.actions, deferred: plan.deferred))
 
         let stamp = Self.stamp(at)
         var firstBackup = state.firstBackup
@@ -136,6 +165,9 @@ public actor SessionSyncEngine {
             ? SyncResults()
             : SyncApplier.apply(plan.actions, scan: scanned, paths: paths, stamp: stamp)
         summary.changed = results.done.count
+        // An action that failed or was skipped is retried by the next pass, so it still counts as pending.
+        let unfinished = results.errors.map(\.action) + results.skipped.map(\.action)
+        summary.folderProgress = FolderSyncProgress.tally(unfinished, deferred: plan.deferred)
         summary.errors = results.errors.map { "\(Self.name($0.action)) \($0.action.folder)/\(Self.id($0.action)): \($0.error)" }
         summary.notes += results.skipped.map { "\(Self.name($0.action)) \($0.action.folder)/\(Self.id($0.action)) skipped: \($0.reason)" }
 

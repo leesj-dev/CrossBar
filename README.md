@@ -173,6 +173,7 @@ While CrossBar runs, it watches the Claude desktop app's per-account session fol
 - Deleting a few sessions removes them from the others too. They are moved to `session-sync/trash/`, not erased. If more than 5 vanish from one account at once, CrossBar holds them, and the Sessions tab offers Delete Everywhere, which asks first, or Bring Back.
 - While Claude is running, new sessions are added to its open account right away. Existing records in that account are not overwritten or removed until Claude quits.
 - Before its first change, CrossBar copies the sessions folder to `session-sync/backups/`. If the folder layout is not what it expects, it stops and says so instead of guessing.
+- While sessions are being copied between accounts, arrows turn beside the Claude heading in the Usage tab and the Sessions tab footer says how many accounts are syncing. A clock in their place means some changes wait until Claude quits or switches accounts.
 - Pause in the Sessions tab stops syncing until you choose Resume.
 
 Its state, backups and trash live in `~/Library/Application Support/CrossBar/session-sync/`.

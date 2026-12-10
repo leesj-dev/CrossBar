@@ -167,6 +167,29 @@ final class SessionSyncEngineTests: XCTestCase {
         XCTAssertEqual(summary.deferred, 1)
     }
 
+    func test_planReportsWhatEachFolderIsAboutToTake() async throws {
+        try write(keyA, sid(1)); try write(keyA, sid(2)); try makeFolder(keyB)
+        let heard = PlanBox()
+        let summary = await engine().runPass { heard.set($0) }
+        XCTAssertEqual(heard.value, [keyB: FolderSyncProgress(pending: 2)])
+        XCTAssertEqual(summary.folderProgress, [:], "every copy landed, so no folder is behind")
+    }
+
+    func test_folderProgressKeepsDeferredRecords() async throws {
+        try write(keyA, sid(1), title: "stale", activity: 100)
+        try write(keyB, sid(1), title: "fresh", activity: 200)
+        try writeLog(acctA, orgA)
+        let summary = await engine(running: true).runPass()
+        XCTAssertEqual(summary.folderProgress, [keyA: FolderSyncProgress(deferred: 1)])
+    }
+
+    private final class PlanBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [String: FolderSyncProgress]?
+        var value: [String: FolderSyncProgress]? { lock.lock(); defer { lock.unlock() }; return stored }
+        func set(_ v: [String: FolderSyncProgress]) { lock.lock(); stored = v; lock.unlock() }
+    }
+
     func test_deletionMovesOtherCopiesToTrashAndStaysDeleted() async throws {
         try write(keyA, sid(1)); try makeFolder(keyB)
         let e = engine()
