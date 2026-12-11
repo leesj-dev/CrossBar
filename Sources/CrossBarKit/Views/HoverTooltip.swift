@@ -65,7 +65,10 @@ private struct HoverTooltipModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background { if resolved != nil { TooltipAnchorView(anchor: anchor) } }
+            // Only the hovered item holds an anchor view: one per tooltip, always mounted, made building a
+            // dashboard full of tooltips measurably slower. The bubble shows after `revealDelay`, by which
+            // time the anchor is in the window; until then `present` falls back to the cursor.
+            .background { if isHovering, resolved != nil { TooltipAnchorView(anchor: anchor) } }
             .accessibilityHint(resolved ?? "")
             .onContinuousHover { phase in
                 switch phase {
