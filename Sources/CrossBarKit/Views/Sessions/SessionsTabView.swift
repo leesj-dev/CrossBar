@@ -77,7 +77,7 @@ struct SessionsTabView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task { await sessionList?.reload() }
+        .task { await sessionList?.reloadIfStale() }
     }
 
     // MARK: - Top controls bar

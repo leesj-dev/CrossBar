@@ -111,8 +111,8 @@ struct CostCard: View {
                 periodSegment(candidate)
             }
         }
-        .padding(3)
-        .background(.quinary, in: Capsule())
+        .padding(2.5)
+        .background(Theme.controlFill, in: Capsule())
         .frame(maxWidth: .infinity)
     }
 
@@ -122,7 +122,7 @@ struct CostCard: View {
             periodRawValue = candidate.rawValue
         } label: {
             Text(candidate.shortLabel)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                .font(.system(size: 11, weight: isSelected ? .medium : .regular))
                 .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -133,8 +133,9 @@ struct CostCard: View {
         .background {
             if isSelected {
                 Capsule()
-                    .fill(.background)
-                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                    .fill(Theme.segmentThumb)
+                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
                     .matchedGeometryEffect(id: "costPeriod", in: pickerNamespace)
             }
         }

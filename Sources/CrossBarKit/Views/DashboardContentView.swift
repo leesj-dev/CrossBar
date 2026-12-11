@@ -23,9 +23,7 @@ struct DashboardContentView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollPosition($scrollPosition)
-        .onChange(of: popover.dashboardTab) { _, _ in
-            scrollPosition.scrollTo(edge: .top)
-        }
+        .onChange(of: popover.dashboardTab) { scrollPosition.scrollTo(edge: .top) }
     }
 
     /// The Models and Sessions tabs and the Cost card read only local history, so they show without any

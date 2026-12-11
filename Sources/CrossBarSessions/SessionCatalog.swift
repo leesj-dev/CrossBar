@@ -157,6 +157,8 @@ public struct SessionCatalog: Sendable {
     private let isProcessAlive: @Sendable (Int32) -> Bool
     private let openPaths: @Sendable () -> Set<String>
     private let now: @Sendable () -> Date
+    /// Shared by every copy of this catalog, so a reread parses only the Desktop records that changed.
+    private let desktopCache = DesktopRecordCache()
 
     public init(sources: SessionCatalogSources, limit: Int = 50,
                 isProcessAlive: @escaping @Sendable (Int32) -> Bool = OpenFileProbe.isAlive,
@@ -241,12 +243,58 @@ public struct SessionCatalog: Sendable {
 
     // MARK: Claude Desktop records
 
-    private struct DesktopRecord {
+    fileprivate struct DesktopRecord {
         var sessionID: String
         var title: String?
         var cwd: String?
         var lastActivity: Date
         var path: String
+    }
+
+    fileprivate struct ParsedDesktopRecord {
+        var rawSessionID: String
+        var at: Double
+        var record: DesktopRecord
+        var archived: Bool
+    }
+
+    /// The Desktop record in one `local_*.json` file. These files hold whole conversations (a few hundred
+    /// kilobytes each, thousands of them), so `desktopCache` keeps what each one yields.
+    private static func parseDesktopRecord(at url: URL) -> ParsedDesktopRecord? {
+        guard let data = try? Data(contentsOf: url),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let sessionId = object["sessionId"] as? String else { return nil }
+        let at = (object["lastActivityAt"] as? NSNumber)?.doubleValue ?? 0
+        return ParsedDesktopRecord(
+            rawSessionID: sessionId, at: at,
+            record: DesktopRecord(
+                sessionID: nonEmpty(object["cliSessionId"] as? String) ?? sessionId,
+                title: nonEmpty(object["title"] as? String),
+                cwd: nonEmpty(object["cwd"] as? String),
+                lastActivity: Date(timeIntervalSince1970: at / 1000), path: url.path),
+            archived: (object["isArchived"] as? Bool) == true)
+    }
+
+    /// What each Desktop record file yielded, by path, valid while the file's modification date is unchanged.
+    fileprivate final class DesktopRecordCache: @unchecked Sendable {
+        private struct Entry {
+            var modified: Date
+            var parsed: ParsedDesktopRecord?
+        }
+
+        private let lock = NSLock()
+        private var entries: [String: Entry] = [:]
+
+        func parsed(_ path: String, modified: Date, parse: () -> ParsedDesktopRecord?) -> ParsedDesktopRecord? {
+            if let entry = lock.withLock({ entries[path] }), entry.modified == modified { return entry.parsed }
+            let parsed = parse()
+            lock.withLock { entries[path] = Entry(modified: modified, parsed: parsed) }
+            return parsed
+        }
+
+        func keep(_ paths: Set<String>) {
+            lock.withLock { entries = entries.filter { paths.contains($0.key) } }
+        }
     }
 
     /// Records of the newest `maxFiles` files (or all when `nil`), one per session, newest first (ties by path).
@@ -265,18 +313,16 @@ public struct SessionCatalog: Sendable {
         let picked = maxFiles.map { newest(files, count: $0) } ?? files
         var newestByID: [String: (record: DesktopRecord, at: Double, archived: Bool)] = [:]  // by the record's own sessionId
         for file in picked {
-            guard let data = try? Data(contentsOf: file.url),
-                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  let sessionId = object["sessionId"] as? String else { continue }
-            let at = (object["lastActivityAt"] as? NSNumber)?.doubleValue ?? 0
-            let path = file.url.path
-            if let existing = newestByID[sessionId], existing.at > at || (existing.at == at && existing.record.path < path) { continue }
-            newestByID[sessionId] = (DesktopRecord(
-                sessionID: Self.nonEmpty(object["cliSessionId"] as? String) ?? sessionId,
-                title: Self.nonEmpty(object["title"] as? String),
-                cwd: Self.nonEmpty(object["cwd"] as? String),
-                lastActivity: Date(timeIntervalSince1970: at / 1000), path: path), at, (object["isArchived"] as? Bool) == true)
+            guard let parsed = desktopCache.parsed(file.url.path, modified: file.modified, parse: {
+                Self.parseDesktopRecord(at: file.url)
+            }) else { continue }
+            let sessionId = parsed.rawSessionID
+            if let existing = newestByID[sessionId],
+               existing.at > parsed.at || (existing.at == parsed.at && existing.record.path < parsed.record.path) { continue }
+            newestByID[sessionId] = (parsed.record, parsed.at, parsed.archived)
         }
+        // Only the full walk sees every file, so only it may forget the ones that are gone.
+        if maxFiles == nil { desktopCache.keep(Set(files.map(\.url.path))) }
         var archivedIDs = Set<String>()
         for (rawID, entry) in newestByID where entry.archived {
             archivedIDs.insert(rawID)

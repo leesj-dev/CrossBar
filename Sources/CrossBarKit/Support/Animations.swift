@@ -1,9 +1,7 @@
 import SwiftUI
 
 enum Motion {
-    static let springResponse = 0.42
-    static let springDampingFraction = 0.80
-    static let spring = Animation.spring(response: springResponse, dampingFraction: springDampingFraction)
+    static let spring = Animation.spring(response: 0.42, dampingFraction: 0.80)
     static let modeSwitch = Animation.easeInOut(duration: 0.18)
     /// AppKit's default animation pace, for screen slides, page pushes, and the segment thumb.
     static let navigation = Animation.easeInOut(duration: 0.25)

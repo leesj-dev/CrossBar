@@ -10,12 +10,7 @@ struct PopoverTopBar: View {
     var body: some View {
         switch screen {
         case .dashboard:
-            CapsuleSegments(
-                options: DashboardTab.allCases.map { ($0, $0.label) },
-                selection: Bindable(popover).dashboardTab,
-                selectsOnPress: true,
-                animates: popover.animatesTabChange
-            )
+            DashboardTabPicker()
                 .padding(.horizontal, PanelMetrics.margin)
                 .padding(.top, PanelMetrics.margin)
                 .padding(.bottom, DashboardContentView.barGap)
@@ -92,6 +87,43 @@ struct PopoverTopBar: View {
         AccountIcon(provider: provider, side: 22, inset: 0.04)
             .frame(width: 28, height: 28)
             .accessibilityHidden(true)
+    }
+}
+
+/// The dashboard's tab switcher. The tab changes on the pick, and the thumb holds still until the new
+/// tab is on screen, then slides: mounting or tearing down a tab (Sessions most of all) holds the main
+/// thread for a tenth of a second or more, and a slide running through that drops its frames.
+private struct DashboardTabPicker: View {
+    @Environment(PopoverState.self) private var popover
+    /// Where the thumb stays while the picked tab is being built; nil once it follows the tab.
+    @State private var heldTab: DashboardTab?
+    @State private var releaseTask: Task<Void, Never>?
+
+    var body: some View {
+        CapsuleSegments(
+            options: DashboardTab.allCases.map { ($0, $0.label) },
+            selection: Binding(
+                get: { heldTab ?? popover.dashboardTab },
+                set: { pick($0) }
+            ),
+            selectsOnPress: true,
+            animates: popover.animatesTabChange
+        )
+    }
+
+    private func pick(_ tab: DashboardTab) {
+        // The press and then the click both pick; the second must not hold the thumb again.
+        guard tab != popover.dashboardTab else { return }
+        heldTab = heldTab ?? popover.dashboardTab
+        popover.dashboardTab = tab
+        releaseTask?.cancel()
+        releaseTask = Task { @MainActor in
+            // The sleep runs once the new tab is built and its frame committed.
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+            heldTab = nil
+            releaseTask = nil
+        }
     }
 }
 

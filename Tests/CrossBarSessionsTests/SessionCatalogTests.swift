@@ -58,6 +58,19 @@ final class SessionCatalogTests: XCTestCase {
         XCTAssertEqual(rows[0].id, "claudeCode:local_1")
     }
 
+    func test_rereadFollowsChangedAndDeletedDesktopRecords() throws {
+        try desktopRecord(account: "a", id: "1", title: "Before", last: 1000)
+        try desktopRecord(account: "a", id: "2", last: 1000)
+        let catalog = catalog()
+        XCTAssertEqual(catalog.loadPage().sessions.map(\.title).sorted(), ["Before", "T"])
+
+        try desktopRecord(account: "a", id: "1", title: "After", last: 2000)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)],
+                             ofItemAtPath: desktop.appendingPathComponent("a/org/local_1.json").path)
+        try fm.removeItem(at: desktop.appendingPathComponent("a/org/local_2.json"))
+        XCTAssertEqual(catalog.loadPage().sessions.map(\.title), ["After"])
+    }
+
     func test_archivedDesktopSessionsAreHidden() throws {
         try desktopRecord(account: "a", id: "1", last: 1000, archived: true)
         try desktopRecord(account: "a", id: "2", last: 1000)

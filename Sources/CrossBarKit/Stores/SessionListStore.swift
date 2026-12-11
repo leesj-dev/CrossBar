@@ -19,6 +19,8 @@ final class SessionListStore {
     @ObservationIgnored private let pageSize: Int
     @ObservationIgnored private var nextCursor: SessionPageCursor?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var lastLoadedAt: Date?
 
     init(catalog: SessionCatalog, pageSize: Int = defaultPageSize) {
         self.catalog = catalog
@@ -26,7 +28,25 @@ final class SessionListStore {
     }
 
     /// Loads the first page (or refreshes the currently loaded depth so scrolling isn't reset on a re-read).
+    /// A read already under way is joined: opening the panel and then the Sessions tab would otherwise read
+    /// the whole catalog twice at once.
     func reload() async {
+        if let reloadTask { return await reloadTask.value }
+        let task = Task { await readFirstPage() }
+        reloadTask = task
+        await task.value
+        reloadTask = nil
+        lastLoadedAt = Date()
+    }
+
+    /// Skips when the last read is younger than `minimumInterval`: the panel reads the list as it opens, and
+    /// switching back and forth to the Sessions tab would otherwise read the whole catalog on every visit.
+    func reloadIfStale(minimumInterval: TimeInterval = 30) async {
+        if let lastLoadedAt, Date().timeIntervalSince(lastLoadedAt) < minimumInterval { return }
+        await reload()
+    }
+
+    private func readFirstPage() async {
         generation += 1
         let expectedGen = generation
         let catalog = catalog
