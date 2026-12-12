@@ -299,7 +299,7 @@ struct ModelsTabModel: Equatable {
         return positive[lo] + t * (positive[hi] - positive[lo])
     }
 
-    static func focusAxisTarget(dayMax: Double, baseTop: Double?, lowRatio: Double = 0.29) -> Double {
+    static func focusAxisTarget(dayMax: Double, baseTop: Double?, lowRatio: Double = 0.2) -> Double {
         guard let baseTop, baseTop > 0 else { return dayMax }
         if dayMax > baseTop { return dayMax }
         let floor = baseTop * lowRatio

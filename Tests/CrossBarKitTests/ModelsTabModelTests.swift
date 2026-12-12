@@ -434,8 +434,8 @@ final class ModelsTabModelTests: XCTestCase {
             XCTAssertNotNil(m.focusBaseValue)
             XCTAssertEqual(m.focusBaseValue ?? 0, 54.0, accuracy: 0.01)
         }
-        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 60, baseTop: 100, lowRatio: 0.29), 100)
-        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 300, baseTop: 100, lowRatio: 0.29), 300)
-        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 4, baseTop: 100, lowRatio: 0.29), 29, accuracy: 1e-6)
+        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 60, baseTop: 100, lowRatio: 0.2), 100)
+        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 300, baseTop: 100, lowRatio: 0.2), 300)
+        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 4, baseTop: 100, lowRatio: 0.2), 20, accuracy: 1e-6)
     }
 }

@@ -83,7 +83,7 @@ struct DailyTimelineChart: View {
             let baseTop = model.focusBaseValue.flatMap { ModelsAxis.ticks(maximum: $0, metric: metric).last?.value }
             let seedBars = buckets(width: geo.size.width, plotLeft: Self.minPlotLeft)
             let seedRaw = max(seedBars.map(\.stackTotal).max() ?? 0, 0)
-            let seedMax = ModelsTabModel.focusAxisTarget(dayMax: seedRaw, baseTop: baseTop, lowRatio: 0.29)
+            let seedMax = ModelsTabModel.focusAxisTarget(dayMax: seedRaw, baseTop: baseTop, lowRatio: 0.2)
             let ticks = ModelsAxis.ticks(maximum: seedMax, metric: metric)
             let plotLeft = Self.plotLeft(for: ticks)
             let finalPlotWidth = max(1, geo.size.width - plotLeft - Self.plotRight)
@@ -91,7 +91,7 @@ struct DailyTimelineChart: View {
                 ? seedBars
                 : buckets(width: geo.size.width, plotLeft: plotLeft)
             let rawMax = max(bars.map(\.stackTotal).max() ?? 0, 0)
-            let maximum = ModelsTabModel.focusAxisTarget(dayMax: rawMax, baseTop: baseTop, lowRatio: 0.29)
+            let maximum = ModelsTabModel.focusAxisTarget(dayMax: rawMax, baseTop: baseTop, lowRatio: 0.2)
             let finalTicks = maximum == seedMax ? ticks : ModelsAxis.ticks(maximum: maximum, metric: metric)
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in draw(context, size, bars, finalTicks, plotLeft: plotLeft, highlighted: onSelectDay == nil ? nil : hoverBucket) }
