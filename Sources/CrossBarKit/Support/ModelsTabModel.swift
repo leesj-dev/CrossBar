@@ -114,7 +114,7 @@ struct ModelsTabModel: Equatable {
     let average: Double
     var isHourly: Bool { focusDay != nil || isRolling24h }
     let isRolling24h: Bool
-    /// When viewing a focused day, the p85.8 hourly bar height across the active range.
+    /// When viewing a focused day, the p95 hourly bar height across the active range.
     let focusBaseValue: Double?
     /// Cost metric only: unpriced requests of the visible models.
     let visibleUnpricedRequests: Int
@@ -281,7 +281,7 @@ struct ModelsTabModel: Equatable {
             if metric == .sessions {
                 hourlyTotals = hourlySessions.mapValues { Double($0.count) }
             }
-            focusBaseValue = Self.percentile(Array(hourlyTotals.values), p: 0.858)
+            focusBaseValue = Self.percentile(Array(hourlyTotals.values), p: 0.95)
         } else {
             focusBaseValue = nil
         }
