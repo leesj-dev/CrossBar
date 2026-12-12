@@ -13,7 +13,7 @@ struct DailyTimelineChart: View {
     /// Called with the index of the day under a click. Nil makes the chart read-only (the hourly view).
     var onSelectDay: ((Int) -> Void)? = nil
 
-    static let height: CGFloat = 150
+    static let height: CGFloat = 176
     private static let tickGap: CGFloat = 5
     private static let minPlotLeft: CGFloat = 18
     private static let plotRight: CGFloat = 4
@@ -80,15 +80,18 @@ struct DailyTimelineChart: View {
 
     var body: some View {
         GeometryReader { geo in
+            let baseTop = model.focusBaseValue.flatMap { ModelsAxis.ticks(maximum: $0, metric: metric).last?.value }
             let seedBars = buckets(width: geo.size.width, plotLeft: Self.minPlotLeft)
-            let seedMax = max(seedBars.map(\.stackTotal).max() ?? 0, 0)
+            let seedRaw = max(seedBars.map(\.stackTotal).max() ?? 0, 0)
+            let seedMax = ModelsTabModel.focusAxisTarget(dayMax: seedRaw, baseTop: baseTop, lowRatio: 0.29)
             let ticks = ModelsAxis.ticks(maximum: seedMax, metric: metric)
             let plotLeft = Self.plotLeft(for: ticks)
             let finalPlotWidth = max(1, geo.size.width - plotLeft - Self.plotRight)
             let bars = plotLeft == Self.minPlotLeft || model.days.count <= Int(finalPlotWidth)
                 ? seedBars
                 : buckets(width: geo.size.width, plotLeft: plotLeft)
-            let maximum = max(bars.map(\.stackTotal).max() ?? 0, 0)
+            let rawMax = max(bars.map(\.stackTotal).max() ?? 0, 0)
+            let maximum = ModelsTabModel.focusAxisTarget(dayMax: rawMax, baseTop: baseTop, lowRatio: 0.29)
             let finalTicks = maximum == seedMax ? ticks : ModelsAxis.ticks(maximum: maximum, metric: metric)
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in draw(context, size, bars, finalTicks, plotLeft: plotLeft, highlighted: onSelectDay == nil ? nil : hoverBucket) }
@@ -177,25 +180,42 @@ struct DailyTimelineChart: View {
         }
         for (index, bar) in bars.enumerated() {
             var lower = 0.0
-            for segment in bar.segments {
+            let barX = plot.minX + Double(index) * step + gap / 2
+            let barWidth = max(1, step - gap)
+            var segmentIndex = 0
+            for segment in bar.segments where segment.value > 0 {
                 let upper = lower + segment.value
-                let bottom = plot.maxY - plot.height * lower / scale
-                let top = plot.maxY - plot.height * upper / scale
+                let rawBottom = plot.maxY - plot.height * lower / scale
+                let rawTop = plot.maxY - plot.height * upper / scale
+                let segHeight = max(1, rawBottom - rawTop)
+                let yOffset = Double(segmentIndex) * 1.0
                 let rect = CGRect(
-                    x: plot.minX + Double(index) * step + gap / 2, y: top,
-                    width: max(1, step - gap), height: max(0, bottom - top))
-                context.fill(Path(rect), with: .color(model.color(forID: segment.modelID)))
+                    x: barX, y: rawBottom - segHeight - yOffset,
+                    width: barWidth, height: segHeight)
+                let radius = min(2, barWidth / 2, segHeight / 2)
+                context.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(model.color(forID: segment.modelID)))
                 lower = upper
+                segmentIndex += 1
             }
         }
         guard !model.days.isEmpty else { return }
         if model.isHourly {
-            // Hour boundaries 00, 06, 12, 18 and 24 under the 24 bars.
-            for hour in stride(from: 0, through: 24, by: 6) {
-                let anchor: UnitPoint = hour == 0 ? .leading : hour == 24 ? .trailing : .center
+            // Hour boundaries 00, 06, 12, 18 and 24 for a calendar day, or rolling 24h hours.
+            let startHour = model.days.first?.hour ?? 0
+            let isCalendarDay = !model.isRolling24h || startHour == 0 || model.days.count < 24
+            for step in stride(from: 0, through: 24, by: 6) {
+                let anchor: UnitPoint = step == 0 ? .leading : step == 24 ? .trailing : .center
+                let labelHour: Int
+                if isCalendarDay {
+                    labelHour = step
+                } else if step < 24 {
+                    labelHour = model.days[step].hour ?? step
+                } else {
+                    labelHour = ((model.days[23].hour ?? 23) + 1) % 24
+                }
                 context.draw(
-                    Text(String(format: "%02d", hour)).font(.system(size: 9)).foregroundStyle(muted),
-                    at: CGPoint(x: plot.minX + plot.width * Double(hour) / 24, y: plot.maxY + 10), anchor: anchor)
+                    Text(String(format: "%02d", labelHour)).font(.system(size: 9)).foregroundStyle(muted),
+                    at: CGPoint(x: plot.minX + plot.width * Double(step) / 24, y: plot.maxY + 10), anchor: anchor)
             }
             return
         }
