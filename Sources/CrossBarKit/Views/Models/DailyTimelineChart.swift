@@ -27,9 +27,14 @@ struct DailyTimelineChart: View {
     struct Bucket: Equatable {
         let days: Range<Int>
         let segments: [(modelID: String, value: Double)]
-        var total: Double { segments.reduce(0) { $0 + $1.value } }
+        /// Sessions metric only: distinct sessions across visible models in `days`.
+        var distinctTotal: Double? = nil
+        var stackTotal: Double { segments.reduce(0) { $0 + $1.value } }
+        var total: Double { distinctTotal ?? stackTotal }
         static func == (l: Bucket, r: Bucket) -> Bool {
-            l.days == r.days && l.segments.map(\.modelID) == r.segments.map(\.modelID) && l.segments.map(\.value) == r.segments.map(\.value)
+            l.days == r.days && l.distinctTotal == r.distinctTotal
+                && l.segments.map(\.modelID) == r.segments.map(\.modelID)
+                && l.segments.map(\.value) == r.segments.map(\.value)
         }
     }
 
@@ -44,6 +49,29 @@ struct DailyTimelineChart: View {
         let ranges = ModelsTabModel.buckets(dayCount: model.days.count, maxBuckets: max(1, Int(plotWidth)))
         let order = model.models.map(\.modelID)
         return ranges.map { range in
+            if metric == .sessions {
+                if range.count == 1 {
+                    let day = model.days[range.lowerBound]
+                    return Bucket(
+                        days: range,
+                        segments: order.compactMap { id in day.values[id].map { (id, $0) } },
+                        distinctTotal: Double(day.sessionKeys.count))
+                }
+                var modelSessions: [String: Set<String>] = [:]
+                var distinct: Set<String> = []
+                for index in range {
+                    let day = model.days[index]
+                    distinct.formUnion(day.sessionKeys)
+                    for (id, keys) in day.modelSessionKeys { modelSessions[id, default: []].formUnion(keys) }
+                }
+                return Bucket(
+                    days: range,
+                    segments: order.compactMap { id in
+                        guard let count = modelSessions[id]?.count, count > 0 else { return nil }
+                        return (id, Double(count))
+                    },
+                    distinctTotal: Double(distinct.count))
+            }
             var sums: [String: Double] = [:]
             for index in range { for (id, v) in model.days[index].values { sums[id, default: 0] += v } }
             return Bucket(days: range, segments: order.compactMap { id in sums[id].map { (id, $0) } })
@@ -53,14 +81,14 @@ struct DailyTimelineChart: View {
     var body: some View {
         GeometryReader { geo in
             let seedBars = buckets(width: geo.size.width, plotLeft: Self.minPlotLeft)
-            let seedMax = max(seedBars.map(\.total).max() ?? 0, 0)
+            let seedMax = max(seedBars.map(\.stackTotal).max() ?? 0, 0)
             let ticks = ModelsAxis.ticks(maximum: seedMax, metric: metric)
             let plotLeft = Self.plotLeft(for: ticks)
             let finalPlotWidth = max(1, geo.size.width - plotLeft - Self.plotRight)
             let bars = plotLeft == Self.minPlotLeft || model.days.count <= Int(finalPlotWidth)
                 ? seedBars
                 : buckets(width: geo.size.width, plotLeft: plotLeft)
-            let maximum = max(bars.map(\.total).max() ?? 0, 0)
+            let maximum = max(bars.map(\.stackTotal).max() ?? 0, 0)
             let finalTicks = maximum == seedMax ? ticks : ModelsAxis.ticks(maximum: maximum, metric: metric)
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in draw(context, size, bars, finalTicks, plotLeft: plotLeft, highlighted: onSelectDay == nil ? nil : hoverBucket) }
@@ -156,7 +184,7 @@ struct DailyTimelineChart: View {
                 let rect = CGRect(
                     x: plot.minX + Double(index) * step + gap / 2, y: top,
                     width: max(1, step - gap), height: max(0, bottom - top))
-                context.fill(Path(rect), with: .color(ModelIdentity.color(forID: segment.modelID)))
+                context.fill(Path(rect), with: .color(model.color(forID: segment.modelID)))
                 lower = upper
             }
         }
@@ -214,7 +242,7 @@ struct DailyTimelineChart: View {
             }
             ForEach(Array(shown.enumerated()), id: \.offset) { _, segment in
                 HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2).fill(ModelIdentity.color(forID: segment.modelID)).frame(width: 7, height: 7)
+                    RoundedRectangle(cornerRadius: 2).fill(model.color(forID: segment.modelID)).frame(width: 7, height: 7)
                     Text(ModelIdentity.displayName(segment.modelID)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 10)
                     Text(metric.format(segment.value)).monospacedDigit()

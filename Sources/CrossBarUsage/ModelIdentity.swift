@@ -72,54 +72,121 @@ public enum ModelIdentity {
         return name
     }
 
-    /// `modelColor`: hue (0...359), saturation and lightness in percent.
-    public static func hsl(_ name: String) -> (hue: Int, saturation: Int, lightness: Int) {
+    public struct ColorMeta: Equatable, Sendable {
+        public let family: String
+        public let hue: Int
+        public let version: Double
+        public let tiered: Bool
+    }
+
+    public struct OklchColor: Equatable, Sendable {
+        public let l: Double
+        public let c: Double
+        public let h: Int
+    }
+
+    private static let topLightnessCount = 5
+    private static let familyPalettes: [String: (baseL: Double, baseC: Double, stepL: Double, hue: Int)] = [
+        "opus": (0.52, 0.22, 0.08, 306),
+        "sonnet": (0.68, 0.14, 0.06, 68),
+        "haiku": (0.76, 0.18, 0.045, 126),
+        "gpt": (0.49, 0.18, 0.08, 261),
+        "gpt-terra": (0.73, 0.15, 0.05, 103),
+        "gpt-luna": (0.76, 0.18, 0.045, 154),
+        "gpt-astra": (0.51, 0.19, 0.08, 21),
+        "gemini": (0.68, 0.12, 0.06, 203),
+        "gemini-pro": (0.43, 0.24, 0.10, 274),
+        "gemini-carbon": (0.62, 0.17, 0.07, 37),
+        "fable": (0.63, 0.21, 0.07, 347),
+    ]
+
+    private static func round3(_ v: Double) -> Double {
+        (v * 1000).rounded() / 1000
+    }
+
+    /// Perceptual OKLCH lightness and chroma for a model's rank (0 = newest) within its family.
+    public static func familyOklch(family: String, rank: Int) -> (l: Double, c: Double) {
+        guard let p = familyPalettes[family] else { return (0.7, 0.14) }
+        if rank < topLightnessCount {
+            return (
+                min(0.94, round3(p.baseL + Double(rank) * p.stepL)),
+                round3(p.baseC * (1 - Double(rank) * 0.10))
+            )
+        }
+        let tailBase = min(0.94, p.baseL + Double(topLightnessCount - 1) * p.stepL)
+        return (
+            min(0.95, round3(tailBase + Double(rank - topLightnessCount + 1) * 0.015)),
+            round3(p.baseC * 0.35)
+        )
+    }
+
+    /// Family OKLCH hue and version metadata for a model.
+    public static func colorMeta(_ name: String) -> ColorMeta {
         let n = id(name)
         var v = 0.0
         if let versionText = JSRegex.firstGroup(JSRegex.colorVersion, in: n, group: 1) {
-            // JS: String.replace("-", ".") replaces the first dash only; Number() of "4.6"/"5"/"4.6".
             v = Double(replaceFirstLiteral("-", with: ".", in: versionText)) ?? 0
         }
-        var hue = 220.0
-        var lightness = 55
-        if n.contains("opus") {
-            hue = 276
-            lightness = v >= 5.5 ? 48 : v >= 5 ? 60 : v >= 4.8 ? 72 : 84
-        } else if n.contains("sonnet") {
-            hue = 34
-            lightness = v >= 5.5 ? 48 : v >= 5 ? 60 : v >= 4.5 ? 72 : 84
-        } else if n.contains("haiku") {
-            hue = 78
-            lightness = v >= 5.5 ? 48 : v >= 5 ? 60 : v >= 4.5 ? 72 : v >= 3.5 ? 80 : 88
-        } else if n.contains("gpt") {
-            hue = n.contains("terra") ? 54 : n.contains("luna") ? 148 : n.contains("astra") ? 352 : 218
-            lightness = v >= 6.1 ? 43 : v >= 6 ? 51 : v >= 5.6 ? 59 : v >= 5.5 ? 67 : v >= 5.4 ? 75 : 83
+        let family: String?
+        if n.contains("opus") { family = "opus" }
+        else if n.contains("sonnet") { family = "sonnet" }
+        else if n.contains("haiku") { family = "haiku" }
+        else if n.contains("gpt") {
+            if n.contains("terra") { family = "gpt-terra" }
+            else if n.contains("luna") { family = "gpt-luna" }
+            else if n.contains("astra") { family = "gpt-astra" }
+            else { family = "gpt" }
         } else if n.contains("gemini") {
-            if n.contains("carbon") {
-                hue = 14
-                lightness = 52
-            } else if n.contains("neon") || n.contains("argon") || n.contains("pro") {
-                hue = 246
-                lightness = n.contains("neon") ? 48 : n.contains("argon") ? 61 : v >= 3.1 ? 74 : 84
-            } else {
-                hue = 184
-                lightness = n.contains("hydrogen") ? 42 : v >= 3.8 ? 49 : v >= 3.7 ? 56 : v >= 3.6 ? 63 : v >= 3.5 ? 70 : v >= 3.1 ? 77 : 84
+            if n.contains("carbon") { family = "gemini-carbon" }
+            else if n.contains("neon") || n.contains("argon") || n.contains("pro") {
+                family = "gemini-pro"
+                if n.contains("neon") { v += 0.02 }
+                else if n.contains("argon") { v += 0.01 }
             }
-        } else if n.contains("fable") {
-            hue = 322
-        } else {
-            // JS: [...n].reduce((s, c) => s * 31 + c.charCodeAt(0), 0) % 360. The spread iterates code
-            // points and charCodeAt(0) keeps only the first UTF-16 unit; the sum is a Double.
-            var s = 0.0
-            for scalar in n.unicodeScalars {
-                s = s * 31 + Double(scalar.utf16.first!)
-            }
-            let remainder = s.truncatingRemainder(dividingBy: 360)
-            // Names of ~200+ characters overflow the Double to Infinity, so JS yields NaN
-            // ("hsl(NaN ...)", an invalid color); fall back to the default hue instead.
-            hue = remainder.isNaN ? 220 : remainder
+            else { family = "gemini" }
+        } else if n.contains("fable") { family = "fable" }
+        else { family = nil }
+        if let family, let p = familyPalettes[family] {
+            return ColorMeta(family: family, hue: p.hue, version: v, tiered: true)
         }
-        return (Int(abs(hue)), 70, lightness)
+        var s = 0.0
+        for scalar in n.unicodeScalars {
+            s = s * 31 + Double(scalar.utf16.first!)
+        }
+        let remainder = s.truncatingRemainder(dividingBy: 360)
+        let hue = remainder.isNaN ? 261 : remainder
+        return ColorMeta(family: "other:\(n)", hue: Int(abs(hue)), version: v, tiered: false)
+    }
+
+    /// Perceptually uniform OKLCH color for a model.
+    public static func oklch(_ name: String, familyRank: Int = 0) -> OklchColor {
+        let meta = colorMeta(name)
+        let (l, c) = meta.tiered ? familyOklch(family: meta.family, rank: familyRank) : (0.7, 0.14)
+        return OklchColor(l: l, c: c, h: meta.hue)
+    }
+
+    /// Assigns non-colliding OKLCH colors across sibling versions in each family.
+    public static func oklchMap(forIDs names: [String]) -> [String: OklchColor] {
+        var seen = Set<String>()
+        var byFamily: [String: [(id: String, meta: ColorMeta)]] = [:]
+        for name in names {
+            let modelID = id(name)
+            guard seen.insert(modelID).inserted else { continue }
+            let meta = colorMeta(modelID)
+            byFamily[meta.family, default: []].append((modelID, meta))
+        }
+        var result: [String: OklchColor] = [:]
+        for entries in byFamily.values {
+            let sorted = entries.sorted {
+                if $0.meta.version != $1.meta.version { return $0.meta.version > $1.meta.version }
+                return $0.id < $1.id
+            }
+            for (rank, entry) in sorted.enumerated() {
+                let (l, c) = entry.meta.tiered ? familyOklch(family: entry.meta.family, rank: rank) : (0.7, 0.14)
+                result[entry.id] = OklchColor(l: l, c: c, h: entry.meta.hue)
+            }
+        }
+        return result
     }
 
     // MARK: - Helpers
@@ -202,5 +269,5 @@ enum JSRegex {
     static let deepseekPrefix = make("^deepseek-")
     static let deepseekWords = make(word("flash|pro"))
     static let versionPair = make("([0-9]+)-([0-9]+)(?=\\z|-)")
-    static let colorVersion = make("(?:gpt|claude-opus|claude-sonnet|claude-haiku|opus|sonnet|haiku|gemini)[- ]([0-9]+(?:[.-][0-9]+)?)")
+    static let colorVersion = make("(?:gpt|claude-(?:opus|sonnet|haiku|fable)|opus|sonnet|haiku|fable|gemini)[- ]([0-9]+(?:[.-][0-9]+)?)")
 }

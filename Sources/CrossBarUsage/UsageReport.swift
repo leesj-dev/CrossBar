@@ -88,11 +88,14 @@ public struct UsageRow: Codable, Hashable, Sendable {
     public var pricedRequests: Int
     /// Tokens of the priced requests.
     public var pricedTokens: Int
+    /// Distinct session keys (`harness:id`) among the row's events.
+    public var sessionKeys: Set<String>
 
     public var unpricedRequests: Int { requests - pricedRequests }
 
     public init(harness: Harness, model: String, hourStart: Date, date: UsageDay, requests: Int,
-                tokens: TokenCounts, cost: Double = 0, pricedRequests: Int = 0, pricedTokens: Int = 0) {
+                tokens: TokenCounts, cost: Double = 0, pricedRequests: Int = 0, pricedTokens: Int = 0,
+                sessionKeys: Set<String> = []) {
         self.harness = harness
         self.model = model
         self.hourStart = hourStart
@@ -102,6 +105,7 @@ public struct UsageRow: Codable, Hashable, Sendable {
         self.cost = cost
         self.pricedRequests = pricedRequests
         self.pricedTokens = pricedTokens
+        self.sessionKeys = sessionKeys
     }
 }
 

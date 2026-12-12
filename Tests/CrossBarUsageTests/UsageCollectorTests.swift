@@ -126,11 +126,12 @@ final class UsageCollectorTests: XCTestCase {
         let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Kathmandu")) // +05:45
         let events = stride(from: 0, to: 7_200, by: 60).map { offset in
             UsageEvent(id: "\(offset)", harness: .codex, timestamp: Date(timeIntervalSince1970: Double(hour / 1000 + offset)),
-                       model: "m", tokens: .zero)
+                       model: "m", tokens: .zero, sessionKey: "codex:s\((offset / 60) % 2)")
         }
         let rows = UsageRow.aggregate(events, timeZone: zone)
         XCTAssertEqual(rows.map(\.requests), [15, 60, 45])
         XCTAssertEqual(rows.map { Int($0.hourStart.timeIntervalSince1970) - hour / 1000 }, [-2_700, 900, 4_500])
+        XCTAssertEqual(rows.map(\.sessionKeys), [["codex:s0", "codex:s1"], ["codex:s0", "codex:s1"], ["codex:s0", "codex:s1"]])
     }
 
     func test_cancellingEndsTheEngine() async throws {

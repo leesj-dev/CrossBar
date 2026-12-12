@@ -10,8 +10,8 @@ struct ModelsTabView: View {
 
     @AppStorage(ModelsSetting.metricKey) private var metricRaw = ModelsMetric.total.rawValue
     @AppStorage(ModelsSetting.rangeKey) private var rangeRaw = ModelsRange.days30.rawValue
+    @AppStorage(ModelsSetting.showExactTotalKey) private var showExactTotal = false
     @State private var hidden: Set<String> = ModelsSetting.hidden()
-    @State private var showExactTotal = false
 
     private var metric: ModelsMetric { ModelsSetting.metric(metricRaw) }
     private var range: ModelsRange { ModelsSetting.range(rangeRaw) }
@@ -170,14 +170,14 @@ struct ModelsTabView: View {
         if !model.models.isEmpty {
             VStack(spacing: 0) {
                 ForEach(model.models, id: \.modelID) { item in
-                    modelRow(item)
+                    modelRow(item, color: model.color(forID: item.modelID))
                 }
             }
             .padding(.horizontal, Theme.Spacing.s)
         }
     }
 
-    private func modelRow(_ item: ModelsTabModel.ModelTotal) -> some View {
+    private func modelRow(_ item: ModelsTabModel.ModelTotal, color: Color) -> some View {
         let isHidden = hidden.contains(item.modelID)
         let name = ModelIdentity.displayName(item.modelID)
         let value = metric.format(item.value)
@@ -186,7 +186,7 @@ struct ModelsTabView: View {
             ModelsSetting.saveHidden(hidden)
         } label: {
             HStack(spacing: 8) {
-                Circle().fill(ModelIdentity.color(forID: item.modelID)).frame(width: 8, height: 8)
+                Circle().fill(color).frame(width: 8, height: 8)
                 Text(name).lineLimit(1).strikethrough(isHidden)
                 Spacer(minLength: 8)
                 Text(value).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)

@@ -22,14 +22,15 @@ public actor UsageCollector {
         var sessions: [String: [UsageEvent]] = [:]
         for record in output.events {
             guard let harness = record.harness else { continue }
+            let key = sessionKey(harness, session: record.session)
             let event = UsageEvent(
                 id: record.id, harness: harness,
                 timestamp: Date(timeIntervalSince1970: Double(record.timestamp) / 1000), model: record.model,
                 tokens: TokenCounts(
                     input: record.input, output: record.output, cacheRead: record.cacheRead, cacheWrite: record.cacheWrite),
-                cost: record.cost)
+                cost: record.cost, sessionKey: key)
             events.append(event)
-            if let key = sessionKey(harness, session: record.session) { sessions[key, default: []].append(event) }
+            if let key { sessions[key, default: []].append(event) }
         }
         return UsageReport(
             rows: UsageRow.aggregate(events, timeZone: timeZone),
@@ -79,6 +80,7 @@ extension UsageRow {
     private mutating func add(_ event: UsageEvent) {
         requests += 1
         tokens = tokens + event.tokens
+        if let key = event.sessionKey { sessionKeys.insert(key) }
         guard let price = event.cost else { return }
         cost += price
         pricedRequests += 1

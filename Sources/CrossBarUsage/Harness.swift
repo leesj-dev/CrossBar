@@ -47,13 +47,17 @@ public struct UsageEvent: Codable, Hashable, Sendable {
     public var tokens: TokenCounts
     /// USD; nil when the request could not be priced.
     public var cost: Double?
+    /// `harness:id` when the event belongs to a known session.
+    public var sessionKey: String?
 
-    public init(id: String, harness: Harness, timestamp: Date, model: String, tokens: TokenCounts, cost: Double? = nil) {
+    public init(id: String, harness: Harness, timestamp: Date, model: String, tokens: TokenCounts,
+                cost: Double? = nil, sessionKey: String? = nil) {
         self.id = id
         self.harness = harness
         self.timestamp = timestamp
         self.model = model
         self.tokens = tokens
         self.cost = cost
+        self.sessionKey = sessionKey
     }
 }

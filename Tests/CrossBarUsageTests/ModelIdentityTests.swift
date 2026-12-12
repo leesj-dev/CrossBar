@@ -126,11 +126,31 @@ final class ModelIdentityTests: XCTestCase {
         ("model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", "model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", "model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", (88, 70, 55)),
         ("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", (240, 70, 55)),
         ]
-        for (raw, id, name, hsl) in cases {
+        for (raw, id, name, _) in cases {
             XCTAssertEqual(ModelIdentity.id(raw), id, raw)
             XCTAssertEqual(ModelIdentity.displayName(raw), name, raw)
-            let c = ModelIdentity.hsl(raw)
-            XCTAssertEqual([c.hue, c.saturation, c.lightness], [hsl.0, hsl.1, hsl.2], raw)
+            let c = ModelIdentity.oklch(raw)
+            XCTAssertGreaterThanOrEqual(c.l, 0.43, raw)
+            XCTAssertLessThanOrEqual(c.l, 0.80, raw)
         }
+    }
+
+    func test_oklchMapSpacesTop5AndCompressesTail() {
+        let map = ModelIdentity.oklchMap(forIDs: [
+            "gpt-6.1-sol",
+            "gpt-6.3-sol",
+            "gpt-6.2-sol",
+            "gpt-6-sol",
+            "gpt-5.6",
+            "gpt-5.5",
+            "gpt-5.4",
+        ])
+        XCTAssertEqual(map["gpt-6.3-sol"], ModelIdentity.OklchColor(l: 0.49, c: 0.18, h: 261))
+        XCTAssertEqual(map["gpt-6.2-sol"], ModelIdentity.OklchColor(l: 0.57, c: 0.162, h: 261))
+        XCTAssertEqual(map["gpt-6.1-sol"], ModelIdentity.OklchColor(l: 0.65, c: 0.144, h: 261))
+        XCTAssertEqual(map["gpt-6-sol"], ModelIdentity.OklchColor(l: 0.73, c: 0.126, h: 261))
+        XCTAssertEqual(map["gpt-5.6"], ModelIdentity.OklchColor(l: 0.81, c: 0.108, h: 261))
+        XCTAssertEqual(map["gpt-5.5"], ModelIdentity.OklchColor(l: 0.825, c: 0.063, h: 261))
+        XCTAssertEqual(map["gpt-5.4"], ModelIdentity.OklchColor(l: 0.84, c: 0.063, h: 261))
     }
 }

@@ -8,12 +8,17 @@ final class ModelsTabModelTests: XCTestCase {
     private let utc = TimeZone(identifier: "UTC")!
     private let today = CrossBarUsage.UsageDay(rawValue: "2026-11-11")!
 
-    private func row(_ model: String, _ day: String, input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0, requests: Int = 1) -> UsageRow {
+    private func row(
+        _ model: String, _ day: String, input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0,
+        requests: Int = 1, sessionKeys: Set<String> = []
+    ) -> UsageRow {
         let d = CrossBarUsage.UsageDay(rawValue: day)!
         let hour = ISO8601DateFormatter().date(from: day + "T10:00:00Z")!
         return UsageRow(
             harness: .claude, model: model, hourStart: hour, date: d, requests: requests,
-            tokens: TokenCounts(input: input, output: output, cacheRead: cacheRead, cacheWrite: cacheWrite)).priced()
+            tokens: TokenCounts(input: input, output: output, cacheRead: cacheRead, cacheWrite: cacheWrite),
+            sessionKeys: sessionKeys
+        ).priced()
     }
 
     private func report(_ rows: [UsageRow]) -> UsageReport {
@@ -80,9 +85,10 @@ final class ModelsTabModelTests: XCTestCase {
     }
 
     func test_metricsPickTheirFieldAndOrder() {
-        XCTAssertEqual(ModelsMetric.allCases, [.total, .requests, .cost])
-        let r = [row("gpt-5.5", "2026-11-11", input: 1, output: 2, cacheRead: 3, cacheWrite: 4, requests: 9)]
+        XCTAssertEqual(ModelsMetric.allCases, [.total, .requests, .sessions, .cost])
+        let r = [row("gpt-5.5", "2026-11-11", input: 1, output: 2, cacheRead: 3, cacheWrite: 4, requests: 9, sessionKeys: ["claude:s1", "claude:s2"])]
         XCTAssertEqual(make(r, metric: .requests).total, 9)
+        XCTAssertEqual(make(r, metric: .sessions).total, 2)
         XCTAssertEqual(make(r, metric: .total).total, Double(TokenCounts(input: 1, output: 2, cacheRead: 3, cacheWrite: 4).total))
     }
 
@@ -352,5 +358,38 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertFalse(popover.back(), "a day left over from the Models tab does not swallow Esc on another tab")
         popover.reset()
         XCTAssertNil(popover.modelsFocusDay)
+    }
+
+    func test_sessionsMetricCountsDistinctSessionsAcrossPeriodAndPerDay() {
+        // s1 uses both opus and sonnet on Nov 10, and opus again on Nov 11.
+        // s2 uses sonnet on Nov 11.
+        let rows = [
+            row("claude-opus-4-6", "2026-11-10", sessionKeys: ["claude:s1"]),
+            row("claude-sonnet-4-6", "2026-11-10", sessionKeys: ["claude:s1"]),
+            row("claude-opus-4-6", "2026-11-11", sessionKeys: ["claude:s1"]),
+            row("claude-sonnet-4-6", "2026-11-11", sessionKeys: ["claude:s2"]),
+        ]
+        let m = make(rows, metric: .sessions, range: .days7)
+        // Total distinct sessions in period: s1 and s2 = 2 (not 1+1+1+1 = 4).
+        XCTAssertEqual(m.total, 2)
+        // Per-model distinct sessions in period: opus has [s1] = 1, sonnet has [s1, s2] = 2.
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: m.models.map { ($0.modelID, $0.value) }), [
+            "claude-sonnet-4.6": 2,
+            "claude-opus-4.6": 1,
+        ])
+        // Nov 10 had 1 distinct session (s1), Nov 11 had 2 distinct sessions (s1, s2); 7-day average = 3 / 7.
+        XCTAssertEqual(m.days[5].values, ["claude-opus-4.6": 1, "claude-sonnet-4.6": 1])
+        XCTAssertEqual(m.days[5].sessionKeys, ["claude:s1"])
+        XCTAssertEqual(m.days[6].values, ["claude-opus-4.6": 1, "claude-sonnet-4.6": 1])
+        XCTAssertEqual(m.days[6].sessionKeys, ["claude:s1", "claude:s2"])
+        XCTAssertEqual(m.average, 3.0 / 7.0, accuracy: 1e-9)
+
+        // Hiding sonnet keeps s1 (via opus) and drops s2; model list still shows both totals.
+        let hiddenSonnet = make(rows, metric: .sessions, range: .days7, hidden: ["claude-sonnet-4.6"])
+        XCTAssertEqual(hiddenSonnet.total, 1)
+        XCTAssertEqual(hiddenSonnet.days[5].sessionKeys, ["claude:s1"])
+        XCTAssertEqual(hiddenSonnet.days[6].sessionKeys, ["claude:s1"])
+        XCTAssertEqual(hiddenSonnet.average, 2.0 / 7.0, accuracy: 1e-9)
+        XCTAssertEqual(hiddenSonnet.models.count, 2)
     }
 }

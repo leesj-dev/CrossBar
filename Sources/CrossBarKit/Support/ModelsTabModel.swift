@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 enum ModelsMetric: String, CaseIterable, Identifiable {
-    case total, requests, cost
+    case total, requests, sessions, cost
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum ModelsMetric: String, CaseIterable, Identifiable {
         switch self {
         case .total: "Total tokens"
         case .requests: "Requests / calls"
+        case .sessions: "Sessions"
         case .cost: "Estimated cost"
         }
     }
@@ -55,6 +56,7 @@ enum ModelsSetting {
     static let metricKey = "crossbar.models.metric"
     static let rangeKey = "crossbar.models.range"
     static let hiddenKey = "crossbar.models.hidden"
+    static let showExactTotalKey = "crossbar.models.showExactTotal"
 
     static func metric(_ raw: String?) -> ModelsMetric { raw.flatMap(ModelsMetric.init(rawValue:)) ?? .total }
     static func range(_ raw: String?) -> ModelsRange { raw.flatMap(ModelsRange.init(rawValue:)) ?? .days30 }
@@ -82,11 +84,16 @@ struct ModelsTabModel: Equatable {
         var unpricedRequests = 0
         /// The local clock hour (0–23) in an hourly model; nil in a daily one.
         var hour: Int? = nil
+        /// Sessions metric only: distinct session keys for visible models in this bin and per model.
+        var sessionKeys: Set<String> = []
+        var modelSessionKeys: [String: Set<String>] = [:]
     }
 
     let start: CrossBarUsage.UsageDay
     let end: CrossBarUsage.UsageDay
     let models: [ModelTotal]
+    let modelColors: [String: Color]
+    func color(forID id: String) -> Color { modelColors[id] ?? ModelIdentity.color(forID: id) }
     /// One entry per day, or per clock hour (24) of `focusDay` in an hourly model.
     let days: [Day]
     /// The day shown by hour, or nil for the daily view of the range.
@@ -144,16 +151,31 @@ struct ModelsTabModel: Equatable {
         }
 
         var totals: [String: (value: Double, unpriced: Int)] = [:]
+        var sessionTotals: [String: Set<String>] = [:]
+        var visibleSessionKeys: Set<String> = []
         var perBin: [Int: [String: Double]] = [:]
+        var perBinSessions: [Int: Set<String>] = [:]
+        var perBinModelSessions: [Int: [String: Set<String>]] = [:]
         var unpricedPerBin: [Int: Int] = [:]
         for row in report.rows where row.date >= first && row.date <= last {
             let id = modelID(row.model)
             if id == ModelIdentity.autoReviewID { continue }
+            if metric == .sessions {
+                sessionTotals[id, default: []].formUnion(row.sessionKeys)
+                if !hiddenModels.contains(id), !row.sessionKeys.isEmpty {
+                    visibleSessionKeys.formUnion(row.sessionKeys)
+                    let index = bin(row)
+                    perBinSessions[index, default: []].formUnion(row.sessionKeys)
+                    perBinModelSessions[index, default: [:]][id, default: []].formUnion(row.sessionKeys)
+                }
+                continue
+            }
             let value: Double
             var unpriced = 0
             switch metric {
             case .total: value = Double(row.tokens.total)
             case .requests: value = Double(row.requests)
+            case .sessions: continue
             case .cost:
                 value = row.cost
                 unpriced = row.unpricedRequests
@@ -168,19 +190,35 @@ struct ModelsTabModel: Equatable {
                 if unpriced > 0 { unpricedPerBin[index, default: 0] += unpriced }
             }
         }
+        if metric == .sessions {
+            totals = sessionTotals.mapValues { (Double($0.count), 0) }
+            for (index, byModel) in perBinModelSessions {
+                let counts = byModel.compactMapValues { $0.isEmpty ? nil : Double($0.count) }
+                if !counts.isEmpty { perBin[index] = counts }
+            }
+        }
 
         models = totals
             .map { ModelTotal(modelID: $0.key, value: $0.value.value, unpricedRequests: $0.value.unpriced) }
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.modelID < $1.modelID }
+        modelColors = ModelIdentity.oklchMap(forIDs: models.map(\.modelID)).mapValues { oklch in
+            let c = ModelIdentity.rgb(oklch: oklch)
+            return Color(red: c.red, green: c.green, blue: c.blue)
+        }
         let count = focusDay == nil ? max(0, first.distance(to: last)) + 1 : 24
         days = (0..<count).map { index in
             Day(
                 date: focusDay ?? first.adding(days: index), values: perBin[index] ?? [:],
-                unpricedRequests: unpricedPerBin[index] ?? 0, hour: focusDay == nil ? nil : index)
+                unpricedRequests: unpricedPerBin[index] ?? 0, hour: focusDay == nil ? nil : index,
+                sessionKeys: perBinSessions[index] ?? [],
+                modelSessionKeys: perBinModelSessions[index] ?? [:])
         }
         let visibleTotal = models.filter { !hiddenModels.contains($0.modelID) }.reduce(0) { $0 + $1.value }
-        total = visibleTotal
-        average = visibleTotal / Double(count)
+        total = metric == .sessions ? Double(visibleSessionKeys.count) : visibleTotal
+        let averageNumerator = metric == .sessions
+            ? Double(days.reduce(0) { $0 + $1.sessionKeys.count })
+            : visibleTotal
+        average = averageNumerator / Double(count)
         visibleUnpricedRequests = models.filter { !hiddenModels.contains($0.modelID) }.reduce(0) { $0 + $1.unpricedRequests }
     }
 
@@ -203,28 +241,48 @@ struct ModelsTabModel: Equatable {
 }
 
 extension ModelIdentity {
-    /// `hsl(h, s%, l%)` as SwiftUI-ready RGB components in 0...1.
-    static func rgb(hue: Int, saturation: Int, lightness: Int) -> (red: Double, green: Double, blue: Double) {
-        let h = Double(hue % 360) / 360
-        let s = Double(saturation) / 100
-        let l = Double(lightness) / 100
-        let q = l < 0.5 ? l * (1 + s) : l + s - l * s
-        let p = 2 * l - q
-        func channel(_ t: Double) -> Double {
-            var t = t
-            if t < 0 { t += 1 }
-            if t > 1 { t -= 1 }
-            if t < 1.0 / 6 { return p + (q - p) * 6 * t }
-            if t < 0.5 { return q }
-            if t < 2.0 / 3 { return p + (q - p) * (2.0 / 3 - t) * 6 }
-            return p
+    /// Converts `oklch(l, c, h)` to gamut-mapped sRGB components in 0...1.
+    static func rgb(oklch: OklchColor) -> (red: Double, green: Double, blue: Double) {
+        let rad = Double(oklch.h) * .pi / 180
+        let cosH = cos(rad)
+        let sinH = sin(rad)
+        func linearRGB(chroma: Double) -> (Double, Double, Double) {
+            let a = chroma * cosH
+            let b = chroma * sinH
+            let l_ = oklch.l + 0.3963377774 * a + 0.2158037573 * b
+            let m_ = oklch.l - 0.1055613458 * a - 0.0638541728 * b
+            let s_ = oklch.l - 0.0894841775 * a - 1.2914855480 * b
+            let l = l_ * l_ * l_
+            let m = m_ * m_ * m_
+            let s = s_ * s_ * s_
+            return (
+                +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+            )
         }
-        return (channel(h + 1.0 / 3), channel(h), channel(h - 1.0 / 3))
+        func inGamut(_ rgb: (Double, Double, Double)) -> Bool {
+            rgb.0 >= 0 && rgb.0 <= 1 && rgb.1 >= 0 && rgb.1 <= 1 && rgb.2 >= 0 && rgb.2 <= 1
+        }
+        var picked = linearRGB(chroma: oklch.c)
+        if !inGamut(picked) {
+            var low = 0.0
+            var high = oklch.c
+            for _ in 0..<12 {
+                let mid = (low + high) / 2
+                if inGamut(linearRGB(chroma: mid)) { low = mid } else { high = mid }
+            }
+            picked = linearRGB(chroma: low)
+        }
+        func compand(_ v: Double) -> Double {
+            let clamped = max(0, min(1, v))
+            return clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * pow(clamped, 1 / 2.4) - 0.055
+        }
+        return (compand(picked.0), compand(picked.1), compand(picked.2))
     }
 
     static func color(forID id: String) -> Color {
-        let hsl = hsl(id)
-        let c = rgb(hue: hsl.hue, saturation: hsl.saturation, lightness: hsl.lightness)
+        let c = rgb(oklch: oklch(id))
         return Color(red: c.red, green: c.green, blue: c.blue)
     }
 }
