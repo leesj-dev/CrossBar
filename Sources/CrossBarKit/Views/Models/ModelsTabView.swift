@@ -19,7 +19,7 @@ struct ModelsTabView: View {
 
     private func setFocusDay(_ day: CrossBarUsage.UsageDay?) {
         guard let popover, popover.modelsFocusDay != day else { return }
-        withAnimation(Motion.navigation) { popover.modelsFocusDay = day }
+        popover.modelsFocusDay = day
     }
 
     var body: some View {
@@ -42,8 +42,7 @@ struct ModelsTabView: View {
                     Spacer(minLength: 0)
                 }
                 if let focusDay {
-                    hourlyHeader(focusDay)
-                        .transition(.opacity)
+                    hourlyHeader(focusDay, today: model.end)
                 }
                 totalSummary(model)
             }
@@ -58,8 +57,11 @@ struct ModelsTabView: View {
                 } else if let focusDay {
                     DailyTimelineChart(
                         model: model, metric: metric,
-                        summary: "Hourly timeline, \(metric.title), \(Self.title(focusDay)), total \(metric.format(model.total, compact: false))")
-                        .transition(.opacity)
+                        summary: "Hourly timeline, \(metric.title), \(Self.title(focusDay, today: history.modelsTab(metric: metric, range: .days7, hidden: hidden).end)), total \(metric.format(model.total, compact: false))")
+                } else if model.isHourly {
+                    DailyTimelineChart(
+                        model: model, metric: metric,
+                        summary: "Hourly timeline, \(metric.title), \(range.title), total \(metric.format(model.total, compact: false))")
                 } else {
                     DailyTimelineChart(
                         model: model, metric: metric,
@@ -69,7 +71,6 @@ struct ModelsTabView: View {
                             setFocusDay(model.days[index].date)
                         })
                         .accessibilityHint("Click a day to see it by hour")
-                        .transition(.opacity)
                 }
             }
             .padding(.horizontal, DashboardGrid.cardPadding)
@@ -78,8 +79,9 @@ struct ModelsTabView: View {
             .frame(maxWidth: .infinity)
             .cardSurface()
             modelList(model)
+                .transaction { $0.animation = nil }
         }
-        .onChange(of: rangeRaw) { setFocusDay(nil) }
+        .onChange(of: rangeRaw) { popover?.modelsFocusDay = nil }
     }
 
     /// The total on the left, the average on the right. A click on a total of tokens or requests shows
@@ -110,35 +112,74 @@ struct ModelsTabView: View {
         .lineLimit(1)
     }
 
-    /// The hourly view's heading: a back chevron and the date.
-    private func hourlyHeader(_ day: CrossBarUsage.UsageDay) -> some View {
-        HStack(spacing: 6) {
-            Button {
-                setFocusDay(nil)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 20, height: 20)
+    /// The hourly view's heading: a back control on the left and `< Date >` centered.
+    private func hourlyHeader(_ day: CrossBarUsage.UsageDay, today: CrossBarUsage.UsageDay) -> some View {
+        let currentToday = history.map { CrossBarUsage.UsageDay(date: $0.referenceDate, timeZone: $0.reportTimeZone) } ?? today
+        return ZStack {
+            HStack {
+                Button {
+                    setFocusDay(nil)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("Back")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 20)
                     .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to days")
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back to days")
-            Text(Self.title(day)).font(.system(size: 12, weight: .semibold))
-            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Button {
+                    setFocusDay(day.adding(days: -1))
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Previous day")
+                Text(Self.title(day, today: currentToday))
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .frame(width: 114)
+                Button {
+                    let next = day.adding(days: 1)
+                    if next <= currentToday { setFocusDay(next) }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(day >= currentToday)
+                .opacity(day >= currentToday ? 0.3 : 1)
+                .accessibilityLabel("Next day")
+            }
         }
     }
 
-    /// `Wed, Nov 18, 2026` for a "YYYY-MM-DD" day, read as that calendar day wherever the Mac is.
-    static func title(_ day: CrossBarUsage.UsageDay) -> String {
+    /// `Today`, `Yesterday`, or `2026/12/02 Mon` for a "YYYY-MM-DD" day.
+    static func title(_ day: CrossBarUsage.UsageDay, today: CrossBarUsage.UsageDay) -> String {
+        if day == today { return "Today" }
+        if day == today.adding(days: -1) { return "Yesterday" }
         let utc = TimeZone(identifier: "UTC")!
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = utc
         let parts = day.rawValue.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3,
               let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return day.rawValue }
-        var style = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: utc)
-        style = style.weekday(.abbreviated)
-        return date.formatted(style)
+        let weekday = date.formatted(
+            Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: utc).weekday(.abbreviated)
+        )
+        return "\(day.rawValue.replacingOccurrences(of: "-", with: "/")) \(weekday)"
     }
 
     private func picker<T: Identifiable & Equatable>(
