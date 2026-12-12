@@ -29,16 +29,27 @@ enum ModelsMetric: String, CaseIterable, Identifiable {
 }
 
 enum ModelsRange: String, CaseIterable, Identifiable {
-    case days7, days30, days90, all
+    case hours24, days7, days30, days90, all
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .hours24: "Last 24h"
         case .days7: "7 days"
         case .days30: "30 days"
         case .days90: "90 days"
         case .all: "All time"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .hours24: "24h"
+        case .days7: "7d"
+        case .days30: "30d"
+        case .days90: "90d"
+        case .all: "All"
         }
     }
 }
@@ -101,7 +112,10 @@ struct ModelsTabModel: Equatable {
     let total: Double
     /// Per day, or per hour in an hourly model.
     let average: Double
-    var isHourly: Bool { focusDay != nil }
+    var isHourly: Bool { focusDay != nil || isRolling24h }
+    let isRolling24h: Bool
+    /// When viewing a focused day, the p85.8 hourly bar height across the active range.
+    let focusBaseValue: Double?
     /// Cost metric only: unpriced requests of the visible models.
     let visibleUnpricedRequests: Int
 
@@ -111,7 +125,8 @@ struct ModelsTabModel: Equatable {
     init(
         report: UsageReport, metric: ModelsMetric, range: ModelsRange,
         hiddenModels: Set<String>, today: CrossBarUsage.UsageDay,
-        focusDay: CrossBarUsage.UsageDay? = nil, timeZone: TimeZone = .current
+        focusDay: CrossBarUsage.UsageDay? = nil, timeZone: TimeZone = .current,
+        now: Date = Date()
     ) {
         // Normalizing a name runs several regular expressions, so each distinct raw name is normalized once.
         var ids: [String: String] = [:]
@@ -122,8 +137,17 @@ struct ModelsTabModel: Equatable {
             return id
         }
 
+        let rolling24h = focusDay == nil && range == .hours24
+        self.isRolling24h = rolling24h
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+
+        let endHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let startHour = calendar.date(byAdding: .hour, value: -23, to: endHour) ?? endHour
+
         let start: CrossBarUsage.UsageDay
         switch range {
+        case .hours24: start = CrossBarUsage.UsageDay(date: startHour, timeZone: timeZone)
         case .days7: start = today.adding(days: -6)
         case .days30: start = today.adding(days: -29)
         case .days90: start = today.adding(days: -89)
@@ -136,13 +160,13 @@ struct ModelsTabModel: Equatable {
         let last = focusDay ?? today
         self.start = first
         self.end = last
-        // Hourly bins are clock hours in the zone the rows were aggregated in: a repeated hour on a day that
-        // falls back shares one bar, and a skipped hour on a day that springs forward is an empty bar.
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
         // Day arithmetic goes through Calendar, so each distinct day's index is computed once.
         var dayIndices: [CrossBarUsage.UsageDay: Int] = [:]
         func bin(_ row: UsageRow) -> Int {
+            if rolling24h {
+                let h = calendar.dateComponents([.hour], from: startHour, to: row.hourStart).hour ?? 0
+                return max(0, min(23, h))
+            }
             if focusDay != nil { return calendar.component(.hour, from: row.hourStart) }
             if let index = dayIndices[row.date] { return index }
             let index = first.distance(to: row.date)
@@ -157,7 +181,12 @@ struct ModelsTabModel: Equatable {
         var perBinSessions: [Int: Set<String>] = [:]
         var perBinModelSessions: [Int: [String: Set<String>]] = [:]
         var unpricedPerBin: [Int: Int] = [:]
-        for row in report.rows where row.date >= first && row.date <= last {
+        for row in report.rows {
+            if rolling24h {
+                guard row.hourStart >= startHour && row.hourStart <= endHour else { continue }
+            } else {
+                guard row.date >= first && row.date <= last else { continue }
+            }
             let id = modelID(row.model)
             if id == ModelIdentity.autoReviewID { continue }
             if metric == .sessions {
@@ -205,9 +234,19 @@ struct ModelsTabModel: Equatable {
             let c = ModelIdentity.rgb(oklch: oklch)
             return Color(red: c.red, green: c.green, blue: c.blue)
         }
-        let count = focusDay == nil ? max(0, first.distance(to: last)) + 1 : 24
+        let count = (focusDay != nil || rolling24h) ? 24 : max(0, first.distance(to: last)) + 1
         days = (0..<count).map { index in
-            Day(
+            if rolling24h {
+                let hourDate = calendar.date(byAdding: .hour, value: index, to: startHour) ?? startHour
+                let day = CrossBarUsage.UsageDay(date: hourDate, timeZone: timeZone)
+                let h = calendar.component(.hour, from: hourDate)
+                return Day(
+                    date: day, values: perBin[index] ?? [:],
+                    unpricedRequests: unpricedPerBin[index] ?? 0, hour: h,
+                    sessionKeys: perBinSessions[index] ?? [],
+                    modelSessionKeys: perBinModelSessions[index] ?? [:])
+            }
+            return Day(
                 date: focusDay ?? first.adding(days: index), values: perBin[index] ?? [:],
                 unpricedRequests: unpricedPerBin[index] ?? 0, hour: focusDay == nil ? nil : index,
                 sessionKeys: perBinSessions[index] ?? [],
@@ -220,6 +259,52 @@ struct ModelsTabModel: Equatable {
             : visibleTotal
         average = averageNumerator / Double(count)
         visibleUnpricedRequests = models.filter { !hiddenModels.contains($0.modelID) }.reduce(0) { $0 + $1.unpricedRequests }
+
+        if focusDay != nil {
+            struct DayHour: Hashable {
+                let date: CrossBarUsage.UsageDay
+                let hour: Int
+            }
+            var hourlyTotals: [DayHour: Double] = [:]
+            var hourlySessions: [DayHour: Set<String>] = [:]
+            for row in report.rows where row.date >= start && row.date <= today {
+                let id = modelID(row.model)
+                if id == ModelIdentity.autoReviewID || hiddenModels.contains(id) { continue }
+                let key = DayHour(date: row.date, hour: calendar.component(.hour, from: row.hourStart))
+                switch metric {
+                case .total: hourlyTotals[key, default: 0] += Double(row.tokens.total)
+                case .requests: hourlyTotals[key, default: 0] += Double(row.requests)
+                case .cost: hourlyTotals[key, default: 0] += row.cost
+                case .sessions: hourlySessions[key, default: []].formUnion(row.sessionKeys)
+                }
+            }
+            if metric == .sessions {
+                hourlyTotals = hourlySessions.mapValues { Double($0.count) }
+            }
+            focusBaseValue = Self.percentile(Array(hourlyTotals.values), p: 0.858)
+        } else {
+            focusBaseValue = nil
+        }
+    }
+
+    static func percentile(_ values: [Double], p: Double) -> Double? {
+        let positive = values.filter { $0 > 0 }.sorted()
+        guard !positive.isEmpty else { return nil }
+        if positive.count == 1 { return positive[0] }
+        let clamped = max(0, min(1, p))
+        let idx = clamped * Double(positive.count - 1)
+        let lo = Int(floor(idx))
+        let hi = Int(ceil(idx))
+        let t = idx - Double(lo)
+        return positive[lo] + t * (positive[hi] - positive[lo])
+    }
+
+    static func focusAxisTarget(dayMax: Double, baseTop: Double?, lowRatio: Double = 0.29) -> Double {
+        guard let baseTop, baseTop > 0 else { return dayMax }
+        if dayMax > baseTop { return dayMax }
+        let floor = baseTop * lowRatio
+        if dayMax > 0 && dayMax <= floor { return floor }
+        return baseTop
     }
 
     /// Half-open index ranges that cover `dayCount` days in at most `maxBuckets` groups of adjacent

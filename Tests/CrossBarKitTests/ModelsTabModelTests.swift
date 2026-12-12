@@ -392,4 +392,50 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertEqual(hiddenSonnet.average, 2.0 / 7.0, accuracy: 1e-9)
         XCTAssertEqual(hiddenSonnet.models.count, 2)
     }
+
+    func test_last24hBucketsTrailingHoursAndFormatsDayTitles() {
+        let now = ISO8601DateFormatter().date(from: "2026-11-11T15:20:00Z")!
+        let rows = [
+            hourRow("gpt-5.5", "2026-11-10T16:10:00Z", day: "2026-11-10", zone: utc, input: 40),
+            hourRow("gpt-5.5", "2026-11-10T15:10:00Z", day: "2026-11-10", zone: utc, input: 99),
+            hourRow("gpt-5.5", "2026-11-11T14:05:00Z", day: "2026-11-11", zone: utc, input: 60),
+        ]
+        let m = ModelsTabModel(
+            report: report(rows), metric: .total, range: .hours24, hiddenModels: [],
+            today: today, timeZone: utc, now: now)
+        XCTAssertTrue(m.isHourly)
+        XCTAssertTrue(m.isRolling24h)
+        XCTAssertEqual(m.days.count, 24)
+        XCTAssertEqual(m.days.first?.hour, 16)
+        XCTAssertEqual(m.days.last?.hour, 15)
+        XCTAssertEqual(m.total, 100)
+        XCTAssertEqual(m.days[0].values["gpt-5.5"], 40)
+        XCTAssertEqual(m.days[22].values["gpt-5.5"], 60)
+
+        XCTAssertEqual(ModelsTabView.title(today, today: today), "Today")
+        XCTAssertEqual(ModelsTabView.title(today.adding(days: -1), today: today), "Yesterday")
+        XCTAssertEqual(ModelsTabView.title(CrossBarUsage.UsageDay(rawValue: "2026-12-02")!, today: today), "2026/12/02 Wed")
+    }
+
+    func test_focusBaseValueUsesP858And29PercentRule() {
+        let yesterday = today.adding(days: -1)
+        let earlier = today.adding(days: -3)
+        let rows = [
+            hourRow("gpt-5.5", "2026-11-08T01:00:00Z", day: earlier.rawValue, zone: utc, input: 30),
+            hourRow("gpt-5.5", "2026-11-08T02:00:00Z", day: earlier.rawValue, zone: utc, input: 30),
+            hourRow("gpt-5.5", "2026-11-08T03:00:00Z", day: earlier.rawValue, zone: utc, input: 30),
+            hourRow("gpt-5.5", "2026-11-10T10:00:00Z", day: yesterday.rawValue, zone: utc, input: 60),
+            hourRow("gpt-5.5", "2026-11-11T09:00:00Z", day: today.rawValue, zone: utc, input: 20),
+        ]
+        for focus in [today, yesterday, earlier] {
+            let m = ModelsTabModel(
+                report: report(rows), metric: .total, range: .days7, hiddenModels: [],
+                today: today, focusDay: focus, timeZone: utc)
+            XCTAssertNotNil(m.focusBaseValue)
+            XCTAssertEqual(m.focusBaseValue ?? 0, 42.96, accuracy: 0.01)
+        }
+        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 60, baseTop: 100, lowRatio: 0.29), 100)
+        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 300, baseTop: 100, lowRatio: 0.29), 300)
+        XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 4, baseTop: 100, lowRatio: 0.29), 29, accuracy: 1e-6)
+    }
 }

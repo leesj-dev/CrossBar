@@ -115,13 +115,16 @@ extension UsageHistoryStore {
         metric: ModelsMetric, range: ModelsRange, hidden: Set<String>, focusDay: CrossBarUsage.UsageDay? = nil
     ) -> ModelsTabModel {
         let today = CrossBarUsage.UsageDay(date: referenceDate, timeZone: reportTimeZone)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = reportTimeZone
+        let currentHour = range == .hours24 ? calendar.dateInterval(of: .hour, for: referenceDate)?.start : nil
         let key = ModelsKey(
             updatedAt: report.updatedAt, rows: report.rows.count, metric: metric, range: range, hidden: hidden,
-            today: today, focusDay: focusDay)
+            today: today, focusDay: focusDay, currentHour: currentHour)
         if let cached = modelsMemo[key] { return cached }
         let model = ModelsTabModel(
             report: report, metric: metric, range: range, hiddenModels: hidden, today: today,
-            focusDay: focusDay, timeZone: reportTimeZone)
+            focusDay: focusDay, timeZone: reportTimeZone, now: referenceDate)
         if modelsMemo.count >= 12 { modelsMemo.removeAll() }
         modelsMemo[key] = model
         return model
@@ -136,4 +139,5 @@ struct ModelsKey: Hashable {
     let hidden: Set<String>
     let today: CrossBarUsage.UsageDay
     let focusDay: CrossBarUsage.UsageDay?
+    let currentHour: Date?
 }
