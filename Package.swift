@@ -112,7 +112,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CrossBarCLITests",
-            dependencies: ["CrossBarCLI", "CrossBarUsage"],
+            dependencies: ["CrossBarCLI", "CrossBarKit", "CrossBarUsage"],
             path: "Tests/CrossBarCLITests",
             swiftSettings: [
                 .swiftLanguageMode(.v6)

@@ -6,6 +6,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var container: AppContainer?
     private var statusItemController: StatusItemController?
     private var singleInstanceLock: SingleInstanceLock.Token?
+    private var limitsRefreshListener: LimitsRefreshListener?
     /// Set by the app before launch finishes; nil in a development build.
     public static var updater: (any AppUpdating)?
 
@@ -38,11 +39,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         container.startRefreshing()
         container.sessionSync.start()
         statusItemController = StatusItemController(container: container)
+        if let bundleID = Bundle.main.bundleIdentifier, singleInstanceLock != nil {
+            limitsRefreshListener = LimitsRefreshListener(bundleIdentifier: bundleID) { [weak container] ids in
+                await container?.refreshForRequest(accountIDs: ids)
+            }
+        }
         let launchDurationMS = Int((ProcessInfo.processInfo.systemUptime - processStartedAt) * 1_000)
         AppLog.info(.lifecycle, "launch to status item ready: \(launchDurationMS) ms")
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        limitsRefreshListener?.stop()
         container?.sessionSync.stop()
     }
 }

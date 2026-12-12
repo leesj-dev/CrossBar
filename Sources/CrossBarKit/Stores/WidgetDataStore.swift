@@ -154,6 +154,18 @@ final class WidgetDataStore {
 
     enum RefreshOutcome: Sendable { case refreshed, failed, cacheHit, skipped, backedOff }
 
+    /// A refresh asked for from outside the app (`crossbar refresh`): like the Refresh button for this account,
+    /// except that a read already running is waited for instead of being followed by another.
+    @discardableResult
+    func refreshOrJoin(providerID: String) async -> RefreshOutcome {
+        if let running = inFlight[providerID] {
+            AppLog.debug(.refresh, "joining \(providerID) refresh already in flight")
+            if case .failure = await running.value { return .failed }
+            return .refreshed
+        }
+        return await refresh(providerID: providerID, force: true, rereadHourly: true)
+    }
+
     @discardableResult
     func refresh(
         providerID: String,

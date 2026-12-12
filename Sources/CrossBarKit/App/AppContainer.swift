@@ -28,6 +28,7 @@ final class AppContainer {
     @ObservationIgnored private let makeRuntimes: RuntimeFactory
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var manualRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var requestedRefreshes: [String: (token: UUID, task: Task<Void, Never>)] = [:]
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let claudeSessions: ClaudeSessions
@@ -195,6 +196,27 @@ final class AppContainer {
         async let history: Void = usageHistory.refresh()
         await dataStore.refreshAll(force: true)
         await history
+    }
+
+    /// `crossbar refresh`: these accounts refresh as the Refresh button would refresh them, Antigravity's CLI
+    /// read included. A request for an account whose requested refresh is still running waits for that one,
+    /// so repeated requests never stack reads. Ids of accounts the app doesn't have are ignored.
+    func refreshForRequest(accountIDs: [String]) async {
+        let known = Set(providers.map(\.provider.id))
+        let tasks = accountIDs.filter(known.contains).map { id in
+            if let running = requestedRefreshes[id] { return running.task }
+            let token = UUID()
+            let task = Task { [weak self] in
+                guard let self else { return }
+                await dataStore.refreshOrJoin(providerID: id)
+                if requestedRefreshes[id]?.token == token { requestedRefreshes[id] = nil }
+            }
+            requestedRefreshes[id] = (token, task)
+            return task
+        }
+        guard !tasks.isEmpty else { return }
+        for task in tasks { await task.value }
+        await evaluateQuotaNotifications()
     }
 
     /// How a run of the refresh loop begins.

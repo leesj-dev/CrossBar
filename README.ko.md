@@ -190,10 +190,14 @@ CrossBar가 실행되는 동안에는 Claude 데스크톱 앱이 계정별로 �
 
 ```text
 crossbar [provider]
+crossbar refresh [provider] [--timeout <seconds>]
 crossbar usage [--json] [--timezone <IANA name>]
 ```
 
 - `crossbar`는 앱이 마지막으로 가져온 사용 한도를 JSON으로 출력합니다.
+- `crossbar refresh`는 실행 중인 앱에 지금 새로고침하라고 요청합니다. 앱은 Refresh 버튼을 눌렀을 때와 같은 방식으로 새로고침하며, Antigravity도 `agy`를 거쳐 새로고침합니다. 명령은 계정마다 새 값이 들어올 때까지 기다렸다가(기본값은 최대 45초) `crossbar`와 같은 형식으로 출력합니다. 명령 자체는 로그인 정보를 읽지 않고 provider도 호출하지 않습니다. 새로고침이 진행되는 동안 다시 요청하면, 새로 읽지 않고 진행 중인 새로고침을 기다립니다.
+- `provider`에는 계정 ID(`codex@1a2b3c4d`)나 provider 종류(`claude`, `antigravity`)를 넣습니다. 종류를 넣으면 그 종류의 모든 계정이 대상이 되고, 생략하면 모든 계정이 대상이 됩니다.
+- 종료 코드는 다음과 같습니다. 0은 출력 완료, 2는 잘못된 인자나 알 수 없는 provider, 4는 아직 가져온 값이 없음, 5는 앱이 실행 중이 아님, 6은 timeout 전에 새 값을 받지 못했거나 새로고침이 실패한 계정이 있음을 뜻합니다. 5와 6에서도 마지막으로 가져온 값은 출력합니다.
 - `crossbar usage`는 로컬 기록을 읽어 요약을 출력하고, `--json`을 붙이면 전체 보고서를 출력합니다. 앱이 마지막으로 가져온 단가로 계산하며, 네트워크와 키체인은 사용하지 않습니다.
 
 ## 개인정보

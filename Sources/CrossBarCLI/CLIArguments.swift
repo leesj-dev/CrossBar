@@ -9,10 +9,18 @@ struct CLIArguments: Equatable, Sendable {
     var usage = false
     var json = false
     var timezone: String?
+    /// `crossbar refresh`: ask the running app to refresh, wait for the new reading, then print it.
+    var refresh = false
+    var timeout: TimeInterval = CLIArguments.defaultRefreshTimeout
+
+    static let defaultRefreshTimeout: TimeInterval = 45
+    /// Ten minutes, well past the app's own two-minute limit on one account's read.
+    static let maxRefreshTimeout: TimeInterval = 600
 
     static func parse(_ arguments: [String]) throws -> CLIArguments {
         var parsed = CLIArguments()
         if arguments.first == "usage" { return try parseUsage(Array(arguments.dropFirst())) }
+        if arguments.first == "refresh" { return try parseRefresh(Array(arguments.dropFirst())) }
         for argument in arguments {
             switch argument {
             case "-h", "--help": parsed.showHelp = true
@@ -27,6 +35,35 @@ struct CLIArguments: Equatable, Sendable {
                 }
                 parsed.providerID = argument.lowercased()
             }
+        }
+        return parsed
+    }
+
+    private static func parseRefresh(_ arguments: [String]) throws -> CLIArguments {
+        var parsed = CLIArguments()
+        parsed.refresh = true
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            switch argument {
+            case "-h", "--help": parsed.showHelp = true
+            case "--timeout":
+                index += 1
+                guard index < arguments.count, let seconds = TimeInterval(arguments[index]), seconds.isFinite,
+                      seconds > 0, seconds <= maxRefreshTimeout else {
+                    throw CLIError.usage("--timeout needs a number of seconds above 0 and at most \(Int(maxRefreshTimeout)).")
+                }
+                parsed.timeout = seconds
+            default:
+                if argument.hasPrefix("-") {
+                    throw CLIError.usage("Unknown option: \(argument)")
+                }
+                guard parsed.providerID == nil else {
+                    throw CLIError.usage("Only one provider can be requested at a time.")
+                }
+                parsed.providerID = argument.lowercased()
+            }
+            index += 1
         }
         return parsed
     }

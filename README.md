@@ -190,10 +190,14 @@ Limits:
 
 ```text
 crossbar [provider]
+crossbar refresh [provider] [--timeout <seconds>]
 crossbar usage [--json] [--timezone <IANA name>]
 ```
 
 - `crossbar` prints the usage limits the app last fetched, as JSON.
+- `crossbar refresh` asks the running app to refresh now, as its Refresh button would (Antigravity through `agy` included), waits until each account has a new reading (45 seconds at most by default), then prints them as `crossbar` does. The command reads no sign-in and calls no provider itself. Repeated requests while one runs wait for it instead of starting more reads.
+- `provider` is an account id (`codex@1a2b3c4d`) or a provider kind (`claude`, `antigravity`) for every account of that kind; omit it for every account.
+- Exit codes: 0 printed, 2 bad arguments or unknown provider, 4 nothing fetched yet, 5 the app is not running, 6 an account got no new reading before the timeout or its refresh failed. With 5 and 6 the last reading is still printed.
 - `crossbar usage` reads your local history and prints a summary, or a full report with `--json`. It prices with the rates the app last fetched, never uses the network and does not read the Keychain.
 
 ## Privacy
