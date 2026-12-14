@@ -182,20 +182,20 @@ struct DailyTimelineChart: View {
             var lower = 0.0
             let barX = plot.minX + Double(index) * step + gap / 2
             let barWidth = max(1, step - gap)
-            var segmentIndex = 0
+            var isFirst = true
             for segment in bar.segments where segment.value > 0 {
                 let upper = lower + segment.value
                 let rawBottom = plot.maxY - plot.height * lower / scale
                 let rawTop = plot.maxY - plot.height * upper / scale
-                let segHeight = max(1, rawBottom - rawTop)
-                let yOffset = Double(segmentIndex) * 1.0
-                let rect = CGRect(
-                    x: barX, y: rawBottom - segHeight - yOffset,
-                    width: barWidth, height: segHeight)
+                // The 1pt gap between segments comes out of the segment itself, and the segment hangs
+                // from its true top, so a stack never rises above its value on the axis.
+                let gapBelow: CGFloat = isFirst ? 0 : 1
+                let segHeight = max(1, rawBottom - rawTop - gapBelow)
+                let rect = CGRect(x: barX, y: rawTop, width: barWidth, height: segHeight)
                 let radius = min(2, barWidth / 2, segHeight / 2)
                 context.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(model.color(forID: segment.modelID)))
                 lower = upper
-                segmentIndex += 1
+                isFirst = false
             }
         }
         guard !model.days.isEmpty else { return }
