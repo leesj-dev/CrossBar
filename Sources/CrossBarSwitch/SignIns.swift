@@ -1,17 +1,51 @@
 import CryptoKit
 import Foundation
 
-/// The coding agents whose sign-in on this Mac CrossBar can switch. Each raw value is the provider kind of
-/// the accounts it belongs to, as card ids spell it (`claude@1a2b3c4d`).
+/// The apps whose sign-in on this Mac CrossBar can switch.
 public enum SignInApp: String, Codable, Sendable, CaseIterable {
     /// Claude Code: its Keychain item and the `oauthAccount` entry of its global config.
     case claude
+    /// The Claude app, whose Code tab runs Claude Code with the app's own sign-in: its `config.json` and
+    /// its claude.ai cookies.
+    case claudeDesktop
     /// Codex: `auth.json` in `CODEX_HOME`, shared by the Codex CLI and the Codex desktop app.
     case codex
 
     public var displayName: String {
         switch self {
         case .claude: "Claude Code"
+        case .claudeDesktop: "the Claude app"
+        case .codex: "Codex"
+        }
+    }
+
+    public var kind: SignInKind {
+        switch self {
+        case .claude, .claudeDesktop: .claude
+        case .codex: .codex
+        }
+    }
+}
+
+/// The kinds of account a sign-in belongs to. Each raw value is the provider kind of the accounts, as card
+/// ids spell it (`claude@1a2b3c4d`). A switch to an account signs in every app of its kind that CrossBar
+/// holds a saved sign-in for.
+public enum SignInKind: String, Codable, Sendable, CaseIterable {
+    case claude
+    case codex
+
+    /// In the order a switch goes through them: the quick Keychain write before the app that has to restart.
+    public var apps: [SignInApp] {
+        switch self {
+        case .claude: [.claude, .claudeDesktop]
+        case .codex: [.codex]
+        }
+    }
+
+    /// Where the user signs in to an account once so CrossBar can save it.
+    var signInPlaces: String {
+        switch self {
+        case .claude: "Claude Code or the Claude app"
         case .codex: "Codex"
         }
     }
@@ -65,7 +99,8 @@ struct SavedSignIn: Codable, Equatable, Sendable {
     var identity: String
     var savedAt: Date
     var lastUsedAt: Date?
-    /// Claude Code: a JSON object with `claudeAiOauth` and `oauthAccount`. Codex: `auth.json` byte for byte.
+    /// Claude Code: a JSON object with `claudeAiOauth` and `oauthAccount`. The Claude app: its sign-in
+    /// settings and claude.ai cookies, still encrypted with the app's key. Codex: `auth.json` byte for byte.
     var payload: Data
 }
 

@@ -87,9 +87,9 @@ struct DashboardAccountCaption: View {
     @Environment(AccountRenameStore.self) private var renaming: AccountRenameStore?
     @Environment(SwitchStore.self) private var switching: SwitchStore?
 
-    /// Claude Code or Codex on this Mac is signed in to this account.
+    /// Claude Code, the Claude app or Codex on this Mac is signed in to this account.
     private var isSignedInHere: Bool { switching?.isActive(account.accountIDs) ?? false }
-    /// The card a Switch button signs Claude Code or Codex in to.
+    /// The card a Switch button signs Claude Code and the Claude app, or Codex, in to.
     private var switchTarget: String? { switching?.switchTarget(account.accountIDs) }
     private var switchFailure: String? {
         guard let failure = switching?.failure, account.accountIDs.contains(failure.accountID) else { return nil }
@@ -112,7 +112,7 @@ struct DashboardAccountCaption: View {
     }
 
     private var signInAppName: String {
-        account.provider.kind == .codex ? "Codex" : "Claude Code"
+        account.provider.kind == .codex ? "Codex" : "Claude"
     }
 
     private var caption: some View {
@@ -157,7 +157,7 @@ struct DashboardAccountCaption: View {
     }
 }
 
-/// Signs Claude Code or Codex on this Mac in to another account from its saved sign-in.
+/// Signs Claude Code and the Claude app, or Codex, on this Mac in to another account from their saved sign-ins.
 private struct SwitchSignInButton: View {
     let target: String
     let appName: String

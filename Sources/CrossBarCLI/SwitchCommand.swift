@@ -2,8 +2,8 @@ import CrossBarKit
 import CrossBarSwitch
 import Foundation
 
-/// `crossbar switch [account]`: print which Claude and ChatGPT account Claude Code and Codex are signed in
-/// to on this Mac, or first switch one of them to the account named, then print it. It goes through the
+/// `crossbar switch [account]`: print which Claude and ChatGPT account Claude Code, the Claude app and Codex
+/// are signed in to on this Mac, or first switch every app of the named account's kind to it, then print it. It goes through the
 /// same `SignInSwitcher` and `SignInLinks` as the app's menu.
 enum SwitchCommand {
     static let schema = "crossbar.switch.v1"
@@ -18,10 +18,10 @@ enum SwitchCommand {
 
     struct Engine {
         var status: (SignInApp) -> SignInStatus
-        var switchTo: (SignInApp, String) async throws -> SwitchOutcome
+        var switchTo: (SignInKind, String) async throws -> SwitchOutcome
 
         static func live(_ switcher: SignInSwitcher) -> Engine {
-            Engine(status: switcher.status, switchTo: { try await switcher.switchTo($0, identity: $1) })
+            Engine(status: switcher.status, switchTo: { try await switcher.switchAccount($0, identity: $1) })
         }
     }
 
@@ -36,7 +36,7 @@ enum SwitchCommand {
             }
             if let identity = link.identity {
                 do {
-                    switched = (target, try await engine.switchTo(link.app, identity))
+                    switched = (target, try await engine.switchTo(link.kind, identity))
                 } catch {
                     failure = error.localizedDescription
                 }
@@ -44,7 +44,7 @@ enum SwitchCommand {
                 failure = "CrossBar hasn't read \(target) yet, so it doesn't know which sign-in it is. Refresh it in CrossBar first."
             }
         }
-        let apps = SignInApp.allCases.filter { app in links.contains { $0.app == app } }
+        let apps = SignInApp.allCases.filter { app in links.contains { $0.kind == app.kind } }
         let statuses = Dictionary(uniqueKeysWithValues: apps.map { ($0, engine.status($0)) })
         let data = encode(SignInLinks.entries(links, statuses: statuses), statuses: statuses, switched: switched)
         return Output(data: data, code: failure == nil ? ExitCode.printed : switchFailed, message: failure)
@@ -55,7 +55,7 @@ enum SwitchCommand {
     ) -> Data {
         var accounts: [String: Any] = [:]
         for entry in entries {
-            accounts[entry.accountID] = ["app": entry.app.rawValue, "active": entry.active, "switchable": entry.switchable]
+            accounts[entry.accountID] = ["app": entry.kind.rawValue, "active": entry.active, "switchable": entry.switchable]
         }
         var root: [String: Any] = ["schema": schema, "accounts": accounts]
         let problems = statuses.compactMapValues(\.problem)

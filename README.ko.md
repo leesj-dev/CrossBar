@@ -104,7 +104,7 @@ open dist/release/CrossBar-*.dmg
 - **한도 초기화**: Claude, ChatGPT, Z.ai가 계정에 한도 초기화 기회를 제공하면 만료 시각과 함께 카드에 표시되며, 그 자리에서 바로 사용할 수 있습니다.
 - **메뉴 막대**: **Settings → Display → Menu Bar Icons**에서 체크한 계정은 제공자 마크 옆에 세션 한도와 주간 한도를 표시합니다. 한 제공자에 계정이 여러 개 있으면, 마크에 계정 이름의 첫 글자가 붙습니다.
 
-CrossBar는 계정을 전환하지 않습니다. 다른 계정을 쓰려면 Claude 앱이나 Codex 앱에서 직접 그 계정으로 로그인합니다.
+Claude Code, Claude 앱, Codex를 다른 계정으로 옮기는 방법은 [Claude·Codex 계정 전환](#claudecodex-계정-전환)을 참고하세요.
 
 ### Models 탭
 
@@ -184,12 +184,14 @@ CrossBar가 실행되는 동안에는 Claude 데스크톱 앱이 계정별로 �
 - SSH 환경은 아직 계정 사이에서 복사하지 않습니다. 다른 계정으로 복사된 SSH 세션을 쓰려면 그 계정에 환경을 직접 추가해야 할 수 있습니다.
 - Codex 세션은 동기화하지 않습니다. Codex 데스크톱 앱이 이미 Mac에 있는 모든 계정의 세션을 보여 주기 때문입니다. Sessions 탭에서 복사하는 `codex resume <id>` 명령은 어느 계정의 세션이든 열 수 있습니다.
 
-## Claude Code·Codex 계정 전환
+## Claude·Codex 계정 전환
 
-Usage 탭에서 이 Mac의 Claude Code나 Codex가 로그인된 Claude·ChatGPT 계정은 이름 왼쪽에 노트북 표시가 붙고, 나머지 계정에는 **Switch** 버튼이 붙습니다. Switch를 누르면 해당 앱이 그 계정으로 로그인됩니다. 터미널이나 AgentsView의 휴대폰 페이지 같은 다른 프로그램에서는 `crossbar switch`로 같은 일을 합니다.
+Usage 탭에서 이 Mac의 앱이 로그인된 Claude·ChatGPT 계정에는 이름 왼쪽에 노트북 표시가 붙고, 앱을 옮길 수 있는 계정에는 **Switch** 버튼이 붙습니다. Claude 계정에 해당하는 앱은 Claude Code와 Claude 앱입니다. Claude 앱의 Code 탭은 앱 자체의 로그인으로 Claude Code를 실행하기 때문입니다. ChatGPT 계정에 해당하는 앱은 Codex입니다. Switch를 누르면 그 종류의 앱이 모두 그 계정으로 로그인됩니다. 터미널이나 AgentsView의 휴대폰 페이지 같은 다른 프로그램에서는 `crossbar switch`로 같은 일을 합니다.
 
-- CrossBar는 확인한 Claude Code·Codex 로그인과, 전환할 때 교체되는 로그인을 `~/Library/Application Support/CrossBar/SignIns`에 본인만 읽을 수 있는 파일로 보관합니다. 따라서 이 Mac에서 한 번 로그인한 계정(Claude Code의 `/login`, `codex login`)으로만 전환할 수 있습니다. CrossBar가 직접 로그인하지는 않습니다.
+- CrossBar는 확인한 로그인과, 전환할 때 교체되는 로그인을 `~/Library/Application Support/CrossBar/SignIns`에 본인만 읽을 수 있는 파일로 보관합니다. 따라서 앱마다 이 Mac에서 한 번 로그인한 계정(Claude Code의 `/login`, Claude 앱의 로그인, `codex login`)으로만 전환할 수 있습니다. 그 계정의 사본이 없는 앱은 기존 로그인을 그대로 유지합니다. CrossBar가 직접 로그인하지는 않습니다.
+- Claude Code와 Claude 앱이 서로 다른 계정에 로그인되어 있으면 두 계정 모두에 노트북 표시가 붙고, 어느 쪽의 **Switch**를 눌러도 다른 앱이 그 계정으로 옮겨집니다.
 - Claude Code는 키체인 항목 안의 Claude 로그인과 `~/.claude.json`의 `oauthAccount` 항목만 바뀌고, MCP 서버 토큰과 다른 설정은 그대로 남습니다. Claude Code는 갱신한 토큰을 저장하기 전에 저장된 로그인을 확인하므로, 실행 중인 세션은 다음 토큰 갱신 때 새 계정으로 넘어갑니다.
+- Claude 앱은 CrossBar가 종료한 뒤 로그인 설정과 claude.ai 쿠키를 교체하고, 다시 열어서 로그에 새 계정이 기록될 때까지 기다립니다. 쿠키는 앱 자체의 키로 암호화된 상태 그대로이므로, 보관한 사본은 이 Mac에서만 쓸 수 있습니다. 앱이 종료되는 동안 앱에서 실행 중이던 Code 세션은 멈춥니다.
 - Codex는 `auth.json`을 바이트 그대로 교체합니다. 터미널에서 Codex CLI가 실행 중이면 이전 계정을 다시 써 넣을 수 있으므로 전환을 거부하고, Codex 데스크톱 앱은 전환 전후로 종료했다가 다시 엽니다.
 
 ## 명령줄 도구
@@ -208,7 +210,7 @@ crossbar switch [account]
 - `provider`에는 계정 ID(`codex@1a2b3c4d`)나 provider 종류(`claude`, `antigravity`)를 넣습니다. 종류를 넣으면 그 종류의 모든 계정이 대상이 되고, 생략하면 모든 계정이 대상이 됩니다.
 - 종료 코드는 다음과 같습니다. 0은 출력 완료, 2는 잘못된 인자나 알 수 없는 provider, 4는 아직 가져온 값이 없음, 5는 앱이 실행 중이 아님, 6은 timeout 전에 새 값을 받지 못했거나 새로고침이 실패한 계정이 있음을 뜻합니다. 5와 6에서도 마지막으로 가져온 값은 출력합니다.
 - `crossbar usage`는 로컬 기록을 읽어 요약을 출력하고, `--json`을 붙이면 전체 보고서를 출력합니다. 앱이 마지막으로 가져온 단가로 계산하며, 네트워크와 키체인은 사용하지 않습니다.
-- `crossbar switch`는 Claude·ChatGPT 계정마다 이 Mac의 Claude Code나 Codex가 그 계정으로 로그인되어 있는지(`active`)와 그 계정으로 전환할 수 있는지(`switchable`)를 `crossbar.switch.v1` JSON으로 출력합니다. 계정 ID를 주면 **Switch**와 같은 방식으로 먼저 전환합니다. 종료 코드 7은 전환이 거부되었거나 실패했다는 뜻이며, 이유는 표준 오류로 출력합니다.
+- `crossbar switch`는 Claude·ChatGPT 계정마다 이 Mac의 Claude Code, Claude 앱, Codex 중 하나가 그 계정으로 로그인되어 있는지(`active`)와 그 계정으로 전환할 수 있는지(`switchable`)를 `crossbar.switch.v1` JSON으로 출력합니다. 계정 ID를 주면 **Switch**와 같은 방식으로 먼저 전환합니다. 종료 코드 7은 전환이 거부되었거나 실패했다는 뜻이며, 이유는 표준 오류로 출력합니다.
 
 ## 개인정보
 

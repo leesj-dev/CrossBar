@@ -5,10 +5,10 @@ import XCTest
 
 final class SwitchCommandTests: XCTestCase {
     private let links = [
-        SignInLink(accountID: "claude@aaaa1111", app: .claude, identity: "acct-a/org-a"),
-        SignInLink(accountID: "claude@bbbb2222", app: .claude, identity: "acct-b/org-b"),
-        SignInLink(accountID: "claude@cccc3333", app: .claude, identity: "acct-c/org-c"),
-        SignInLink(accountID: "codex@dddd4444", app: .codex, identity: nil)
+        SignInLink(accountID: "claude@aaaa1111", kind: .claude, identity: "acct-a/org-a"),
+        SignInLink(accountID: "claude@bbbb2222", kind: .claude, identity: "acct-b/org-b"),
+        SignInLink(accountID: "claude@cccc3333", kind: .claude, identity: "acct-c/org-c"),
+        SignInLink(accountID: "codex@dddd4444", kind: .codex, identity: nil)
     ]
 
     private func json(_ data: Data) throws -> [String: Any] {
@@ -52,7 +52,7 @@ final class SwitchCommandTests: XCTestCase {
 
     func testSwitchesThenPrintsTheNewState() async throws {
         nonisolated(unsafe) var current = "acct-a/org-a"
-        nonisolated(unsafe) var requested: (SignInApp, String)?
+        nonisolated(unsafe) var requested: (SignInKind, String)?
         let engine = SwitchCommand.Engine(
             status: { _ in SignInStatus(current: current, saved: ["acct-a/org-a", "acct-b/org-b"]) },
             switchTo: { app, identity in

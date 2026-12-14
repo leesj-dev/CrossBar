@@ -1,7 +1,7 @@
 import Foundation
 
-/// The one entry point for reading and switching which account Claude Code and Codex are signed in to on
-/// this Mac. The app's menu and `crossbar switch` both go through it, and one switch runs at a time across
+/// The one entry point for reading and switching which account Claude Code, the Claude app and Codex are
+/// signed in to on this Mac. The app's menu and `crossbar switch` both go through it, and one switch runs at a time across
 /// every process.
 ///
 /// Accounts are named as CrossBar's own accounts name them: `accountUuid/organizationUuid` for Claude and
@@ -10,13 +10,18 @@ import Foundation
 /// its own: an account that was never signed in here has nothing saved to switch to.
 public final class SignInSwitcher: Sendable {
     let claude: ClaudeCodeSignIn
+    let desktop: ClaudeDesktopSignIn
     let codex: CodexSignIn
     let store: SavedSignIns
     let lockFile: URL
     let now: @Sendable () -> Date
 
-    init(claude: ClaudeCodeSignIn, codex: CodexSignIn, root: URL, now: @escaping @Sendable () -> Date = Date.init) {
+    init(
+        claude: ClaudeCodeSignIn, desktop: ClaudeDesktopSignIn, codex: CodexSignIn, root: URL,
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
         self.claude = claude
+        self.desktop = desktop
         self.codex = codex
         store = SavedSignIns(root: root)
         lockFile = root.appendingPathComponent(".lock")
@@ -32,6 +37,7 @@ public final class SignInSwitcher: Sendable {
             claude: ClaudeCodeSignIn(
                 paths: claudePaths,
                 keychain: SecurityCommandKeychain(service: claudePaths.service, account: claudePaths.account)),
+            desktop: ClaudeDesktopSignIn(paths: .standard(home: home), app: ClaudeDesktopSignIn.claudeApp),
             codex: CodexSignIn(
                 paths: CodexPaths.standard(environment: environment, home: home),
                 desktop: RunningAppControl.codexDesktop,
@@ -66,21 +72,35 @@ public final class SignInSwitcher: Sendable {
 
     // MARK: Switching
 
-    /// Signs `app` in as `identity` from its saved sign-in, first saving the sign-in it replaces.
-    public func switchTo(_ app: SignInApp, identity: String) async throws -> SwitchOutcome {
+    /// Signs every app of `kind` that CrossBar holds a saved sign-in for in as `identity`, first saving each
+    /// sign-in it replaces. An app with nothing saved for the account keeps its sign-in. A failure stops the
+    /// switch; apps already switched stay switched, and the error names them.
+    public func switchAccount(_ kind: SignInKind, identity: String) async throws -> SwitchOutcome {
         guard let lock = try SwitchLock.acquire(lockFile) else {
             throw SwitchError("Another switch is running on this Mac. Wait for it to finish.")
         }
         defer { withExtendedLifetime(lock) {} }
-        guard let target = store.load(app, identity: identity) else {
-            throw SwitchError("CrossBar has no saved \(app.displayName) sign-in for this account. Sign in to it once in \(app.displayName) on this Mac.")
+        let targets = kind.apps.compactMap { app in store.load(app, identity: identity).map { (app, $0) } }
+        guard !targets.isEmpty else {
+            throw SwitchError("CrossBar has no saved sign-in for this account. Sign in to it once in \(kind.signInPlaces) on this Mac.")
         }
-        let outcome = switch app {
-        case .claude: try switchClaude(to: target)
-        case .codex: try await switchCodex(to: target)
+        var switched: [SignInApp] = []
+        for (app, target) in targets {
+            do {
+                let outcome = switch app {
+                case .claude: try switchClaude(to: target)
+                case .claudeDesktop: try await switchDesktop(to: target)
+                case .codex: try await switchCodex(to: target)
+                }
+                guard outcome == .switched else { continue }
+                switched.append(app)
+                try? store.markUsed(app, identity: identity, at: now())
+            } catch {
+                guard let first = switched.first else { throw error }
+                throw SwitchError("\(first.displayName) switched to this account, but \(app.displayName) did not. \(error.localizedDescription)")
+            }
         }
-        if outcome == .switched { try? store.markUsed(app, identity: identity, at: now()) }
-        return outcome
+        return switched.isEmpty ? .alreadyActive : .switched
     }
 
     private func switchClaude(to target: SavedSignIn) throws -> SwitchOutcome {
@@ -99,6 +119,38 @@ public final class SignInSwitcher: Sendable {
             if let current { try? claude.apply(claude.payload(of: current), over: try? claude.current()) }
             throw SwitchError("Claude Code's Keychain item did not take the new sign-in. The previous one was put back.")
         }
+        return .switched
+    }
+
+    private func switchDesktop(to target: SavedSignIn) async throws -> SwitchOutcome {
+        guard let login = desktop.login(fromPayload: target.payload), login.isComplete,
+              let accountID = login.accountID, target.identity.hasPrefix(accountID + "/") else { throw damaged(.claudeDesktop) }
+        if let current = try desktop.current(), current.identity == target.identity {
+            // Keeps the tokens the app renewed since the last save.
+            if current.login.isComplete {
+                try store.save(.claudeDesktop, identity: target.identity, payload: desktop.payload(of: current.login), now: now())
+            }
+            return .alreadyActive
+        }
+        let wasRunning = try await desktop.quit()
+        do {
+            // Read after quitting: the app may have renewed its tokens on the way out.
+            let previous = try ClaudeDesktopFiles.read(desktop.paths)
+            if previous.hasTokens {
+                guard let identity = try desktop.current()?.identity else {
+                    throw SwitchError(noIdentity(.claudeDesktop) + " Nothing was changed.")
+                }
+                if previous.isComplete {
+                    try store.save(.claudeDesktop, identity: identity, payload: desktop.payload(of: previous), now: now())
+                }
+            }
+            try ClaudeDesktopFiles.write(login, previous: previous, desktop.paths)
+        } catch {
+            if wasRunning { try? await desktop.app.open() }
+            throw error
+        }
+        // A closed app loads the new sign-in when it is next opened.
+        if wasRunning { try await desktop.reopen(expecting: target.identity) }
         return .switched
     }
 
@@ -141,6 +193,10 @@ public final class SignInSwitcher: Sendable {
         case .claude:
             guard let login = try claude.current() else { return nil }
             return Current(identity: login.identity, payload: login.hasRefreshToken ? try claude.payload(of: login) : nil)
+        case .claudeDesktop:
+            guard let current = try desktop.current() else { return nil }
+            let payload = current.identity != nil && current.login.isComplete ? try desktop.payload(of: current.login) : nil
+            return Current(identity: current.identity, payload: payload)
         case .codex:
             guard let auth = try codex.current() else { return nil }
             return Current(identity: auth.identity, payload: auth.raw)
@@ -150,6 +206,7 @@ public final class SignInSwitcher: Sendable {
     private func noIdentity(_ app: SignInApp) -> String {
         switch app {
         case .claude: "Claude Code's sign-in doesn't name its account. Run /login in Claude Code once."
+        case .claudeDesktop: "The Claude app hasn't logged which account it loaded yet. Open it and wait for it to load."
         case .codex: "Codex is signed in with an API key, which names no ChatGPT account."
         }
     }

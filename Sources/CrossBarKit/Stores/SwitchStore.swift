@@ -2,8 +2,8 @@ import CrossBarSwitch
 import Foundation
 import Observation
 
-/// Which Claude and ChatGPT card Claude Code and Codex are signed in to on this Mac, and the switch between
-/// them. Reading runs `security` and reads files, so it happens off the main actor.
+/// Which Claude and ChatGPT card Claude Code, the Claude app and Codex are signed in to on this Mac, and the
+/// switch between them. Reading runs `security` and reads files, so it happens off the main actor.
 @MainActor
 @Observable
 final class SwitchStore {
@@ -23,7 +23,7 @@ final class SwitchStore {
 
     func refresh() async {
         let links = links()
-        let apps = Set(links.map(\.app))
+        let apps = Set(links.flatMap(\.kind.apps))
         guard !apps.isEmpty else {
             entries = [:]
             return
@@ -41,10 +41,10 @@ final class SwitchStore {
         accountIDs.contains { entries[$0]?.active == true }
     }
 
-    /// The card a Switch button signs in to: one that can be switched to while none of `accountIDs` is active.
+    /// The card a Switch button signs in to. An active card offers it too while another app of its kind is
+    /// signed in elsewhere.
     func switchTarget(_ accountIDs: [String]) -> String? {
-        guard !isActive(accountIDs) else { return nil }
-        return accountIDs.first { entries[$0]?.switchable == true }
+        accountIDs.first { entries[$0]?.switchable == true }
     }
 
     func switchTo(_ accountID: String) async {
@@ -54,11 +54,11 @@ final class SwitchStore {
         failure = nil
         let switcher = switcher
         do {
-            let outcome = try await Task.detached { try await switcher.switchTo(entry.app, identity: identity) }.value
-            AppLog.info(.auth, "\(entry.app.displayName) switched to \(accountID) (\(outcome.rawValue))")
+            let outcome = try await Task.detached { try await switcher.switchAccount(entry.kind, identity: identity) }.value
+            AppLog.info(.auth, "\(entry.kind.rawValue) sign-ins switched to \(accountID) (\(outcome.rawValue))")
         } catch {
             failure = (accountID, error.localizedDescription)
-            AppLog.error(.auth, "\(entry.app.displayName) switch to \(accountID) failed: \(error.localizedDescription)")
+            AppLog.error(.auth, "\(entry.kind.rawValue) sign-in switch to \(accountID) failed: \(error.localizedDescription)")
         }
         switchingAccountID = nil
         await refresh()

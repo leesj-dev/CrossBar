@@ -84,6 +84,8 @@ final class SignInSwitcherTests: XCTestCase {
         switcher = SignInSwitcher(
             claude: ClaudeCodeSignIn(
                 paths: ClaudeCodePaths(service: "test", account: "test", config: configURL), keychain: keychain),
+            // No Claude app is installed in this home, so Claude switches only move Claude Code.
+            desktop: ClaudeDesktopSignIn(paths: .standard(home: home.url), app: FakeDesktop(running: false)),
             codex: CodexSignIn(
                 paths: CodexPaths(home: home.url.appendingPathComponent(".codex")), desktop: desktop,
                 cliCount: { count }, quitTimeout: .seconds(1), poll: .milliseconds(10)),
@@ -128,7 +130,7 @@ final class SignInSwitcherTests: XCTestCase {
         // Claude Code renews B's tokens after CrossBar last saw them.
         try signInClaude(account: "acct-b", org: "org-b", refresh: "b2", email: "b@example.com")
 
-        let outcome = try await switcher.switchTo(.claude, identity: "acct-a/org-a")
+        let outcome = try await switcher.switchAccount(.claude, identity: "acct-a/org-a")
 
         XCTAssertEqual(outcome, .switched)
         let item = keychain.object
@@ -139,7 +141,7 @@ final class SignInSwitcherTests: XCTestCase {
         XCTAssertEqual(config["theme"] as? String, "dark")
         XCTAssertEqual(switcher.status(.claude).current, "acct-a/org-a")
 
-        _ = try await switcher.switchTo(.claude, identity: "acct-b/org-b")
+        _ = try await switcher.switchAccount(.claude, identity: "acct-b/org-b")
         XCTAssertEqual((keychain.object["claudeAiOauth"] as? [String: Any])?["refreshToken"] as? String, "b2")
     }
 
@@ -147,7 +149,7 @@ final class SignInSwitcherTests: XCTestCase {
         try signInClaude(account: "acct-a", org: "org-a", refresh: "a1", email: "a@example.com")
         _ = switcher.status(.claude)
 
-        let outcome = try await switcher.switchTo(.claude, identity: "acct-a/org-a")
+        let outcome = try await switcher.switchAccount(.claude, identity: "acct-a/org-a")
 
         XCTAssertEqual(outcome, .alreadyActive)
     }
@@ -156,10 +158,10 @@ final class SignInSwitcherTests: XCTestCase {
         try signInClaude(account: "acct-a", org: "org-a", refresh: "a1", email: "a@example.com")
 
         do {
-            _ = try await switcher.switchTo(.claude, identity: "acct-z/org-z")
+            _ = try await switcher.switchAccount(.claude, identity: "acct-z/org-z")
             XCTFail("expected an error")
         } catch let error as SwitchError {
-            XCTAssertTrue(error.message.contains("no saved Claude Code sign-in"))
+            XCTAssertTrue(error.message.contains("no saved sign-in for this account"))
         }
         XCTAssertEqual((keychain.object["claudeAiOauth"] as? [String: Any])?["accountUuid"] as? String, "acct-a")
     }
@@ -171,9 +173,9 @@ final class SignInSwitcherTests: XCTestCase {
         let failing = RefusingKeychain(wrapped: keychain)
         let refusing = SignInSwitcher(
             claude: ClaudeCodeSignIn(paths: ClaudeCodePaths(service: "t", account: "t", config: configURL), keychain: failing),
-            codex: switcher.codex, root: home.url.appendingPathComponent("SignIns"))
+            desktop: switcher.desktop, codex: switcher.codex, root: home.url.appendingPathComponent("SignIns"))
 
-        await XCTAssertThrowsAsync(try await refusing.switchTo(.claude, identity: "acct-a/org-a"))
+        await XCTAssertThrowsAsync(try await refusing.switchAccount(.claude, identity: "acct-a/org-a"))
 
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as! [String: Any]
         XCTAssertEqual((config["oauthAccount"] as? [String: Any])?["accountUuid"] as? String, "acct-b")
@@ -210,7 +212,7 @@ final class SignInSwitcherTests: XCTestCase {
         makeSwitcher(desktopRunning: true)
         XCTAssertEqual(switcher.status(.codex).current, "acc-2/two@example.com")
 
-        let outcome = try await switcher.switchTo(.codex, identity: "acc-1/one@example.com")
+        let outcome = try await switcher.switchAccount(.codex, identity: "acc-1/one@example.com")
 
         XCTAssertEqual(outcome, .switched)
         XCTAssertEqual(try Data(contentsOf: authURL), codexAuth(account: "acc-1", email: "one@example.com", refresh: "r1"))
@@ -229,7 +231,7 @@ final class SignInSwitcherTests: XCTestCase {
         makeSwitcher(desktopRunning: false)
 
         do {
-            _ = try await switcher.switchTo(.codex, identity: "acc-1/one@example.com")
+            _ = try await switcher.switchAccount(.codex, identity: "acc-1/one@example.com")
             XCTFail("expected an error")
         } catch let error as SwitchError {
             XCTAssertTrue(error.message.contains("2 Codex sessions"))
@@ -265,7 +267,7 @@ final class SignInSwitcherTests: XCTestCase {
         _ = switcher.status(.claude)
         let held = try XCTUnwrap(SwitchLock.acquire(home.url.appendingPathComponent("SignIns/.lock")))
 
-        await XCTAssertThrowsAsync(try await switcher.switchTo(.claude, identity: "acct-a/org-a"))
+        await XCTAssertThrowsAsync(try await switcher.switchAccount(.claude, identity: "acct-a/org-a"))
         withExtendedLifetime(held) {}
     }
 }
