@@ -117,10 +117,72 @@ enum ClaudeDesktopLog {
     }
 
     private static func scan(_ log: URL, from offset: UInt64) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: log) else { return nil }
+        identity(in: text(of: log, from: offset))
+    }
+
+    private static func text(of log: URL, from offset: UInt64) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: log) else { return "" }
         defer { try? handle.close() }
-        guard (try? handle.seek(toOffset: offset)) != nil, let data = try? handle.readToEnd() else { return nil }
-        return identity(in: String(decoding: data, as: UTF8.self))
+        guard (try? handle.seek(toOffset: offset)) != nil, let data = try? handle.readToEnd() else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: Ended sessions
+
+    /// The app logs this when it lands on claude.ai's logout page: after Log Out (`involuntary=1: no`),
+    /// which ends the session on the server, or when the server refused the session (`involuntary=1: yes`).
+    /// Either way no saved copy of that session signs in again.
+    private static let logoutMarker = "at the logout page"
+    private static let startMarker = "] Starting app"
+    private static let timestamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter
+    }()
+
+    /// The last time each account's session ended, read from the log: a logout belongs to the account the
+    /// app loaded last. Right after a start the app has loaded no account yet, so a logout there belongs to
+    /// no one here; a switch checks that case itself (see `loggedOutSince`).
+    static func endedSessions(in text: String) -> [String: Date] {
+        var ended: [String: Date] = [:]
+        var current: String?
+        text.enumerateLines { line, _ in
+            if line.contains(startMarker) {
+                current = nil
+            } else if let loaded = identity(in: line) {
+                current = loaded
+            } else if line.contains(logoutMarker), let account = current,
+                      let date = timestamp.date(from: String(line.prefix(19))) {
+                ended[account] = max(ended[account] ?? date, date)
+                current = nil
+            }
+        }
+        return ended
+    }
+
+    static func endedSessions(log: URL, tailBytes: UInt64 = 4 * 1024 * 1024) -> [String: Date] {
+        func tail(_ url: URL) -> String {
+            let size = size(of: url)
+            return text(of: url, from: size > tailBytes ? size - tailBytes : 0)
+        }
+        return endedSessions(in: tail(rotated(log)) + tail(log))
+    }
+
+    /// Whether the app landed on the logout page after `offset` before it loaded any account.
+    static func loggedOutSince(_ offset: UInt64, in log: URL) -> Bool {
+        let text = size(of: log) >= offset ? text(of: log, from: offset) : text(of: log, from: 0)
+        var loggedOut = false
+        text.enumerateLines { line, stop in
+            if identity(in: line) != nil {
+                stop = true
+            } else if line.contains(logoutMarker) {
+                loggedOut = true
+                stop = true
+            }
+        }
+        return loggedOut
     }
 }
 
@@ -329,7 +391,11 @@ struct ClaudeDesktopSignIn: Sendable {
         return true
     }
 
-    /// Opens the app and waits for its log to name the account it loaded.
+    /// The app opened on the logout page: the server no longer accepts the saved session.
+    struct SessionEnded: Error {}
+
+    /// Opens the app and waits for its log to name the account it loaded. Throws `SessionEnded` when the
+    /// app lands on the logout page first.
     func reopen(expecting identity: String) async throws {
         let offset = ClaudeDesktopLog.size(of: paths.log)
         do {
@@ -340,6 +406,7 @@ struct ClaudeDesktopSignIn: Sendable {
         let deadline = ContinuousClock.now + confirmTimeout
         var loaded = ClaudeDesktopLog.identity(in: paths.log, after: offset)
         while loaded == nil, ContinuousClock.now < deadline, !Task.isCancelled {
+            if ClaudeDesktopLog.loggedOutSince(offset, in: paths.log) { throw SessionEnded() }
             try? await Task.sleep(for: poll)
             loaded = ClaudeDesktopLog.identity(in: paths.log, after: offset)
         }

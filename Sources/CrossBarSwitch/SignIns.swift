@@ -99,6 +99,8 @@ struct SavedSignIn: Codable, Equatable, Sendable {
     var identity: String
     var savedAt: Date
     var lastUsedAt: Date?
+    /// When `payload` was read from the app. Copies saved before this field existed carry none.
+    var capturedAt: Date?
     /// Claude Code: a JSON object with `claudeAiOauth` and `oauthAccount`. The Claude app: its sign-in
     /// settings and claude.ai cookies, still encrypted with the app's key. Codex: `auth.json` byte for byte.
     var payload: Data
@@ -139,8 +141,16 @@ struct SavedSignIns: Sendable {
         let existing = load(app, identity: identity)
         guard existing?.payload != payload else { return }
         let saved = SavedSignIn(
-            identity: identity, savedAt: existing?.savedAt ?? now, lastUsedAt: existing?.lastUsedAt, payload: payload)
+            identity: identity, savedAt: existing?.savedAt ?? now, lastUsedAt: existing?.lastUsedAt, capturedAt: now,
+            payload: payload)
         try writePrivate(JSONEncoder().encode(saved), to: file(app, identity: identity))
+    }
+
+    /// Deletes a copy whose session has ended, so CrossBar stops offering to switch to it.
+    func forget(_ app: SignInApp, identity: String) throws {
+        let url = file(app, identity: identity)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
     }
 
     func markUsed(_ app: SignInApp, identity: String, at date: Date) throws {

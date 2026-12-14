@@ -15,10 +15,15 @@ private func loadedLine(_ account: String, _ org: String) -> String {
     "[info] [LocalSessionManager] Initialization succeeded — accountId=\(account), orgId=\(org)\n"
 }
 
+private func logoutLine(_ time: String, involuntary: Bool) -> String {
+    "\(time) [info] [signin] window 1 at the logout page (involuntary=1: \(involuntary ? "yes" : "no"); allSessions: no)\n"
+}
+
 /// The Claude app: on open it logs the account its settings file names, as the real app does once the
 /// account has loaded. `loads` overrides that, for an app that comes back as another account.
 final class FakeClaudeApp: ManagedApp {
-    private let state = OSAllocatedUnfairLock(initialState: (running: false, opened: 0, quits: 0, loads: String?.none))
+    private let state = OSAllocatedUnfairLock(
+        initialState: (running: false, opened: 0, quits: 0, loads: String?.none, refused: false))
     let paths: ClaudeDesktopPaths
     let orgs: [String: String]
 
@@ -32,7 +37,13 @@ final class FakeClaudeApp: ManagedApp {
     func requestQuit() async { state.withLock { $0.running = false; $0.quits += 1 } }
 
     func open() async throws {
-        let override = state.withLock { s -> String? in s.running = true; s.opened += 1; return s.loads }
+        let (override, refused) = state.withLock { s -> (String?, Bool) in
+            s.running = true; s.opened += 1; return (s.loads, s.refused)
+        }
+        if refused {
+            try appendLog("2026-12-14 23:25:48 [info] Starting app {\n" + logoutLine("2026-12-14 23:25:49", involuntary: true))
+            return
+        }
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: paths.config)) as! [String: Any]
         let account = override ?? (config["lastKnownAccountUuid"] as! String)
         try appendLog(loadedLine(account, orgs[account]!))
@@ -46,6 +57,8 @@ final class FakeClaudeApp: ManagedApp {
     }
 
     func loadInstead(_ account: String) { state.withLock { $0.loads = account } }
+    /// The server no longer accepts the session the app opens with, so it lands on the logout page.
+    func refuseSession() { state.withLock { $0.refused = true } }
     var opened: Int { state.withLock { $0.opened } }
     var quits: Int { state.withLock { $0.quits } }
 }
@@ -258,5 +271,53 @@ final class ClaudeDesktopSignInTests: XCTestCase {
         let offset = ClaudeDesktopLog.size(of: paths.log)
         try Data(loadedLine(accountA, orgA).utf8).write(to: paths.log)
         XCTAssertEqual(ClaudeDesktopLog.identity(in: paths.log, after: offset), identityA)
+    }
+
+    func test_endedSessionsBelongToTheAccountLoadedBeforeTheLogout() {
+        let text = "2026-12-14 21:21:10 [info] " + loadedLine(accountA, orgA)
+            + logoutLine("2026-12-14 21:51:11", involuntary: false)
+            + "2026-12-14 21:51:30 [info] " + loadedLine(accountB, orgB)
+            + "2026-12-14 23:25:48 [info] Starting app {\n"
+            + logoutLine("2026-12-14 23:25:49", involuntary: true)
+
+        let ended = ClaudeDesktopLog.endedSessions(in: text)
+
+        XCTAssertEqual(Array(ended.keys), [identityA])
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        XCTAssertEqual(ended[identityA], formatter.date(from: "2026-12-14 21:51:11"))
+    }
+
+    func test_statusForgetsACopySavedBeforeItsAccountLoggedOut() throws {
+        try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
+        _ = switcher.status(.claudeDesktop)
+        try signInDesktop(accountB, orgB, session: "BB", token: "token-b")
+        XCTAssertEqual(switcher.status(.claudeDesktop).saved, [identityA, identityB])
+        // Log Out in the app ends A's session; the logout is logged after A loaded and after the copy.
+        let later = Date().addingTimeInterval(120)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        try app.appendLog(loadedLine(accountA, orgA) + logoutLine(formatter.string(from: later), involuntary: false)
+            + loadedLine(accountB, orgB))
+
+        let status = switcher.status(.claudeDesktop)
+
+        XCTAssertEqual(status.saved, [identityB])
+        XCTAssertEqual(status.current, identityB)
+    }
+
+    func test_aSwitchThatOpensSignedOutForgetsTheCopy() async throws {
+        try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
+        _ = switcher.status(.claudeDesktop)
+        try signInDesktop(accountB, orgB, session: "BB", token: "token-b")
+        app.refuseSession()
+
+        do {
+            _ = try await switcher.switchAccount(.claude, identity: identityA)
+            XCTFail("expected an error")
+        } catch let error as SwitchError {
+            XCTAssertTrue(error.message.contains("session in the Claude app has ended"), error.message)
+        }
+        XCTAssertFalse(switcher.status(.claudeDesktop).saved.contains(identityA))
     }
 }

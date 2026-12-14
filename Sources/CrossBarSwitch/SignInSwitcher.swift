@@ -52,6 +52,7 @@ public final class SignInSwitcher: Sendable {
     /// renewed tokens are kept and the account can be switched back to later; while another process is
     /// switching it only reads.
     public func status(_ app: SignInApp) -> SignInStatus {
+        if app == .claudeDesktop { forgetEndedDesktopSessions() }
         var saved = store.identities(app)
         do {
             guard let current = try currentSignIn(app) else { return SignInStatus(current: nil, saved: saved) }
@@ -150,8 +151,31 @@ public final class SignInSwitcher: Sendable {
             throw error
         }
         // A closed app loads the new sign-in when it is next opened.
-        if wasRunning { try await desktop.reopen(expecting: target.identity) }
+        guard wasRunning else { return .switched }
+        do {
+            try await desktop.reopen(expecting: target.identity)
+        } catch is ClaudeDesktopSignIn.SessionEnded {
+            try? store.forget(.claudeDesktop, identity: target.identity)
+            throw SwitchError(sessionEnded)
+        }
         return .switched
+    }
+
+    private var sessionEnded: String {
+        "This account's session in the Claude app has ended, for example by Log Out, so the app opened signed out and CrossBar forgot its copy. Sign in to the account in the Claude app again."
+    }
+
+    /// Log Out in the Claude app ends the account's session on the server, so a copy saved before it can
+    /// only open the app signed out. Such copies are deleted, and Switch is no longer offered for them.
+    private func forgetEndedDesktopSessions() {
+        let ended = ClaudeDesktopLog.endedSessions(log: desktop.paths.log)
+        guard !ended.isEmpty, let lock = try? SwitchLock.acquire(lockFile) else { return }
+        defer { withExtendedLifetime(lock) {} }
+        for (identity, endedAt) in ended {
+            guard let copy = store.load(.claudeDesktop, identity: identity),
+                  (copy.capturedAt ?? copy.savedAt) <= endedAt else { continue }
+            try? store.forget(.claudeDesktop, identity: identity)
+        }
     }
 
     private func switchCodex(to target: SavedSignIn) async throws -> SwitchOutcome {
