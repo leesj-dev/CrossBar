@@ -424,6 +424,7 @@ final class AccountProviderRuntime: ProviderRuntime {
         if case .antigravity(let profile) = credential { snapshot.antigravityProfileID = profile.id }
         snapshot.lineTitles = usage.lineTitles.isEmpty ? nil : usage.lineTitles
         if account.kind == .claude { snapshot.resetGrants = claudeResetGrants(claude.session) }
+        if account.kind == .claude || account.kind == .codex { snapshot.signInIdentity = credential.signInIdentity }
         return snapshot
     }
 }

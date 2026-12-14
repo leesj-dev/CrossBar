@@ -12,6 +12,10 @@ struct ProviderSnapshot: Hashable, Sendable, Codable {
     /// carry none.
     var resetGrants: ClaudeResetGrantStatus?
     var notice: String?
+    /// The Claude or ChatGPT account the reading's sign-in belongs to, as `SignInSwitcher` names accounts,
+    /// so `SignInLinks` can tell which card Claude Code or Codex is signed in to. Other providers and older
+    /// snapshots carry none.
+    var signInIdentity: String?
     var refreshedAt: Date
 
     init(

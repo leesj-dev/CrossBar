@@ -33,8 +33,15 @@ let package = Package(
             ]
         ),
         .target(
+            name: "CrossBarSwitch",
+            path: "Sources/CrossBarSwitch",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .target(
             name: "CrossBarSessions",
-            dependencies: ["CrossBarUsage"],
+            dependencies: ["CrossBarSwitch", "CrossBarUsage"],
             path: "Sources/CrossBarSessions",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -47,6 +54,7 @@ let package = Package(
             name: "CrossBarKit",
             dependencies: [
                 "CrossBarUsage",
+                "CrossBarSwitch",
                 "CrossBarSessions",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")
             ],
@@ -71,7 +79,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "CrossBarCLI",
-            dependencies: ["CrossBarKit", "CrossBarUsage"],
+            dependencies: ["CrossBarKit", "CrossBarSwitch", "CrossBarUsage"],
             path: "Sources/CrossBarCLI",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -98,6 +106,14 @@ let package = Package(
                 .product(name: "libzstd", package: "zstd")
             ],
             path: "Tests/CrossBarSessionsTests",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "CrossBarSwitchTests",
+            dependencies: ["CrossBarSwitch"],
+            path: "Tests/CrossBarSwitchTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

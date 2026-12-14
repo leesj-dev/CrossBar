@@ -184,6 +184,14 @@ Limits:
 - SSH environments are not copied between accounts yet. An SSH session copied to another account may need its environment added there.
 - Codex sessions are not synced, because the Codex desktop app already lists the sessions of every account on the Mac. `codex resume <id>`, the command the Sessions tab copies, opens a session from any account.
 
+## Switching Claude Code and Codex accounts
+
+On the Usage tab, the Claude or ChatGPT account that Claude Code or Codex on this Mac is signed in to shows a laptop mark beside its name, and the other accounts show **Switch**. Switch signs the app in to that account. `crossbar switch` does the same from a terminal or another program, such as AgentsView's phone page.
+
+- CrossBar keeps a copy of each Claude Code and Codex sign-in it sees, and of the sign-in a switch replaces, as private files in `~/Library/Application Support/CrossBar/SignIns`. An account can be switched to once it was signed in on this Mac (`/login` in Claude Code, `codex login`). CrossBar never signs in on its own.
+- Claude Code: only the Claude sign-in in its Keychain item and the `oauthAccount` entry of `~/.claude.json` change; MCP servers' tokens and other settings stay. Claude Code sessions that are running move to the new account at their next token renewal, because Claude Code checks the stored sign-in before saving renewed tokens.
+- Codex: `auth.json` is replaced byte for byte. A switch is refused while a Codex CLI runs in a terminal, since it would write the old account back; the Codex desktop app is quit and reopened around the switch.
+
 ## Command line
 
 **Settings → Advanced → Terminal Helper → Install…** adds the command line tool as `crossbar`:
@@ -192,6 +200,7 @@ Limits:
 crossbar [provider]
 crossbar refresh [provider] [--timeout <seconds>]
 crossbar usage [--json] [--timezone <IANA name>]
+crossbar switch [account]
 ```
 
 - `crossbar` prints the usage limits the app last fetched, as JSON.
@@ -199,13 +208,14 @@ crossbar usage [--json] [--timezone <IANA name>]
 - `provider` is an account id (`codex@1a2b3c4d`) or a provider kind (`claude`, `antigravity`) for every account of that kind; omit it for every account.
 - Exit codes: 0 printed, 2 bad arguments or unknown provider, 4 nothing fetched yet, 5 the app is not running, 6 an account got no new reading before the timeout or its refresh failed. With 5 and 6 the last reading is still printed.
 - `crossbar usage` reads your local history and prints a summary, or a full report with `--json`. It prices with the rates the app last fetched, never uses the network and does not read the Keychain.
+- `crossbar switch` prints, as `crossbar.switch.v1` JSON, whether each Claude and ChatGPT account is signed in to Claude Code or Codex on this Mac (`active`) and whether it can be switched to (`switchable`). With an account id it first switches, as **Switch** does; exit code 7 means the switch was refused or failed, with the reason on standard error.
 
 ## Privacy
 
 - Your coding tools' history is read on your Mac and never uploaded.
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
-- Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts.
+- Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. Saved Claude Code and Codex sign-ins for switching are private files readable only by you, as Codex keeps its own.
 - Privacy Mode hides usage and account names while the screen is being captured.
 
 ## Development

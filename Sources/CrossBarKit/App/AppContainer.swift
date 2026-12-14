@@ -21,6 +21,8 @@ final class AppContainer {
     let commandLineTool: CommandLineToolInstaller
     let sessionSync: SessionSyncStore
     let sessionList: SessionListStore
+    /// Which card Claude Code and Codex are signed in to on this Mac, and the switch between them.
+    let switching: SwitchStore
     /// Nil in a development build, which has no appcast.
     let updater: (any AppUpdating)?
     private(set) var isRefreshingNow = false
@@ -42,6 +44,7 @@ final class AppContainer {
         runtimeFactory: RuntimeFactory? = nil,
         sessionSync: SessionSyncStore? = nil,
         sessionList: SessionListStore? = nil,
+        switching: SwitchStore? = nil,
         updater: (any AppUpdating)? = nil
     ) {
         self.accounts = accounts
@@ -76,6 +79,7 @@ final class AppContainer {
         // refresh the rest.
         self.sessionSync = sessionSync ?? Self.makeStandardSessionSync(defaults: defaults)
         self.sessionList = sessionList ?? Self.makeStandardSessionList()
+        self.switching = switching ?? SwitchStore(switcher: .standard(), links: { SignInLinks.read(defaults) })
         self.updater = updater
         accounts.didChange = { [weak self] in self?.syncAccounts() }
     }
@@ -107,6 +111,7 @@ final class AppContainer {
         usageHistory.syncClock()
         Task { await usageHistory.refreshIfStale() }
         Task { await sessionList.reload() }
+        Task { await switching.refresh() }
     }
 
     deinit {

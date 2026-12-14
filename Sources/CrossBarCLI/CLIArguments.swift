@@ -12,6 +12,8 @@ struct CLIArguments: Equatable, Sendable {
     /// `crossbar refresh`: ask the running app to refresh, wait for the new reading, then print it.
     var refresh = false
     var timeout: TimeInterval = CLIArguments.defaultRefreshTimeout
+    /// `crossbar switch`: print the Claude Code and Codex sign-ins, switching first to `providerID` when given.
+    var switchSignIn = false
 
     static let defaultRefreshTimeout: TimeInterval = 45
     /// Ten minutes, well past the app's own two-minute limit on one account's read.
@@ -21,6 +23,7 @@ struct CLIArguments: Equatable, Sendable {
         var parsed = CLIArguments()
         if arguments.first == "usage" { return try parseUsage(Array(arguments.dropFirst())) }
         if arguments.first == "refresh" { return try parseRefresh(Array(arguments.dropFirst())) }
+        if arguments.first == "switch" { return try parseSwitch(Array(arguments.dropFirst())) }
         for argument in arguments {
             switch argument {
             case "-h", "--help": parsed.showHelp = true
@@ -64,6 +67,28 @@ struct CLIArguments: Equatable, Sendable {
                 parsed.providerID = argument.lowercased()
             }
             index += 1
+        }
+        return parsed
+    }
+
+    private static func parseSwitch(_ arguments: [String]) throws -> CLIArguments {
+        var parsed = CLIArguments()
+        parsed.switchSignIn = true
+        for argument in arguments {
+            switch argument {
+            case "-h", "--help": parsed.showHelp = true
+            default:
+                if argument.hasPrefix("-") {
+                    throw CLIError.usage("Unknown option: \(argument)")
+                }
+                guard parsed.providerID == nil else {
+                    throw CLIError.usage("Only one account can be switched to at a time.")
+                }
+                guard argument.contains("@") else {
+                    throw CLIError.usage("Name an account id, such as claude@1a2b3c4d.")
+                }
+                parsed.providerID = argument.lowercased()
+            }
         }
         return parsed
     }

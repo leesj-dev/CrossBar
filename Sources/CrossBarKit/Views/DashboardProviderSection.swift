@@ -85,10 +85,23 @@ struct DashboardAccountCaption: View {
     var hasSiblingAccounts = false
 
     @Environment(AccountRenameStore.self) private var renaming: AccountRenameStore?
+    @Environment(SwitchStore.self) private var switching: SwitchStore?
 
-    /// A sole default-named account sits under its provider's name. Siblings need separate drag handles.
+    /// Claude Code or Codex on this Mac is signed in to this account.
+    private var isSignedInHere: Bool { switching?.isActive(account.accountIDs) ?? false }
+    /// The card a Switch button signs Claude Code or Codex in to.
+    private var switchTarget: String? { switching?.switchTarget(account.accountIDs) }
+    private var switchFailure: String? {
+        guard let failure = switching?.failure, account.accountIDs.contains(failure.accountID) else { return nil }
+        return failure.message
+    }
+    private var switchesSignIn: Bool { isSignedInHere || switchTarget != nil || switchFailure != nil }
+
+    /// A sole default-named account sits under its provider's name. Siblings need separate drag handles. An
+    /// account marked as signed in, or offering Switch, names itself beside the mark or button.
     private var showsName: Bool {
         hasSiblingAccounts || account.provider.labelBesideName != nil || renaming?.edit?.providerID == account.id
+            || switchesSignIn
     }
 
     @ViewBuilder
@@ -98,11 +111,32 @@ struct DashboardAccountCaption: View {
         }
     }
 
+    private var signInAppName: String {
+        account.provider.kind == .codex ? "Codex" : "Claude Code"
+    }
+
     private var caption: some View {
         HStack(spacing: Theme.Spacing.s) {
+            if isSignedInHere {
+                Image(systemName: "laptopcomputer")
+                    .font(DashboardGrid.captionFont)
+                    .foregroundStyle(.secondary)
+                    .help("\(signInAppName) on this Mac is signed in to this account")
+                    .accessibilityLabel("Signed in to \(signInAppName) on this Mac")
+            }
             if showsName {
                 AccountNameLabel(account: account, font: DashboardGrid.captionFont)
                     .foregroundStyle(.secondary)
+            }
+            if let switchTarget, let switching {
+                SwitchSignInButton(target: switchTarget, appName: signInAppName, switching: switching)
+            }
+            if let switchFailure {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(DashboardGrid.captionFont)
+                    .foregroundStyle(.orange)
+                    .help(switchFailure)
+                    .accessibilityLabel("Switch failed: \(switchFailure)")
             }
             if let domain = account.provider.domain {
                 Text(domain)
@@ -120,6 +154,29 @@ struct DashboardAccountCaption: View {
         .frame(height: DashboardGrid.captionHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+    }
+}
+
+/// Signs Claude Code or Codex on this Mac in to another account from its saved sign-in.
+private struct SwitchSignInButton: View {
+    let target: String
+    let appName: String
+    let switching: SwitchStore
+
+    var body: some View {
+        if switching.switchingAccountID == target {
+            ProgressView()
+                .controlSize(.mini)
+                .accessibilityLabel("Switching \(appName)")
+        } else {
+            Button("Switch") {
+                Task { await switching.switchTo(target) }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+            .disabled(switching.switchingAccountID != nil)
+            .help("Sign \(appName) on this Mac in to this account")
+        }
     }
 }
 

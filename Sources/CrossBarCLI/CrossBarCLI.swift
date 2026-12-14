@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import CrossBarKit
+import CrossBarSwitch
 
 @main
 struct CrossBarCLI {
@@ -44,6 +45,22 @@ struct CrossBarCLI {
                 exit(output.code)
             }
 
+            if arguments.switchSignIn {
+                guard let defaults = UserDefaults(suiteName: app.bundleIdentifier) else {
+                    fail("Could not open the CrossBar settings domain.", code: ExitCode.nothingFetched)
+                }
+                CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
+                let output = await SwitchCommand.run(
+                    target: arguments.providerID, links: SignInLinks.read(defaults),
+                    engine: .live(SignInSwitcher.standard()))
+                if !output.data.isEmpty {
+                    FileHandle.standardOutput.write(output.data)
+                    FileHandle.standardOutput.write(Data("\n".utf8))
+                }
+                if let message = output.message { FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8)) }
+                exit(output.code)
+            }
+
             if arguments.force {
                 FileHandle.standardError.write(Data("crossbar: --force does nothing; use 'crossbar refresh' to have the app refresh first\n".utf8))
             }
@@ -74,6 +91,7 @@ struct CrossBarCLI {
     Usage: crossbar [provider]
            crossbar refresh [provider] [--timeout <seconds>]
            crossbar usage [--json] [--timezone <IANA name>]
+           crossbar switch [account]
 
     Print the usage CrossBar last fetched, as crossbar.limits.v2 JSON, and exit. The app refreshes
     on its own schedule; this command never refreshes or signs in.
@@ -94,6 +112,14 @@ struct CrossBarCLI {
                   Unlike the app's Cost card and Models tab, this output does not exclude Codex's
                   automatic-review model (codex-auto-review).
 
+    switch        Print which Claude and ChatGPT account Claude Code and Codex are signed in to on this
+                  Mac, as crossbar.switch.v1 JSON: per account id, "active" (signed in now) and
+                  "switchable" (CrossBar holds its saved sign-in). With an account id, first sign its app
+                  in to that account. CrossBar saves each sign-in it sees, so an account can be switched to
+                  once it was signed in on this Mac. Claude Code sessions that are running move to the new
+                  account at their next token renewal; Codex is refused while a Codex CLI runs in a
+                  terminal, and the Codex desktop app is quit and reopened around the switch.
+
     Options:
       -v, --version
       -h, --help
@@ -105,5 +131,6 @@ struct CrossBarCLI {
       5  refresh: CrossBar is not running or did not answer; the last reading is printed
       6  refresh: an account got no new reading before the timeout, or the app's refresh of it
          failed; the last reading is printed
+      7  switch: the switch was refused or failed; the state after it is printed
     """
 }

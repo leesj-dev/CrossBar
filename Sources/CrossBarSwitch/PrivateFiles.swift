@@ -1,7 +1,7 @@
 import Foundation
 
 /// Writes `data` so that only the current user can read it: folder 0700, file 0600.
-func writePrivate(_ data: Data, to url: URL) throws {
+public func writePrivate(_ data: Data, to url: URL) throws {
     let folder = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -11,7 +11,7 @@ func writePrivate(_ data: Data, to url: URL) throws {
 }
 
 /// Writes to a temporary file next to `url` and renames it into place, so readers never see a partial file.
-func replaceAtomically(_ data: Data, at url: URL, mode: Int) throws {
+public func replaceAtomically(_ data: Data, at url: URL, mode: Int) throws {
     let temp = url.deletingLastPathComponent()
         .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
     do {
