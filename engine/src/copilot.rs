@@ -47,7 +47,7 @@ pub async fn scan(
         };
         for message in recovered.iter_mut().filter(|message| has_tokens(message)) {
             let Some(pricing) = pricing.as_ref() else {
-                tokscale_core::pricing::warn_incomplete_pricing();
+                tokscale_core::pricing::warn_incomplete_pricing(&message.model);
                 break;
             };
             let usage = UnifiedMessage::new(

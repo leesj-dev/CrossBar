@@ -59,7 +59,7 @@ Removed for the first release (2026-12-02): account switching for Claude Desktop
 | Source repository | Commit or tag | Used for |
 |---|---|---|
 | https://github.com/facebook/zstd | 1.5.7 | SwiftPM product `libzstd`, linked into `CrossBarUsage`; streaming decompression (`ZSTD_createDStream` / `ZSTD_decompressStream`) of `.jsonl.zst` usage logs. License text in `THIRD_PARTY_NOTICES.md`. |
-| https://github.com/junhoyeo/tokscale (MIT) | b265e83 | Cargo dependency `tokscale-core` of `engine/`: history parsing, de-duplication and prices. License text in `THIRD_PARTY_NOTICES.md`. |
+| https://github.com/junhoyeo/tokscale (MIT) | fa4556a | Cargo dependency `tokscale-core` of `engine/`: history parsing, de-duplication and prices. License text in `THIRD_PARTY_NOTICES.md`. |
 | https://github.com/sindresorhus/KeyboardShortcuts | 3.1.0 (772133d9dbe800fdac0473226822994c5c162c58) | SwiftPM dependency carried over from OpenUsage 0.8; the global shortcut setting and its recorder. License text in `THIRD_PARTY_NOTICES.md`. |
 | https://github.com/sparkle-project/Sparkle | 2.10.1 (ab7d71291238df6e0492143b120c9b696a35f603) | SwiftPM dependency of `CrossBarApp` only; checks the appcast on GitHub Releases and installs signed updates. Embedded as `Contents/Frameworks/Sparkle.framework`. License text in `THIRD_PARTY_NOTICES.md`. |
 

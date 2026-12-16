@@ -9,7 +9,7 @@ description = "CrossBar's local history reader"
 
 [dependencies]
 # The same commit as Chronicles; see README.md.
-tokscale-core = { git = "https://github.com/junhoyeo/tokscale", rev = "b265e83" }
+tokscale-core = { git = "https://github.com/junhoyeo/tokscale", rev = "fa4556a" }
 chrono = "0.4"
 chrono-tz = "0.10"
 clap = { version = "4", features = ["derive"] }
