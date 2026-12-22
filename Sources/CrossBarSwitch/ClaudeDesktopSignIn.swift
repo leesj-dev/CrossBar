@@ -71,6 +71,20 @@ struct ClaudeDesktopLogin: Codable, Equatable, Sendable {
     var hasSessionKey: Bool { cookies.contains { $0["name"]?.text == "sessionKey" } }
     /// Only a sign-in with both its tokens and its session cookie reopens signed in.
     var isComplete: Bool { hasTokens && hasSessionKey }
+
+    /// Whether both hold one session of one account in one organization. The app encrypts equal cookies to
+    /// equal bytes, so they compare without its key.
+    func isSameSession(as other: ClaudeDesktopLogin) -> Bool {
+        guard let accountID, accountID == other.accountID else { return false }
+        return ["sessionKey", "lastActiveOrg"].allSatisfy { name in
+            let value = cookie(name)
+            return value != nil && value == other.cookie(name)
+        }
+    }
+
+    private func cookie(_ name: String) -> CookieValue? {
+        cookies.first { $0["name"]?.text == name }?["encrypted_value"]
+    }
 }
 
 /// Reads the account the Claude app loaded from `main.log`.
@@ -351,17 +365,18 @@ struct ClaudeDesktopSignIn: Sendable {
 
     struct Current {
         /// Nil while the log names a different account than the settings file, which happens while the
-        /// app is still loading a new sign-in.
+        /// app is still loading a new sign-in, or when the log names none and no saved sign-in matches.
         var identity: String?
         var login: ClaudeDesktopLogin
     }
 
-    /// Nil when the Claude app isn't installed or is signed out.
-    func current() throws -> Current? {
+    /// Nil when the Claude app isn't installed or is signed out. `savedIdentity` names a sign-in from its
+    /// saved copy when the log names no account, as after a cleaning tool deletes the logs.
+    func current(savedIdentity: (ClaudeDesktopLogin) -> String?) throws -> Current? {
         guard FileManager.default.fileExists(atPath: paths.config.path) else { return nil }
         let login = try ClaudeDesktopFiles.read(paths)
         guard login.hasTokens, let accountID = login.accountID else { return nil }
-        let logged = ClaudeDesktopLog.currentIdentity(log: paths.log)
+        let logged = ClaudeDesktopLog.currentIdentity(log: paths.log) ?? savedIdentity(login)
         let identity = logged.flatMap { $0.hasPrefix(accountID + "/") ? $0 : nil }
         return Current(identity: identity, login: login)
     }

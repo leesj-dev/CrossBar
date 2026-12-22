@@ -126,7 +126,7 @@ public final class SignInSwitcher: Sendable {
     private func switchDesktop(to target: SavedSignIn) async throws -> SwitchOutcome {
         guard let login = desktop.login(fromPayload: target.payload), login.isComplete,
               let accountID = login.accountID, target.identity.hasPrefix(accountID + "/") else { throw damaged(.claudeDesktop) }
-        if let current = try desktop.current(), current.identity == target.identity {
+        if let current = try currentDesktop(), current.identity == target.identity {
             // Keeps the tokens the app renewed since the last save.
             if current.login.isComplete {
                 try store.save(.claudeDesktop, identity: target.identity, payload: desktop.payload(of: current.login), now: now())
@@ -178,7 +178,7 @@ public final class SignInSwitcher: Sendable {
             let previous = try ClaudeDesktopFiles.read(desktop.paths)
             let login = try replacement(previous)
             if previous.hasTokens {
-                guard let identity = try desktop.current()?.identity else {
+                guard let identity = try currentDesktop()?.identity else {
                     throw SwitchError(noIdentity(.claudeDesktop) + " Nothing was changed.")
                 }
                 if previous.isComplete {
@@ -244,13 +244,19 @@ public final class SignInSwitcher: Sendable {
         var payload: Data?
     }
 
+    private func currentDesktop() throws -> ClaudeDesktopSignIn.Current? {
+        try desktop.current { login in
+            store.all(.claudeDesktop).first { desktop.login(fromPayload: $0.payload)?.isSameSession(as: login) == true }?.identity
+        }
+    }
+
     private func currentSignIn(_ app: SignInApp) throws -> Current? {
         switch app {
         case .claude:
             guard let login = try claude.current() else { return nil }
             return Current(identity: login.identity, payload: login.hasRefreshToken ? try claude.payload(of: login) : nil)
         case .claudeDesktop:
-            guard let current = try desktop.current() else { return nil }
+            guard let current = try currentDesktop() else { return nil }
             let payload = current.identity != nil && current.login.isComplete ? try desktop.payload(of: current.login) : nil
             return Current(identity: current.identity, payload: payload)
         case .codex:

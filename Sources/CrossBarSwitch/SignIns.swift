@@ -128,12 +128,14 @@ struct SavedSignIns: Sendable {
         return saved
     }
 
-    func identities(_ app: SignInApp) -> Set<String> {
+    func identities(_ app: SignInApp) -> Set<String> { Set(all(app).map(\.identity)) }
+
+    func all(_ app: SignInApp) -> [SavedSignIn] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder(app).path)) ?? []
-        return Set(names.filter { $0.hasSuffix(".json") }.compactMap { name in
+        return names.filter { $0.hasSuffix(".json") }.compactMap { name in
             guard let data = try? Data(contentsOf: folder(app).appendingPathComponent(name)) else { return nil }
-            return (try? JSONDecoder().decode(SavedSignIn.self, from: data))?.identity
-        })
+            return try? JSONDecoder().decode(SavedSignIn.self, from: data)
+        }
     }
 
     /// Keeps the first time it was saved and the last time it was switched to.

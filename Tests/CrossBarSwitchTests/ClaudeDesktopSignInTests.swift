@@ -174,6 +174,27 @@ final class ClaudeDesktopSignInTests: XCTestCase {
         XCTAssertNil(status.problem)
     }
 
+    func test_deletedLogsLeaveTheSavedSessionRecognizable() throws {
+        try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
+        _ = switcher.status(.claudeDesktop)
+        try FileManager.default.removeItem(at: paths.log)
+
+        XCTAssertEqual(switcher.status(.claudeDesktop), SignInStatus(current: identityA, saved: [identityA]))
+    }
+
+    func test_deletedLogsLeaveANewSessionUnnamed() throws {
+        try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
+        _ = switcher.status(.claudeDesktop)
+        // Another session of the account may be in another organization.
+        try signInDesktop(accountA, orgB, session: "BB", token: "token-b")
+        try FileManager.default.removeItem(at: paths.log)
+
+        let status = switcher.status(.claudeDesktop)
+
+        XCTAssertNil(status.current)
+        XCTAssertNotNil(status.problem)
+    }
+
     func test_statusWithoutTheAppIsSignedOutWithoutAProblem() throws {
         try FileManager.default.removeItem(at: paths.config)
 
