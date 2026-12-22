@@ -45,7 +45,8 @@ final class FakeClaudeApp: ManagedApp {
             return
         }
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: paths.config)) as! [String: Any]
-        let account = override ?? (config["lastKnownAccountUuid"] as! String)
+        // Signed out: the app shows its sign-in screen and loads no account.
+        guard let account = override ?? (config["lastKnownAccountUuid"] as? String) else { return }
         try appendLog(loadedLine(account, orgs[account]!))
     }
 
@@ -319,5 +320,37 @@ final class ClaudeDesktopSignInTests: XCTestCase {
             XCTAssertTrue(error.message.contains("session in the Claude app has ended"), error.message)
         }
         XCTAssertFalse(switcher.status(.claudeDesktop).saved.contains(identityA))
+    }
+
+    func test_signingOutToAddAnAccountKeepsTheOldOneSwitchable() async throws {
+        try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
+
+        try await switcher.signOutOfClaudeApp()
+
+        XCTAssertNil(try desktopConfig["lastKnownAccountUuid"])
+        XCTAssertNil(try desktopConfig["oauth:tokenCacheV2"])
+        XCTAssertEqual(try desktopConfig["theme"] as? String, "dark")
+        XCTAssertEqual(try cookies(), [".example.com:other:01"])
+        XCTAssertEqual(app.quits, 1)
+        XCTAssertEqual(app.opened, 1)
+        XCTAssertEqual(switcher.status(.claudeDesktop), SignInStatus(current: nil, saved: [identityA]))
+
+        try signInDesktop(accountB, orgB, session: "BB", token: "token-b")
+        XCTAssertEqual(switcher.status(.claudeDesktop).saved, [identityA, identityB])
+        _ = try await switcher.switchAccount(.claude, identity: identityA)
+        XCTAssertEqual(try desktopConfig["oauth:tokenCacheV2"] as? String, "token-a")
+    }
+
+    func test_signingOutRefusesASignInItCannotKeep() async throws {
+        try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
+        var config = try desktopConfig
+        config["oauth:tokenCacheV2"] = nil
+        try JSONSerialization.data(withJSONObject: config).write(to: paths.config)
+
+        await XCTAssertThrowsAsync(try await switcher.signOutOfClaudeApp())
+
+        XCTAssertEqual(try desktopConfig["lastKnownAccountUuid"] as? String, accountA)
+        XCTAssertTrue(try cookies().contains(".claude.ai:sessionKey:AA"))
+        XCTAssertEqual(app.opened, 1)
     }
 }

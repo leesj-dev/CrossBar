@@ -193,6 +193,7 @@ On the Usage tab, each Claude or ChatGPT account that an app on this Mac is sign
 - Claude Code: only the Claude sign-in in its Keychain item and the `oauthAccount` entry of `~/.claude.json` change; MCP servers' tokens and other settings stay. Claude Code sessions that are running move to the new account at their next token renewal, because Claude Code checks the stored sign-in before saving renewed tokens.
 - The Claude app: CrossBar quits it, replaces its sign-in settings and claude.ai cookies (still encrypted with the app's own key, so a copy works only on this Mac), reopens it and waits for its log to name the new account. Code sessions running in the app stop when it quits.
 - Log Out in the Claude app ends that account's session on the server, so CrossBar's copy of it stops working: CrossBar notices the logout in the app's log, forgets the copy and stops offering **Switch** for it until the account is signed in to the app again.
+- To sign the Claude app in to another account, use **Add to Claude App…** beside the Claude heading instead of Log Out. CrossBar saves the current account, clears the sign-in on this Mac only and reopens the app on its sign-in screen, so the account stays switchable.
 - Codex: `auth.json` is replaced byte for byte. A switch is refused while a Codex CLI runs in a terminal, since it would write the old account back; the Codex desktop app is quit and reopened around the switch.
 
 ## Command line

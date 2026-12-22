@@ -1,8 +1,8 @@
 import Foundation
 
 /// The one entry point for reading and switching which account Claude Code, the Claude app and Codex are
-/// signed in to on this Mac. The app's menu and `crossbar switch` both go through it, and one switch runs at a time across
-/// every process.
+/// signed in to on this Mac. The app's menu and `crossbar switch` both go through it, and one switch runs
+/// at a time across every process.
 ///
 /// Accounts are named as CrossBar's own accounts name them: `accountUuid/organizationUuid` for Claude and
 /// `chatgpt_account_id/email` for ChatGPT. CrossBar saves each sign-in it sees, and the sign-in a switch
@@ -133,10 +133,50 @@ public final class SignInSwitcher: Sendable {
             }
             return .alreadyActive
         }
+        let wasRunning = try await replaceDesktopLogin { _ in login }
+        // A closed app loads the new sign-in when it is next opened.
+        guard wasRunning else { return .switched }
+        do {
+            try await desktop.reopen(expecting: target.identity)
+        } catch is ClaudeDesktopSignIn.SessionEnded {
+            try? store.forget(.claudeDesktop, identity: target.identity)
+            throw SwitchError(sessionEnded)
+        }
+        return .switched
+    }
+
+    /// Signs the Claude app out on this Mac only and reopens it on its sign-in screen, so another account can
+    /// be added. The account's session stays alive on the server, unlike with the app's own Log Out, so its
+    /// saved sign-in keeps working.
+    public func signOutOfClaudeApp() async throws {
+        guard let lock = try SwitchLock.acquire(lockFile) else {
+            throw SwitchError("Another switch is running on this Mac. Wait for it to finish.")
+        }
+        defer { withExtendedLifetime(lock) {} }
+        _ = try await replaceDesktopLogin { previous in
+            // An incomplete sign-in isn't saved, so clearing it would lose the account.
+            guard previous.isComplete else {
+                throw SwitchError("The Claude app isn't fully signed in, so there is no sign-in to keep. Nothing was changed.")
+            }
+            return ClaudeDesktopLogin(config: [:], cookieSchema: previous.cookieSchema, cookies: [])
+        }
+        do {
+            try await desktop.app.open()
+        } catch {
+            throw SwitchError("The Claude app is signed out, but it did not reopen. Open it from Applications and sign in.")
+        }
+    }
+
+    /// Quits the Claude app, saves its sign-in and writes the one `replacement` makes from it. Returns
+    /// whether the app was running; it is left closed, or reopened as it was when something fails.
+    private func replaceDesktopLogin(
+        _ replacement: (ClaudeDesktopLogin) throws -> ClaudeDesktopLogin
+    ) async throws -> Bool {
         let wasRunning = try await desktop.quit()
         do {
             // Read after quitting: the app may have renewed its tokens on the way out.
             let previous = try ClaudeDesktopFiles.read(desktop.paths)
+            let login = try replacement(previous)
             if previous.hasTokens {
                 guard let identity = try desktop.current()?.identity else {
                     throw SwitchError(noIdentity(.claudeDesktop) + " Nothing was changed.")
@@ -150,15 +190,7 @@ public final class SignInSwitcher: Sendable {
             if wasRunning { try? await desktop.app.open() }
             throw error
         }
-        // A closed app loads the new sign-in when it is next opened.
-        guard wasRunning else { return .switched }
-        do {
-            try await desktop.reopen(expecting: target.identity)
-        } catch is ClaudeDesktopSignIn.SessionEnded {
-            try? store.forget(.claudeDesktop, identity: target.identity)
-            throw SwitchError(sessionEnded)
-        }
-        return .switched
+        return wasRunning
     }
 
     private var sessionEnded: String {
