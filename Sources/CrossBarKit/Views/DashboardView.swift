@@ -45,6 +45,8 @@ struct DashboardView: View {
                 AddAccountSheet(flow: AddAccountFlow(
                     store: container.accounts,
                     replaceCredential: { credential, id in try await container.signInAgain(credential, for: id) },
+                    claudeAppNeedsSignIn: { await container.switching.claudeAppNeedsSignIn(to: $0) },
+                    openClaudeAppSignIn: { try await container.switching.openClaudeAppSignIn() },
                     signingInAgainTo: popover.signingInAgainProviderID.flatMap(container.accounts.account(cardID:))
                 ))
             }

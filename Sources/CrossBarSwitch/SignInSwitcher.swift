@@ -145,25 +145,36 @@ public final class SignInSwitcher: Sendable {
         return .switched
     }
 
-    /// Signs the Claude app out on this Mac only and reopens it on its sign-in screen, so another account can
-    /// be added. The account's session stays alive on the server, unlike with the app's own Log Out, so its
-    /// saved sign-in keeps working.
-    public func signOutOfClaudeApp() async throws {
+    /// Whether the Claude app is on this Mac and still has to be signed in to `identity` once before it can
+    /// be switched to it.
+    public func claudeAppNeedsSignIn(to identity: String) -> Bool {
+        guard FileManager.default.fileExists(atPath: desktop.paths.config.path) else { return false }
+        let status = status(.claudeDesktop)
+        return status.current != identity && !status.saved.contains(identity)
+    }
+
+    /// Opens the Claude app on its sign-in screen, so another account can sign in. A signed-in app is quit
+    /// and signed out on this Mac only: the account's session stays alive on the server, unlike with the
+    /// app's own Log Out, so its saved sign-in keeps working.
+    public func openClaudeAppSignIn() async throws {
         guard let lock = try SwitchLock.acquire(lockFile) else {
             throw SwitchError("Another switch is running on this Mac. Wait for it to finish.")
         }
         defer { withExtendedLifetime(lock) {} }
-        _ = try await replaceDesktopLogin { previous in
-            // An incomplete sign-in isn't saved, so clearing it would lose the account.
-            guard previous.isComplete else {
-                throw SwitchError("The Claude app isn't fully signed in, so there is no sign-in to keep. Nothing was changed.")
+        let login = try ClaudeDesktopFiles.read(desktop.paths)
+        if login.hasTokens || login.hasSessionKey {
+            _ = try await replaceDesktopLogin { previous in
+                // An incomplete sign-in isn't saved, so clearing it would lose the account.
+                guard previous.isComplete else {
+                    throw SwitchError("The Claude app isn't fully signed in, so there is no sign-in to keep. Nothing was changed.")
+                }
+                return ClaudeDesktopLogin(config: [:], cookieSchema: previous.cookieSchema, cookies: [])
             }
-            return ClaudeDesktopLogin(config: [:], cookieSchema: previous.cookieSchema, cookies: [])
         }
         do {
             try await desktop.app.open()
         } catch {
-            throw SwitchError("The Claude app is signed out, but it did not reopen. Open it from Applications and sign in.")
+            throw SwitchError("The Claude app is signed out, but it did not open. Open it from Applications and sign in.")
         }
     }
 

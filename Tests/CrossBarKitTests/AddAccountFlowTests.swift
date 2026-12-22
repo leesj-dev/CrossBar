@@ -46,6 +46,64 @@ final class AddAccountFlowTests: XCTestCase {
         XCTAssertEqual(store.accounts.map(\.label), ["Personal"])
     }
 
+    private func claudeFlow(
+        store: AccountStore, needsSignIn: Bool, open: @escaping @MainActor () async throws -> Void = {}
+    ) -> AddAccountFlow {
+        AddAccountFlow(
+            store: store, openURL: { _ in },
+            login: { _, _, _, _ in
+                StubLogin { _ in
+                    ("b@example.com", .oauth(OAuthTokens(accessToken: "access", extras: [OAuthTokens.identityKey: "account/org"])))
+                }
+            },
+            claudeAppNeedsSignIn: { $0 == "account/org" && needsSignIn },
+            openClaudeAppSignIn: open)
+    }
+
+    func testAddingAClaudeAccountGoesOnToTheClaudeApp() async throws {
+        let store = makeStore()
+        var attempts = 0
+        let flow = claudeFlow(store: store, needsSignIn: true) {
+            attempts += 1
+            if attempts == 1 { throw LoginError.failed("The Claude app stayed open.") }
+        }
+        flow.choose(.claude)
+        try await waitUntil { flow.claudeAppAccountName != nil }
+        XCTAssertEqual(flow.claudeAppAccountName, "b@example.com")
+        XCTAssertEqual(store.accounts.map(\.label), ["b@example.com"], "the account is added whatever the answer")
+        XCTAssertEqual(attempts, 0, "the app must not restart before the user agrees")
+        XCTAssertFalse(flow.isFinished)
+
+        flow.signInToClaudeApp()
+        try await waitUntil { flow.errorMessage != nil }
+        XCTAssertFalse(flow.isFinished, "a failure can be tried again")
+
+        flow.signInToClaudeApp()
+        try await waitUntil { flow.isFinished }
+        XCTAssertEqual(attempts, 2)
+    }
+
+    func testNotNowLeavesTheClaudeAppAlone() async throws {
+        let store = makeStore()
+        var opened = false
+        let flow = claudeFlow(store: store, needsSignIn: true) { opened = true }
+        flow.choose(.claude)
+        try await waitUntil { flow.claudeAppAccountName != nil }
+
+        flow.skipClaudeApp()
+
+        XCTAssertTrue(flow.isFinished)
+        XCTAssertFalse(opened)
+        XCTAssertEqual(store.accounts.count, 1)
+    }
+
+    func testAnAccountTheClaudeAppAlreadyHasFinishesAtOnce() async throws {
+        let flow = claudeFlow(store: makeStore(), needsSignIn: false)
+        flow.choose(.claude)
+        try await waitUntil { flow.isFinished }
+        XCTAssertNil(flow.claudeAppAccountName)
+    }
+
     func testBackStopsTheSignInAndReturnsToTheListWithTheProviderSelected() async throws {
         let store = makeStore()
         let url = try XCTUnwrap(URL(string: "https://example.com/authorize"))

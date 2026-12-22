@@ -12,13 +12,11 @@ final class SwitchStore {
     private(set) var switchingAccountID: String?
     /// The last switch's failure, and the card it was for.
     private(set) var failure: (accountID: String, message: String)?
-    /// Whether the Claude app is signed in, so it can be signed out to add another account.
-    private(set) var isClaudeAppSignedIn = false
-    private(set) var isSigningOutOfClaudeApp = false
-    private(set) var signOutFailure: String?
+    /// The Claude app is being reopened on its sign-in screen.
+    private(set) var isOpeningClaudeAppSignIn = false
 
-    /// A switch or sign-out is running; only one runs at a time.
-    var isBusy: Bool { switchingAccountID != nil || isSigningOutOfClaudeApp }
+    /// Only one switch or sign-in runs at a time.
+    var isBusy: Bool { switchingAccountID != nil || isOpeningClaudeAppSignIn }
 
     @ObservationIgnored private let switcher: SignInSwitcher
     @ObservationIgnored private let links: @MainActor () -> [SignInLink]
@@ -33,7 +31,6 @@ final class SwitchStore {
         let apps = Set(links.flatMap(\.kind.apps))
         guard !apps.isEmpty else {
             entries = [:]
-            isClaudeAppSignedIn = false
             return
         }
         let switcher = switcher
@@ -42,7 +39,6 @@ final class SwitchStore {
         }.value
         entries = Dictionary(
             SignInLinks.entries(links, statuses: statuses).map { ($0.accountID, $0) }, uniquingKeysWith: { first, _ in first })
-        isClaudeAppSignedIn = statuses[.claudeDesktop]?.current != nil
     }
 
     /// Whether any of these cards (a unified account's members) is the signed-in account.
@@ -73,20 +69,24 @@ final class SwitchStore {
         await refresh()
     }
 
-    /// Reopens the Claude app signed out, keeping the account's saved sign-in, so another account can be added.
-    func signOutOfClaudeApp() async {
-        guard !isBusy else { return }
-        isSigningOutOfClaudeApp = true
-        signOutFailure = nil
+    func claudeAppNeedsSignIn(to identity: String) async -> Bool {
+        let switcher = switcher
+        return await Task.detached { switcher.claudeAppNeedsSignIn(to: identity) }.value
+    }
+
+    /// Opens the Claude app on its sign-in screen, keeping the saved sign-in of the account it was on.
+    func openClaudeAppSignIn() async throws {
+        guard !isBusy else { throw SwitchError("Another switch is running on this Mac. Wait for it to finish.") }
+        isOpeningClaudeAppSignIn = true
+        defer { isOpeningClaudeAppSignIn = false }
         let switcher = switcher
         do {
-            try await Task.detached { try await switcher.signOutOfClaudeApp() }.value
-            AppLog.info(.auth, "Claude app signed out on this Mac to add an account")
+            try await Task.detached { try await switcher.openClaudeAppSignIn() }.value
+            AppLog.info(.auth, "Claude app opened on its sign-in screen to add an account")
         } catch {
-            signOutFailure = error.localizedDescription
-            AppLog.error(.auth, "Claude app sign-out failed: \(error.localizedDescription)")
+            AppLog.error(.auth, "Claude app sign-in screen failed to open: \(error.localizedDescription)")
+            throw error
         }
-        isSigningOutOfClaudeApp = false
         await refresh()
     }
 }

@@ -48,7 +48,6 @@ struct DashboardProviderHeader: View {
     let family: DashboardFamily
 
     @Environment(SessionSyncStore.self) private var sessionSync: SessionSyncStore?
-    @Environment(SwitchStore.self) private var switching: SwitchStore?
 
     private var provider: Provider { family.provider }
 
@@ -69,10 +68,6 @@ struct DashboardProviderHeader: View {
                     .padding(.leading, Theme.Spacing.s)
             }
             Spacer(minLength: DashboardGrid.columnGap)
-            if provider.kind == .claude, let switching {
-                AddClaudeAppAccountButton(switching: switching)
-                    .padding(.trailing, Theme.Spacing.s)
-            }
             ProviderIcon(id: provider.icon, side: DashboardGrid.iconSize, inset: 0.04)
                 .accessibilityHidden(true)
         }
@@ -80,46 +75,6 @@ struct DashboardProviderHeader: View {
         .frame(height: DashboardGrid.headerHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// Reopens the Claude app on its sign-in screen without ending the current account's session, so the account
-/// stays switchable. The app's own Log Out would end it.
-private struct AddClaudeAppAccountButton: View {
-    let switching: SwitchStore
-
-    @State private var isConfirming = false
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            if let failure = switching.signOutFailure {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(DashboardGrid.captionFont)
-                    .foregroundStyle(.orange)
-                    .help(failure)
-                    .accessibilityLabel("Sign-out failed: \(failure)")
-            }
-            if switching.isSigningOutOfClaudeApp {
-                ProgressView()
-                    .controlSize(.mini)
-                    .accessibilityLabel("Signing the Claude app out")
-            } else if switching.isClaudeAppSignedIn {
-                Button("Add to Claude App…") { isConfirming = true }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(switching.isBusy)
-                    .help("Sign the Claude app in to another account and keep this one switchable")
-            }
-        }
-        .confirmationDialog(
-            "Sign the Claude app in to another account?", isPresented: $isConfirming, titleVisibility: .visible
-        ) {
-            Button("Quit and Reopen Claude") {
-                Task { await switching.signOutOfClaudeApp() }
-            }
-        } message: {
-            Text("Claude reopens on its sign-in screen, and Code sessions running in it stop. The current account stays saved for Switch. Don't use Log Out in Claude: it ends the saved sign-in.")
-        }
     }
 }
 

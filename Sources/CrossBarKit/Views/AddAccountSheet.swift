@@ -11,7 +11,9 @@ struct AddAccountSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let provider = flow.provider {
+            if let accountName = flow.claudeAppAccountName {
+                ClaudeAppStep(flow: flow, accountName: accountName)
+            } else if let provider = flow.provider {
                 switch flow.method {
                 case nil: MethodChoiceStep(flow: flow, provider: provider, cancel: { flow.back() })
                 case .oauth where flow.isEnteringDomain: GitHubDomainStep(flow: flow, provider: provider, cancel: { flow.back() })
@@ -247,6 +249,37 @@ private struct BrowserSignInStep: View {
             return SheetAction(title: "Continue", isDisabled: !flow.canSubmitCode) { flow.submitCode() }
         }
         return SheetAction(title: "Open Browser", isDisabled: flow.prompt == nil) { flow.openBrowser() }
+    }
+}
+
+/// After a Claude account is added: signs the Claude app in to it too, so Switch can move the app there.
+private struct ClaudeAppStep: View {
+    let flow: AddAccountFlow
+    let accountName: String
+
+    var body: some View {
+        SheetHeader(
+            provider: .claude,
+            title: "Sign In to the Claude App Too?",
+            message: "To switch the Claude app to this account later, sign in to it there once. Claude reopens on its sign-in screen, and Code sessions running in it stop. The account it’s on now stays available through Switch."
+        )
+        LabeledContent("Account") {
+            Text(accountName).lineLimit(1).truncationMode(.middle)
+        }
+        .font(.callout)
+        .padding(.horizontal, 20)
+        if let errorMessage = flow.errorMessage {
+            ErrorText(errorMessage)
+                .padding([.horizontal, .top], 20)
+        }
+        SheetButtons(
+            secondary: SheetAction(
+                title: "Not Now", isDisabled: flow.isWorking, shortcut: .cancelAction, action: { flow.skipClaudeApp() }),
+            primary: SheetAction(
+                title: flow.isWorking ? "Opening…" : "Open Claude", isDisabled: flow.isWorking,
+                action: { flow.signInToClaudeApp() })
+        )
+        .padding(.bottom, 20)
     }
 }
 

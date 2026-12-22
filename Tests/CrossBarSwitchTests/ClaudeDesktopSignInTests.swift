@@ -343,10 +343,10 @@ final class ClaudeDesktopSignInTests: XCTestCase {
         XCTAssertFalse(switcher.status(.claudeDesktop).saved.contains(identityA))
     }
 
-    func test_signingOutToAddAnAccountKeepsTheOldOneSwitchable() async throws {
+    func test_openingTheSignInScreenKeepsTheOldAccountSwitchable() async throws {
         try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
 
-        try await switcher.signOutOfClaudeApp()
+        try await switcher.openClaudeAppSignIn()
 
         XCTAssertNil(try desktopConfig["lastKnownAccountUuid"])
         XCTAssertNil(try desktopConfig["oauth:tokenCacheV2"])
@@ -362,16 +362,37 @@ final class ClaudeDesktopSignInTests: XCTestCase {
         XCTAssertEqual(try desktopConfig["oauth:tokenCacheV2"] as? String, "token-a")
     }
 
-    func test_signingOutRefusesASignInItCannotKeep() async throws {
+    func test_openingTheSignInScreenRefusesASignInItCannotKeep() async throws {
         try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
         var config = try desktopConfig
         config["oauth:tokenCacheV2"] = nil
         try JSONSerialization.data(withJSONObject: config).write(to: paths.config)
 
-        await XCTAssertThrowsAsync(try await switcher.signOutOfClaudeApp())
+        await XCTAssertThrowsAsync(try await switcher.openClaudeAppSignIn())
 
         XCTAssertEqual(try desktopConfig["lastKnownAccountUuid"] as? String, accountA)
         XCTAssertTrue(try cookies().contains(".claude.ai:sessionKey:AA"))
         XCTAssertEqual(app.opened, 1)
+    }
+
+    func test_openingTheSignInScreenOfASignedOutAppOnlyOpensIt() async throws {
+        makeSwitcher(running: false)
+
+        try await switcher.openClaudeAppSignIn()
+
+        XCTAssertEqual(app.quits, 0)
+        XCTAssertEqual(app.opened, 1)
+    }
+
+    func test_theAppNeedsASignInOnlyForAnAccountItNeverHad() throws {
+        try signInDesktop(accountA, orgA, session: "AA", token: "token-a")
+        XCTAssertFalse(switcher.claudeAppNeedsSignIn(to: identityA))
+        XCTAssertTrue(switcher.claudeAppNeedsSignIn(to: identityB))
+
+        try signInDesktop(accountB, orgB, session: "BB", token: "token-b")
+        XCTAssertFalse(switcher.claudeAppNeedsSignIn(to: identityA), "a saved sign-in is enough")
+
+        try FileManager.default.removeItem(at: paths.config)
+        XCTAssertFalse(switcher.claudeAppNeedsSignIn(to: "someone/else"), "there is no Claude app to sign in")
     }
 }

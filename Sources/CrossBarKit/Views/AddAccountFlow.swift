@@ -31,11 +31,15 @@ final class AddAccountFlow {
     private(set) var isWorking = false
     private(set) var errorMessage: String?
     private(set) var isFinished = false
+    /// The Claude account just added, while the sheet offers to sign the Claude app in to it too.
+    private(set) var claudeAppAccountName: String?
 
     private let store: AccountStore
     private let openURL: (URL) -> Void
     private let login: (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin
     private let replaceCredential: @MainActor (AccountCredential, String) async throws -> Void
+    private let claudeAppNeedsSignIn: @MainActor (_ identity: String) async -> Bool
+    private let openClaudeAppSignIn: @MainActor () async throws -> Void
     private let accountSignedInAgain: Account?
     private var task: Task<Void, Never>?
     private var codeInput: AsyncStream<String>.Continuation?
@@ -47,12 +51,16 @@ final class AddAccountFlow {
         openURL: @escaping (URL) -> Void = { _ = NSWorkspace.shared.open($0) },
         login: @escaping (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin = ProviderLoginCatalog.login(for:method:organization:domain:),
         replaceCredential: @escaping @MainActor (AccountCredential, String) async throws -> Void = { _, _ in },
+        claudeAppNeedsSignIn: @escaping @MainActor (_ identity: String) async -> Bool = { _ in false },
+        openClaudeAppSignIn: @escaping @MainActor () async throws -> Void = {},
         signingInAgainTo account: Account? = nil
     ) {
         self.store = store
         self.openURL = openURL
         self.login = login
         self.replaceCredential = replaceCredential
+        self.claudeAppNeedsSignIn = claudeAppNeedsSignIn
+        self.openClaudeAppSignIn = openClaudeAppSignIn
         accountSignedInAgain = account
         if let account {
             selection = .provider(account.kind)
@@ -180,7 +188,7 @@ final class AddAccountFlow {
                     guard !Task.isCancelled else { return }
                     finish()
                 } else {
-                    try save(result, for: kind, organization: organization, domain: gitHubDomain?.saved)
+                    try await save(result, for: kind, organization: organization, domain: gitHubDomain?.saved)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -197,7 +205,7 @@ final class AddAccountFlow {
 
     private func save(
         _ result: (label: String, credential: AccountCredential), for kind: ProviderKind, organization: String?, domain: String?
-    ) throws {
+    ) async throws {
         try store.checkForDuplicate(result.credential, kind: kind, organization: organization)
         let name = accountName.trimmed
         let account = store.add(
@@ -207,8 +215,34 @@ final class AddAccountFlow {
         guard store.accounts.contains(where: { $0.id == account.id }) else {
             return fail(store.lastError ?? "The account could not be saved.")
         }
-        finish()
+        // The browser's sign-in leaves no session in the Claude app, which has to sign in once itself.
+        if kind == .claude, let identity = result.credential.signInIdentity, await claudeAppNeedsSignIn(identity) {
+            codeInput?.finish()
+            codeInput = nil
+            isWorking = false
+            claudeAppAccountName = account.label
+        } else {
+            finish()
+        }
     }
+
+    func signInToClaudeApp() {
+        guard claudeAppAccountName != nil, !isWorking else { return }
+        errorMessage = nil
+        isWorking = true
+        task = Task {
+            do {
+                try await openClaudeAppSignIn()
+                finish()
+            } catch {
+                isWorking = false
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// The account stays added for its usage limits; the Claude app keeps the account it is on.
+    func skipClaudeApp() { finish() }
 
     private func finish() {
         codeInput?.finish()
