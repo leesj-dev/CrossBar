@@ -126,6 +126,16 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(argonOnly.accounts.map(\.id), [antigravity.id])
         XCTAssertEqual(argonOnly.accounts[0].values.map(\.label), ["Argon Weekly"])
         XCTAssertEqual(argonOnly.accounts[0].values.map(\.value), ["55%"])
+
+        let weeklyOnly = content([antigravity], readings: [
+            "\(antigravity.id).geminiWeekly": 100,
+            "\(antigravity.id).claude": 0,
+            "\(antigravity.id).claudeWeekly": 0
+        ], descriptors: { _ in descriptors })
+        XCTAssertEqual(weeklyOnly.accounts.map(\.id), [antigravity.id])
+        XCTAssertEqual(weeklyOnly.accounts[0].values.map(\.label), ["Gemini 5h", "Gemini Weekly"])
+        XCTAssertEqual(weeklyOnly.accounts[0].values.map(\.value), ["-", "0%"])
+        XCTAssertNotNil(MenuBarStripRenderer.image(for: weeklyOnly))
     }
 
     func testAccessibilityTextReadsEveryAccountAndItsValues() {

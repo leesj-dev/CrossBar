@@ -91,13 +91,19 @@ enum MenuBarContentBuilder {
         let accounts = providers.filter { !hiddenAccountIDs.contains($0.id) }.compactMap { provider -> MenuBarContent.Account? in
             let byKey = Dictionary(descriptors(provider.id).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
             for keys in shownKeySets(for: provider.kind) {
-                let values = keys.compactMap { key -> MenuBarContent.Value? in
+                var values = keys.compactMap { key -> MenuBarContent.Value? in
                     guard let descriptor = byKey[key] else { return nil }
                     let reading = data(descriptor)
                     guard reading.hasData else { return nil }
                     return MenuBarContent.Value(id: descriptor.id, label: reading.title, value: reading.menuBarValue)
                 }
                 if !values.isEmpty {
+                    // When agy omits the 5h bucket (e.g. weekly hit 100%), keep the 2-row slot with "-"
+                    // so the account stays stacked at 9pt instead of jumping to a single 12pt figure.
+                    if provider.kind == .antigravity, keys == ["geminiPro", "geminiWeekly"], values.count == 1,
+                       let session = byKey["geminiPro"], values[0].id != session.id {
+                        values.insert(MenuBarContent.Value(id: session.id, label: session.title, value: "-"), at: 0)
+                    }
                     return MenuBarContent.Account(provider: provider, values: values)
                 }
             }
