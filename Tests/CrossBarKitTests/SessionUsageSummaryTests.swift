@@ -46,6 +46,32 @@ final class SessionUsageSummaryTests: XCTestCase {
         XCTAssertEqual(AntigravitySubagents.childIDs(of: "none", geminiHome: home), [])
     }
 
+    func test_childIDsReadsWorkflowTaskLogsToo() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let parentID = "11111111-1111-1111-1111-111111111111"
+        let subagentsDir = home.appendingPathComponent("antigravity/brain/\(parentID)/.system_generated/subagents", isDirectory: true)
+        let tasksDir = home.appendingPathComponent("antigravity/brain/\(parentID)/.system_generated/tasks", isDirectory: true)
+        try FileManager.default.createDirectory(at: subagentsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tasksDir, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: subagentsDir.appendingPathComponent("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.json"))
+        let logContent = """
+        - [phase] Run batch
+        - [agent:self] Chunk 01: done (BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB): {"ok":true}
+        - [agent:research] Chunk 02: done (cccccccc-cccc-cccc-cccc-cccccccccccc): {"ok":true}
+        - ignored line (dddddddd-dddd-dddd-dddd-dddddddddddd)
+        """
+        try Data(logContent.utf8).write(to: tasksDir.appendingPathComponent("task-1.log"))
+        XCTAssertEqual(
+            AntigravitySubagents.childIDs(of: parentID, geminiHome: home),
+            [
+                "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                "cccccccc-cccc-cccc-cccc-cccccccccccc",
+            ]
+        )
+    }
+
     func test_mergingAddsRequestsTokensAndCost() {
         let parent = SessionUsage(requests: 1, tokens: TokenCounts(input: 10), cost: 1, pricedRequests: 1, lastModel: "m")
         let child = SessionUsage(requests: 2, tokens: TokenCounts(input: 5), cost: 2, pricedRequests: 1, lastModel: "c")

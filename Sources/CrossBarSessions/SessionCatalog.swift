@@ -616,6 +616,7 @@ public struct SessionCatalog: Sendable {
                 var filters: [String] = []
                 if cols.contains("nesting_depth") { filters.append("nesting_depth = 0") }
                 if cols.contains("parent_conversation_id") { filters.append("parent_conversation_id = ''") }
+                if cols.contains("agent_name") { filters.append("(agent_name IS NULL OR agent_name = '')") }
                 let whereClause = filters.isEmpty ? "" : "WHERE " + filters.joined(separator: " AND ")
                 let sql = """
                     SELECT conversation_id, \(titleExpr), \(previewExpr), last_modified_time, \(wsExpr), \(statusExpr), \(idleExpr)

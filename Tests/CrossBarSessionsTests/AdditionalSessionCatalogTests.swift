@@ -34,12 +34,14 @@ final class AdditionalSessionCatalogTests: XCTestCase {
             status TEXT NOT NULL DEFAULT '',
             parent_conversation_id TEXT NOT NULL DEFAULT '',
             nesting_depth INTEGER NOT NULL DEFAULT 0,
-            not_fully_idle NUMERIC NOT NULL DEFAULT 0
+            not_fully_idle NUMERIC NOT NULL DEFAULT 0,
+            agent_name TEXT NOT NULL DEFAULT ''
         );
         INSERT INTO conversation_summaries VALUES
-            ('conv-1', 'Fix Menu Bar', 'preview text', '2026-11-21 16:59:04.000000+00:00', '["file:///Users/dev/CrossBar"]', 'CASCADE_RUN_STATUS_RUNNING', '', 0, 1),
-            ('conv-sub', '', 'subagent', '2026-11-21 16:59:05.000000+00:00', '["file:///Users/dev/CrossBar"]', 'CASCADE_RUN_STATUS_IDLE', 'conv-1', 1, 0),
-            ('conv-2', '', 'First line of preview\nSecond line', '2026-11-20 10:00:00+00:00', '[]', 'CASCADE_RUN_STATUS_IDLE', '', 0, 0);
+            ('conv-1', 'Fix Menu Bar', 'preview text', '2026-11-21 16:59:04.000000+00:00', '["file:///Users/dev/CrossBar"]', 'CASCADE_RUN_STATUS_RUNNING', '', 0, 1, ''),
+            ('conv-sub', '', 'subagent', '2026-11-21 16:59:05.000000+00:00', '["file:///Users/dev/CrossBar"]', 'CASCADE_RUN_STATUS_IDLE', 'conv-1', 1, 0, 'research'),
+            ('conv-workflow', '', 'workflow agent', '2026-11-21 16:59:06.000000+00:00', '["file:///Users/dev/CrossBar"]', 'CASCADE_RUN_STATUS_IDLE', '', 0, 0, 'self'),
+            ('conv-2', '', 'First line of preview\nSecond line', '2026-11-20 10:00:00+00:00', '[]', 'CASCADE_RUN_STATUS_IDLE', '', 0, 0, '');
         """
         XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
 
