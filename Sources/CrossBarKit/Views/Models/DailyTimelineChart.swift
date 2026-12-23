@@ -19,6 +19,8 @@ struct DailyTimelineChart: View {
     private static let plotRight: CGFloat = 4
     private static let plotTop: CGFloat = 6
     private static let plotBottom: CGFloat = 18
+    static let segmentGap: CGFloat = 1
+    static let minSegmentHeight: CGFloat = 1
 
     @State private var hoverBucket: Int?
     @State private var pointer: CGPoint = .zero
@@ -179,23 +181,18 @@ struct DailyTimelineChart: View {
             context.fill(Path(roundedRect: column, cornerRadius: min(3, step / 2)), with: .color(Color.primary.opacity(0.07)))
         }
         for (index, bar) in bars.enumerated() {
-            var lower = 0.0
+            let positive = bar.segments.filter { $0.value > 0 }
             let barX = plot.minX + Double(index) * step + gap / 2
             let barWidth = max(1, step - gap)
-            var isFirst = true
-            for segment in bar.segments where segment.value > 0 {
-                let upper = lower + segment.value
-                let rawBottom = plot.maxY - plot.height * lower / scale
-                let rawTop = plot.maxY - plot.height * upper / scale
-                // The 1pt gap between segments comes out of the segment itself, and the segment hangs
-                // from its true top, so a stack never rises above its value on the axis.
-                let gapBelow: CGFloat = isFirst ? 0 : 1
-                let segHeight = max(1, rawBottom - rawTop - gapBelow)
-                let rect = CGRect(x: barX, y: rawTop, width: barWidth, height: segHeight)
-                let radius = min(2, barWidth / 2, segHeight / 2)
+            let layout = Self.segmentLayout(
+                values: positive.map(\.value),
+                scale: scale,
+                plotHeight: plot.height,
+                plotMaxY: plot.maxY)
+            for (segment, span) in zip(positive, layout) {
+                let rect = CGRect(x: barX, y: span.y, width: barWidth, height: span.height)
+                let radius = min(2, barWidth / 2, span.height / 2)
                 context.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(model.color(forID: segment.modelID)))
-                lower = upper
-                isFirst = false
             }
         }
         guard !model.days.isEmpty else { return }
@@ -234,6 +231,40 @@ struct DailyTimelineChart: View {
             context.draw(
                 Text(label).font(.system(size: 9)).foregroundStyle(muted),
                 at: CGPoint(x: tick.x, y: plot.maxY + 10), anchor: tick.anchor)
+        }
+    }
+
+    /// Computes vertical `(y, height)` spans for a bar's positive segments (bottom-to-top).
+    /// Keeps the stack inside `[plotMaxY - total, plotMaxY]` with uniform gaps and a `minHeight` floor.
+    static func segmentLayout(
+        values: [Double],
+        scale: Double,
+        plotHeight: CGFloat,
+        plotMaxY: CGFloat,
+        gap: CGFloat = segmentGap,
+        minHeight: CGFloat = minSegmentHeight
+    ) -> [(y: CGFloat, height: CGFloat)] {
+        let raw = values.map { plotHeight * CGFloat($0 / scale) }
+        let total = raw.reduce(0, +)
+        guard !raw.isEmpty, scale > 0, total > 0 else { return [] }
+
+        let gaps = CGFloat(raw.count - 1)
+        let minTotal = CGFloat(raw.count) * minHeight
+        let effectiveGap = gaps > 0 ? min(gap, max(0, (total - minTotal) / gaps)) : 0
+        let available = total - gaps * effectiveGap
+
+        var heights = total >= minTotal ? raw.map { max(minHeight, $0 * available / total) } : raw
+        let excess = heights.reduce(0, +) - available
+        let slack = heights.reduce(0) { $0 + max(0, $1 - minHeight) }
+        if excess > 0, slack > 0 {
+            heights = heights.map { $0 - excess * max(0, $0 - minHeight) / slack }
+        }
+
+        var bottom = plotMaxY
+        return heights.map { height in
+            let y = bottom - height
+            bottom = y - effectiveGap
+            return (y, height)
         }
     }
 

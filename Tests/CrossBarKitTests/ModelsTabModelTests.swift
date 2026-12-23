@@ -438,4 +438,53 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 300, baseTop: 100, lowRatio: 0.2), 300)
         XCTAssertEqual(ModelsTabModel.focusAxisTarget(dayMax: 4, baseTop: 100, lowRatio: 0.2), 20, accuracy: 1e-6)
     }
+
+    func test_segmentLayoutKeepsUniformGapsForTinyMiddleSegment() {
+        let values = [30.0, 50.0, 0.4, 35.0, 15.0]
+        let plotMaxY: CGFloat = 158
+        let layout = DailyTimelineChart.segmentLayout(
+            values: values, scale: 150, plotHeight: 150, plotMaxY: plotMaxY)
+        XCTAssertEqual(layout.count, 5)
+        XCTAssertEqual(layout[0].y + layout[0].height, plotMaxY, accuracy: 1e-4)
+        XCTAssertEqual(layout[4].y, plotMaxY - 130.4, accuracy: 1e-4)
+        for span in layout {
+            XCTAssertGreaterThanOrEqual(span.height, DailyTimelineChart.minSegmentHeight - 1e-4)
+        }
+        for i in 1..<layout.count {
+            let gap = layout[i - 1].y - (layout[i].y + layout[i].height)
+            XCTAssertEqual(gap, DailyTimelineChart.segmentGap, accuracy: 1e-4)
+        }
+    }
+
+    func test_segmentLayoutLeavesNormalSegmentsProportional() {
+        let values = [30.0, 50.0, 35.0, 15.0]
+        let plotMaxY: CGFloat = 158
+        let layout = DailyTimelineChart.segmentLayout(
+            values: values, scale: 150, plotHeight: 150, plotMaxY: plotMaxY)
+        XCTAssertEqual(layout[0].y + layout[0].height, plotMaxY, accuracy: 1e-4)
+        XCTAssertEqual(layout[3].y, plotMaxY - 130, accuracy: 1e-4)
+        for i in 1..<layout.count {
+            XCTAssertEqual(layout[i - 1].y - (layout[i].y + layout[i].height), DailyTimelineChart.segmentGap, accuracy: 1e-4)
+        }
+        let ratio = layout[1].height / layout[0].height
+        XCTAssertEqual(ratio, 50.0 / 30.0, accuracy: 1e-4)
+    }
+
+    func test_segmentLayoutShrinksGapsWhenBarIsTooShortForFullGaps() {
+        let layout = DailyTimelineChart.segmentLayout(
+            values: [1, 1, 1], scale: 100, plotHeight: 100, plotMaxY: 158)
+        // Total height is 3pt for 3 segments at 1pt minHeight -> 0pt gaps, no overlap.
+        XCTAssertEqual(layout.count, 3)
+        XCTAssertEqual(layout[0].y + layout[0].height, 158, accuracy: 1e-4)
+        XCTAssertEqual(layout[2].y, 155, accuracy: 1e-4)
+        XCTAssertEqual(layout[0].y - (layout[1].y + layout[1].height), 0, accuracy: 1e-4)
+        XCTAssertEqual(layout[1].y - (layout[2].y + layout[2].height), 0, accuracy: 1e-4)
+
+        let roomy = DailyTimelineChart.segmentLayout(
+            values: [1.3, 1.3, 1.4], scale: 100, plotHeight: 100, plotMaxY: 158)
+        // Total height is 4pt: 3x 1pt segments + 2x 0.5pt uniform gaps.
+        XCTAssertEqual(roomy[0].y - (roomy[1].y + roomy[1].height), 0.5, accuracy: 1e-4)
+        XCTAssertEqual(roomy[1].y - (roomy[2].y + roomy[2].height), 0.5, accuracy: 1e-4)
+        XCTAssertEqual(roomy[2].y, 154, accuracy: 1e-4)
+    }
 }
