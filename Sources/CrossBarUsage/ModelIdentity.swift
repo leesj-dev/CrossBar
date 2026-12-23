@@ -26,6 +26,8 @@ public enum ModelIdentity {
         s = JSRegex.replaceFirst(JSRegex.geminiFourTierVariant, in: s) { m in
             "gemini-4-\(m.group(1) ?? "")"
         }
+        // Antigravity records Gemini Helium, its official name, as gemini-4-helium.
+        s = JSRegex.replaceFirst(JSRegex.geminiHeliumVariant, in: s) { _ in "gemini-helium" }
         return s
     }
 
@@ -143,7 +145,11 @@ public enum ModelIdentity {
                 if n.contains("neon") { v += 0.02 }
                 else if n.contains("argon") { v += 0.01 }
             }
-            else { family = "gemini" }
+            else {
+                family = "gemini"
+                // A Gemini 4 model without the number in its name, newer than Hydrogen.
+                if n.contains("helium") { v = 4.01 }
+            }
         } else if n.contains("fable") { family = "fable" }
         else { family = nil }
         if let family, let p = familyPalettes[family] {
@@ -259,7 +265,8 @@ enum JSRegex {
     static let geminiPrefix = make("^gemini[- ]")
     static let geminiFlashVariant = make("^gemini[- ](3\\.[5-8])[- ]flash(?=\\z|[- ](?!lite\\b|cyber\\b)).*")
     static let geminiFourTierVariant = make("^gemini[- ]4[- ](hydrogen|argon|neon|carbon)(?=\\z|[- ](?!lite\\b|cyber\\b)).*")
-    static let geminiWords = make(word("flash|pro|argon|carbon|hydrogen|neon"))
+    static let geminiHeliumVariant = make("^gemini[- ](?:4[- ])?helium(?=\\z|[- ](?!lite\\b|cyber\\b)).*")
+    static let geminiWords = make(word("flash|pro|argon|carbon|helium|hydrogen|neon"))
     static let grokPrefix = make("^grok[- ]")
     static let grokWord = make("^grok")
     static let kimiPrefix = make("^kimi[- ]")

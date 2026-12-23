@@ -40,6 +40,9 @@ final class ModelIdentityTests: XCTestCase {
         ("gemini-4-neon", "gemini-4-neon", "Gemini 4 Neon", (246, 70, 48)),
         ("gemini-4-hydrogen", "gemini-4-hydrogen", "Gemini 4 Hydrogen", (184, 70, 42)),
         ("Gemini 4 Hydrogen tiered high", "gemini-4-hydrogen", "Gemini 4 Hydrogen", (184, 70, 42)),
+        ("gemini-4-helium", "gemini-helium", "Gemini Helium", (184, 70, 42)),
+        ("gemini-helium", "gemini-helium", "Gemini Helium", (184, 70, 42)),
+        ("Gemini 4 Helium tiered high", "gemini-helium", "Gemini Helium", (184, 70, 42)),
         ("gemini-4-carbon", "gemini-4-carbon", "Gemini 4 Carbon", (14, 70, 52)),
         ("gemini-3.8-flash", "gemini-3.8-flash", "Gemini 3.8 Flash", (184, 70, 49)),
         ("gemini-3.8-flash-k", "gemini-3.8-flash", "Gemini 3.8 Flash", (184, 70, 49)),
@@ -152,5 +155,12 @@ final class ModelIdentityTests: XCTestCase {
         XCTAssertEqual(map["gpt-5.6"], ModelIdentity.OklchColor(l: 0.81, c: 0.108, h: 261))
         XCTAssertEqual(map["gpt-5.5"], ModelIdentity.OklchColor(l: 0.825, c: 0.063, h: 261))
         XCTAssertEqual(map["gpt-5.4"], ModelIdentity.OklchColor(l: 0.84, c: 0.063, h: 261))
+
+        let geminiMap = ModelIdentity.oklchMap(forIDs: [
+            "gemini-4-hydrogen",
+            "gemini-helium",
+        ])
+        XCTAssertEqual(geminiMap["gemini-helium"], ModelIdentity.OklchColor(l: 0.68, c: 0.12, h: 203))
+        XCTAssertEqual(geminiMap["gemini-4-hydrogen"], ModelIdentity.OklchColor(l: 0.74, c: 0.108, h: 203))
     }
 }
