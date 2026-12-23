@@ -8,12 +8,72 @@ public actor UsageCollector {
         self.engine = engine
     }
 
-    /// `includeEvents: false` returns a report with no `events` (rows only), so a long-lived holder keeps
-    /// rows instead of every event.
+    /// `includeEvents: false` returns a report with no `events` (rows only), aggregating directly from the
+    /// engine's mapped output without allocating intermediate event arrays or hex event IDs.
     public func collect(timeZone: TimeZone, includeEvents: Bool = true) async throws -> UsageReport {
-        let output = try await engine.run()
-        try Task.checkCancellation()
-        return Self.report(output, timeZone: timeZone, includeEvents: includeEvents)
+        try await engine.run { data in
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            var rows: [UsageRow.Key: UsageRow] = [:]
+            var hours: [Int: Date] = [:]
+            var days: [Date: UsageDay] = [:]
+            var sessions: [String: (usage: SessionUsage, latest: Date?)] = [:]
+            var sessionKeyCache: [SessionKeyCacheKey: String?] = [:]
+            var events: [UsageEvent] = []
+
+            let skipped = try UsageEngine.Output.stream(data, includeID: includeEvents) { raw, makeID in
+                guard let harness = raw.harness else { return }
+                let cacheKey = SessionKeyCacheKey(harness: harness, sessionIndex: raw.sessionIndex)
+                let key: String?
+                if let cached = sessionKeyCache[cacheKey] {
+                    key = cached
+                } else {
+                    let computed = Self.sessionKey(harness, session: raw.session)
+                    sessionKeyCache[cacheKey] = computed
+                    key = computed
+                }
+                let timestamp = Date(timeIntervalSince1970: Double(raw.timestamp) / 1000)
+                let tokens = TokenCounts(
+                    input: raw.input, output: raw.output, cacheRead: raw.cacheRead, cacheWrite: raw.cacheWrite)
+
+                if includeEvents {
+                    events.append(UsageEvent(
+                        id: try makeID(), harness: harness, timestamp: timestamp, model: raw.model,
+                        tokens: tokens, cost: raw.cost, sessionKey: key))
+                }
+
+                // Hours start on a quarter hour in every zone, so one lookup serves the quarter.
+                let quarter = Int((timestamp.timeIntervalSince1970 / 900).rounded(.down))
+                let hour = hours[quarter] ?? calendar.dateInterval(of: .hour, for: timestamp)?.start ?? timestamp
+                hours[quarter] = hour
+                let day = days[hour] ?? UsageDay(date: hour, timeZone: timeZone)
+                days[hour] = day
+                let rowKey = UsageRow.Key(harness: harness, model: raw.model, hourStart: hour)
+                rows[rowKey, default: UsageRow(
+                    harness: harness, model: raw.model, hourStart: hour,
+                    date: day, requests: 0, tokens: .zero)
+                ].add(tokens: tokens, cost: raw.cost, sessionKey: key)
+
+                if let key {
+                    var entry = sessions[key] ?? (usage: SessionUsage(), latest: nil)
+                    entry.usage.add(tokens: tokens, cost: raw.cost, model: raw.model, timestamp: timestamp, latest: &entry.latest)
+                    sessions[key] = entry
+                }
+            }
+            let sortedRows = rows.values.sorted {
+                ($0.hourStart, $0.harness.rawValue, $0.model) < ($1.hourStart, $1.harness.rawValue, $1.model)
+            }
+            return UsageReport(
+                rows: sortedRows,
+                events: includeEvents ? events : [],
+                sessions: sessions.mapValues(\.usage),
+                skipped: skipped, timeZone: timeZone.identifier, updatedAt: Date())
+        }
+    }
+
+    private struct SessionKeyCacheKey: Hashable {
+        var harness: Harness
+        var sessionIndex: UInt32
     }
 
     static func report(_ output: UsageEngine.Output, timeZone: TimeZone, includeEvents: Bool) -> UsageReport {
@@ -49,7 +109,7 @@ public actor UsageCollector {
 }
 
 extension UsageRow {
-    private struct Key: Hashable {
+    fileprivate struct Key: Hashable {
         var harness: Harness
         var model: String
         var hourStart: Date
@@ -61,29 +121,32 @@ extension UsageRow {
         calendar.timeZone = timeZone
         var rows: [Key: UsageRow] = [:]
         var hours: [Int: Date] = [:]
+        var days: [Date: UsageDay] = [:]
         for event in events {
             // Hours start on a quarter hour in every zone, so one lookup serves the quarter.
             let quarter = Int((event.timestamp.timeIntervalSince1970 / 900).rounded(.down))
             let hour = hours[quarter] ?? calendar.dateInterval(of: .hour, for: event.timestamp)?.start ?? event.timestamp
             hours[quarter] = hour
+            let day = days[hour] ?? UsageDay(date: hour, timeZone: timeZone)
+            days[hour] = day
             let key = Key(harness: event.harness, model: event.model, hourStart: hour)
             rows[key, default: UsageRow(
                 harness: event.harness, model: event.model, hourStart: hour,
-                date: UsageDay(date: hour, timeZone: timeZone), requests: 0, tokens: .zero)
-            ].add(event)
+                date: day, requests: 0, tokens: .zero)
+            ].add(tokens: event.tokens, cost: event.cost, sessionKey: event.sessionKey)
         }
         return rows.values.sorted {
             ($0.hourStart, $0.harness.rawValue, $0.model) < ($1.hourStart, $1.harness.rawValue, $1.model)
         }
     }
 
-    private mutating func add(_ event: UsageEvent) {
+    fileprivate mutating func add(tokens: TokenCounts, cost price: Double?, sessionKey: String?) {
         requests += 1
-        tokens = tokens + event.tokens
-        if let key = event.sessionKey { sessionKeys.insert(key) }
-        guard let price = event.cost else { return }
+        self.tokens = self.tokens + tokens
+        if let key = sessionKey { sessionKeys.insert(key) }
+        guard let price else { return }
         cost += price
         pricedRequests += 1
-        pricedTokens += event.tokens.total
+        pricedTokens += tokens.total
     }
 }

@@ -84,6 +84,10 @@ public struct UsageEngine: Sendable {
     }
 
     func run() async throws -> Output {
+        try await run { try Output($0) }
+    }
+
+    func run<T: Sendable>(_ decode: @Sendable (Data) throws -> T) async throws -> T {
         guard let executable else { throw UsageEngineError.notFound }
         try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         let process = Process()
@@ -121,21 +125,42 @@ public struct UsageEngine: Sendable {
             let last = text.split(separator: "\n").last.map(String.init) ?? "status \(process.terminationStatus)"
             throw UsageEngineError.failed(String(last.prefix(300)))
         }
-        return try Output(Data(contentsOf: outputURL, options: .mappedIfSafe))
+        return try decode(Data(contentsOf: outputURL, options: .mappedIfSafe))
     }
 }
 
 extension UsageEngine.Output {
     static let schema = Data("CBUSAGE3".utf8)
 
-    /// Reads the format `write` in engine/src/main.rs documents.
-    init(_ data: Data) throws {
-        (events, skipped) = try data.withUnsafeBytes { bytes in
+    struct RawEvent {
+        var harness: Harness?
+        var model: String
+        var sessionIndex: UInt32
+        var session: String
+        var timestamp: Int64
+        var input: Int
+        var output: Int
+        var cacheRead: Int
+        var cacheWrite: Int
+        var cost: Double?
+    }
+
+    /// Streams the format `write` in engine/src/main.rs documents without allocating an event array or
+    /// hex-encoding event IDs when `includeID` is false.
+    static func stream(
+        _ data: Data,
+        includeID: Bool,
+        _ visit: (RawEvent, () throws -> String) throws -> Void
+    ) throws -> Int {
+        try data.withUnsafeBytes { bytes in
             var reader = EngineReader(bytes: bytes)
             guard try Data(reader.take(Self.schema.count)) == Self.schema else { throw UsageEngineError.unreadable }
             let skipped = try reader.count()
-            let strings = try (0..<reader.integer(UInt32.self)).map { _ in
-                String(decoding: try reader.take(Int(reader.integer(UInt32.self))), as: UTF8.self)
+            let stringCount = try reader.integer(UInt32.self)
+            var strings: [String] = []
+            strings.reserveCapacity(Int(stringCount))
+            for _ in 0..<stringCount {
+                strings.append(String(decoding: try reader.take(Int(reader.integer(UInt32.self))), as: UTF8.self))
             }
             let harnesses = strings.map(Harness.init(rawValue:))
             func index(_ value: UInt32) throws -> Int {
@@ -143,23 +168,48 @@ extension UsageEngine.Output {
                 return Int(value)
             }
             let total = try Int(reader.integer(UInt32.self))
-            var events: [Event] = []
             for _ in 0..<total {
-                let id = try reader.hex(32)
+                let idBytes = try reader.take(32)
                 let harness = try harnesses[index(reader.integer())]
                 let model = try strings[index(reader.integer())]
-                let session = try strings[index(reader.integer())]
+                let sessionIdx = try reader.integer(UInt32.self)
+                let session = try strings[index(sessionIdx)]
                 let timestamp = try reader.integer(Int64.self)
                 let (input, output) = try (reader.count(), reader.count())
                 let (cacheRead, cacheWrite) = try (reader.count(), reader.count())
                 let cost = Double(bitPattern: try reader.integer())
-                events.append(Event(
-                    id: id, harness: harness, timestamp: timestamp, model: model, session: session, input: input,
-                    output: output, cacheRead: cacheRead, cacheWrite: cacheWrite, cost: cost.isNaN ? nil : cost))
+                let event = RawEvent(
+                    harness: harness,
+                    model: model,
+                    sessionIndex: sessionIdx,
+                    session: session,
+                    timestamp: timestamp,
+                    input: input,
+                    output: output,
+                    cacheRead: cacheRead,
+                    cacheWrite: cacheWrite,
+                    cost: cost.isNaN ? nil : cost
+                )
+                try visit(event) {
+                    includeID ? EngineReader.hex(idBytes) : ""
+                }
             }
             guard reader.isAtEnd else { throw UsageEngineError.unreadable }
-            return (events, skipped)
+            return skipped
         }
+    }
+
+    /// Reads the format `write` in engine/src/main.rs documents.
+    init(_ data: Data) throws {
+        var events: [Event] = []
+        let skipped = try Self.stream(data, includeID: true) { raw, makeID in
+            events.append(Event(
+                id: try makeID(), harness: raw.harness, timestamp: raw.timestamp, model: raw.model,
+                session: raw.session, input: raw.input, output: raw.output,
+                cacheRead: raw.cacheRead, cacheWrite: raw.cacheWrite, cost: raw.cost))
+        }
+        self.events = events
+        self.skipped = skipped
     }
 }
 
@@ -185,14 +235,13 @@ private struct EngineReader {
         Int(clamping: try integer(UInt64.self))
     }
 
-    mutating func hex(_ length: Int) throws -> String {
-        let source = try take(length)
-        return String(unsafeUninitializedCapacity: length * 2) { text in
+    static func hex(_ source: UnsafeRawBufferPointer) -> String {
+        String(unsafeUninitializedCapacity: source.count * 2) { text in
             for (index, byte) in source.enumerated() {
                 text[index * 2] = Self.digit(byte >> 4)
                 text[index * 2 + 1] = Self.digit(byte & 15)
             }
-            return length * 2
+            return source.count * 2
         }
     }
 

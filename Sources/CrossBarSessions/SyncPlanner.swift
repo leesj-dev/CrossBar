@@ -157,10 +157,10 @@ public enum SyncPlanner {
             let isArchived = decideArchived(id, copies, memory)
             // The winner's content, with the archive flag decided above.
             let patch: Bool? = winner.copy.isArchived == isArchived ? nil : isArchived
-            let desired: Data
+            let desired: Digest256
             if let patch {
                 do {
-                    desired = SessionRecord.digest(of: try RecordJSON.withArchived(winner.copy.loadBytes(), patch))
+                    desired = Digest256.of(try RecordJSON.withArchived(winner.copy.loadBytes(), patch))
                 } catch is SessionRecord.ChangedSinceScan {
                     notes.append("\(id): changed while it was being read; left for the next pass")
                     continue
@@ -169,14 +169,14 @@ public enum SyncPlanner {
                     continue
                 }
             } else {
-                desired = winner.copy.digest
+                desired = winner.copy.digest256
             }
             // Only after the winner's bytes could be patched: a skipped session stays out of the consensus.
             if isArchived { archived.append(id) }
             for f in folders {
                 let mine = f.records[id]
                 if f.key == winner.key {
-                    if mine?.digest != desired {
+                    if mine?.digest256 != desired {
                         push(.overwrite(folder: f.key, id: id, from: winner.key, archived: patch), protected: protectedKeys.contains(f.key))
                     }
                     continue
@@ -188,7 +188,7 @@ public enum SyncPlanner {
                 if held[f.key]?.contains(id) == true { continue }
                 if mine == nil {
                     actions.append(.create(folder: f.key, id: id, from: winner.key, archived: patch))
-                } else if mine?.digest != desired {
+                } else if mine?.digest256 != desired {
                     push(.overwrite(folder: f.key, id: id, from: winner.key, archived: patch), protected: protectedKeys.contains(f.key))
                 }
             }

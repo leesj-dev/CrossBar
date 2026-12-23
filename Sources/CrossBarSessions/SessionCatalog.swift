@@ -1,4 +1,5 @@
 import CrossBarUsage
+import Darwin
 import Foundation
 import SQLite3
 
@@ -258,21 +259,47 @@ public struct SessionCatalog: Sendable {
         var archived: Bool
     }
 
+    private struct RawDesktopRecord: Decodable {
+        var sessionId: String
+        var cliSessionId: String?
+        var title: String?
+        var cwd: String?
+        var lastActivityAt: Double?
+        var isArchived: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case sessionId, cliSessionId, title, cwd, lastActivityAt, isArchived
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sessionId = try c.decode(String.self, forKey: .sessionId)
+            cliSessionId = try? c.decode(String.self, forKey: .cliSessionId)
+            title = try? c.decode(String.self, forKey: .title)
+            cwd = try? c.decode(String.self, forKey: .cwd)
+            lastActivityAt = try? c.decode(Double.self, forKey: .lastActivityAt)
+            isArchived = try? c.decode(Bool.self, forKey: .isArchived)
+        }
+    }
+
     /// The Desktop record in one `local_*.json` file. These files hold whole conversations (a few hundred
-    /// kilobytes each, thousands of them), so `desktopCache` keeps what each one yields.
+    /// kilobytes each, thousands of them), so we decode only the few metadata fields with `JSONDecoder`
+    /// (avoiding building an ObjC dictionary/array tree for the conversation body) and `desktopCache` keeps
+    /// what each one yields.
     private static func parseDesktopRecord(at url: URL) -> ParsedDesktopRecord? {
-        guard let data = try? Data(contentsOf: url),
-              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let sessionId = object["sessionId"] as? String else { return nil }
-        let at = (object["lastActivityAt"] as? NSNumber)?.doubleValue ?? 0
-        return ParsedDesktopRecord(
-            rawSessionID: sessionId, at: at,
-            record: DesktopRecord(
-                sessionID: nonEmpty(object["cliSessionId"] as? String) ?? sessionId,
-                title: nonEmpty(object["title"] as? String),
-                cwd: nonEmpty(object["cwd"] as? String),
-                lastActivity: Date(timeIntervalSince1970: at / 1000), path: url.path),
-            archived: (object["isArchived"] as? Bool) == true)
+        autoreleasepool {
+            guard let data = try? Data(contentsOf: url),
+                  let raw = try? JSONDecoder().decode(RawDesktopRecord.self, from: data) else { return nil }
+            let at = raw.lastActivityAt ?? 0
+            return ParsedDesktopRecord(
+                rawSessionID: raw.sessionId, at: at,
+                record: DesktopRecord(
+                    sessionID: nonEmpty(raw.cliSessionId) ?? raw.sessionId,
+                    title: nonEmpty(raw.title),
+                    cwd: nonEmpty(raw.cwd),
+                    lastActivity: Date(timeIntervalSince1970: at / 1000), path: url.path),
+                archived: raw.isArchived == true)
+        }
     }
 
     /// What each Desktop record file yielded, by path, valid while the file's modification date is unchanged.
@@ -285,11 +312,11 @@ public struct SessionCatalog: Sendable {
         private let lock = NSLock()
         private var entries: [String: Entry] = [:]
 
-        func parsed(_ path: String, modified: Date, parse: () -> ParsedDesktopRecord?) -> ParsedDesktopRecord? {
-            if let entry = lock.withLock({ entries[path] }), entry.modified == modified { return entry.parsed }
+        func parsed(_ path: String, modified: Date, parse: () -> ParsedDesktopRecord?) -> (record: ParsedDesktopRecord?, didParse: Bool) {
+            if let entry = lock.withLock({ entries[path] }), entry.modified == modified { return (entry.parsed, false) }
             let parsed = parse()
             lock.withLock { entries[path] = Entry(modified: modified, parsed: parsed) }
-            return parsed
+            return (parsed, true)
         }
 
         func keep(_ paths: Set<String>) {
@@ -304,7 +331,7 @@ public struct SessionCatalog: Sendable {
         var files: [(url: URL, modified: Date)] = []
         for account in subdirectories(of: sources.desktopSessionsRoot, fm) {
             for org in subdirectories(of: account, fm) {
-                let items = (try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: nil)) ?? []
+                let items = (try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
                 for file in items where file.lastPathComponent.hasPrefix("local_") && file.pathExtension == "json" {
                     files.append((file, modificationDate(file)))
                 }
@@ -312,10 +339,13 @@ public struct SessionCatalog: Sendable {
         }
         let picked = maxFiles.map { newest(files, count: $0) } ?? files
         var newestByID: [String: (record: DesktopRecord, at: Double, archived: Bool)] = [:]  // by the record's own sessionId
+        var parsedCount = 0
         for file in picked {
-            guard let parsed = desktopCache.parsed(file.url.path, modified: file.modified, parse: {
+            let outcome = desktopCache.parsed(file.url.path, modified: file.modified, parse: {
                 Self.parseDesktopRecord(at: file.url)
-            }) else { continue }
+            })
+            if outcome.didParse { parsedCount += 1 }
+            guard let parsed = outcome.record else { continue }
             let sessionId = parsed.rawSessionID
             if let existing = newestByID[sessionId],
                existing.at > parsed.at || (existing.at == parsed.at && existing.record.path < parsed.record.path) { continue }
@@ -323,6 +353,7 @@ public struct SessionCatalog: Sendable {
         }
         // Only the full walk sees every file, so only it may forget the ones that are gone.
         if maxFiles == nil { desktopCache.keep(Set(files.map(\.url.path))) }
+        if parsedCount >= 50 { malloc_zone_pressure_relief(nil, 0) }
         var archivedIDs = Set<String>()
         for (rawID, entry) in newestByID where entry.archived {
             archivedIDs.insert(rawID)

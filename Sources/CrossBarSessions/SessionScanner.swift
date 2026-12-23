@@ -1,11 +1,59 @@
 import CryptoKit
 import Foundation
 
+/// Inline 32-byte SHA-256 digest stored without heap allocation.
+public struct Digest256: Equatable, Hashable, Sendable {
+    public var a: UInt64
+    public var b: UInt64
+    public var c: UInt64
+    public var d: UInt64
+
+    public init(_ data: Data) {
+        assert(data.count == 32)
+        (a, b, c, d) = data.withUnsafeBytes { raw in
+            (raw.loadUnaligned(fromByteOffset: 0, as: UInt64.self),
+             raw.loadUnaligned(fromByteOffset: 8, as: UInt64.self),
+             raw.loadUnaligned(fromByteOffset: 16, as: UInt64.self),
+             raw.loadUnaligned(fromByteOffset: 24, as: UInt64.self))
+        }
+    }
+
+    public static func of(_ bytes: Data) -> Digest256 {
+        let hash = SHA256.hash(data: bytes)
+        return hash.withUnsafeBytes { raw in
+            Digest256(
+                a: raw.loadUnaligned(fromByteOffset: 0, as: UInt64.self),
+                b: raw.loadUnaligned(fromByteOffset: 8, as: UInt64.self),
+                c: raw.loadUnaligned(fromByteOffset: 16, as: UInt64.self),
+                d: raw.loadUnaligned(fromByteOffset: 24, as: UInt64.self)
+            )
+        }
+    }
+
+    private init(a: UInt64, b: UInt64, c: UInt64, d: UInt64) {
+        self.a = a; self.b = b; self.c = c; self.d = d
+    }
+
+    public var data: Data {
+        var copy = self
+        return withUnsafeBytes(of: &copy) { Data($0) }
+    }
+}
+
 public struct SessionRecord: Equatable, Sendable {
     public var id: String
-    public var file: URL
-    /// SHA-256 of the file's bytes, so copies are compared without keeping every record in memory.
-    public var digest: Data
+    /// Stored as a path string rather than `URL` to avoid retaining `NSURL` + `_FileCache` per record.
+    public var path: String
+    public var file: URL {
+        get { URL(fileURLWithPath: path) }
+        set { path = newValue.path }
+    }
+    /// Inline SHA-256 of the file's bytes, so copies are compared without heap-allocating `Data` per record.
+    public var digest256: Digest256
+    public var digest: Data {
+        get { digest256.data }
+        set { digest256 = Digest256(newValue) }
+    }
     /// The bytes, only for a record built in memory; a scanned record reads its file when the bytes are needed.
     public var contents: Data?
     public var size: Int
@@ -14,13 +62,13 @@ public struct SessionRecord: Equatable, Sendable {
     public var isArchived: Bool
 
     public init(id: String, file: URL, bytes: Data, size: Int, mtimeMs: Double, lastActivityAt: Double, isArchived: Bool) {
-        self.init(id: id, file: file, digest: Self.digest(of: bytes), contents: bytes, size: size,
+        self.init(id: id, path: file.path, digest256: .of(bytes), contents: bytes, size: size,
                   mtimeMs: mtimeMs, lastActivityAt: lastActivityAt, isArchived: isArchived)
     }
 
-    init(id: String, file: URL, digest: Data, contents: Data?, size: Int, mtimeMs: Double, lastActivityAt: Double,
-         isArchived: Bool) {
-        self.id = id; self.file = file; self.digest = digest; self.contents = contents; self.size = size
+    init(id: String, path: String, digest256: Digest256, contents: Data?, size: Int, mtimeMs: Double,
+         lastActivityAt: Double, isArchived: Bool) {
+        self.id = id; self.path = path; self.digest256 = digest256; self.contents = contents; self.size = size
         self.mtimeMs = mtimeMs; self.lastActivityAt = lastActivityAt; self.isArchived = isArchived
     }
 
@@ -33,8 +81,8 @@ public struct SessionRecord: Equatable, Sendable {
     /// The bytes the scan saw. Throws `ChangedSinceScan` when the file no longer holds them.
     public func loadBytes() throws -> Data {
         if let contents { return contents }
-        let bytes = try Data(contentsOf: file)
-        guard Self.digest(of: bytes) == digest else { throw ChangedSinceScan() }
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+        guard Digest256.of(bytes) == digest256 else { throw ChangedSinceScan() }
         return bytes
     }
 }
@@ -205,8 +253,7 @@ public enum SessionScanner {
         // JSONSerialization autoreleases what it builds, and a pass is one long call with no run loop turn
         // to drain it, so without a pool of its own a full scan holds every parsed record at once.
         new.parsed += 1
-        let file = dir.appendingPathComponent(name)
-        let outcome = autoreleasepool { parseRecord(file, id: id, st: st) }
+        let outcome = autoreleasepool { parseRecord(path: path, id: id, st: st) }
         switch outcome {
         case .record(let r): new.entries[path] = (signature, .record(r))
         // An unreadable file may become readable without being rewritten, so only content verdicts are kept.
@@ -216,10 +263,27 @@ public enum SessionScanner {
         return outcome
     }
 
-    private static func parseRecord(_ file: URL, id: String, st: stat) -> Outcome {
+    private struct RawSessionRecord: Decodable {
+        var sessionId: String?
+        var lastActivityAt: Double?
+        var isArchived: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case sessionId, lastActivityAt, isArchived
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sessionId = try? c.decode(String.self, forKey: .sessionId)
+            lastActivityAt = try? c.decode(Double.self, forKey: .lastActivityAt)
+            isArchived = try? c.decode(Bool.self, forKey: .isArchived)
+        }
+    }
+
+    private static func parseRecord(path: String, id: String, st: stat) -> Outcome {
         let bytes: Data
         do {
-            bytes = try Data(contentsOf: file)
+            bytes = try Data(contentsOf: URL(fileURLWithPath: path))
         } catch let error as NSError {
             let posix = (error.userInfo[NSUnderlyingErrorKey] as? NSError).map { Int32($0.code) }
             if error.code == NSFileReadNoSuchFileError || posix == ENOENT { return .gone }
@@ -227,19 +291,21 @@ public enum SessionScanner {
         } catch {
             return .invalid("unreadable:unknown")
         }
-        guard let parsed = try? JSONSerialization.jsonObject(with: bytes, options: [.fragmentsAllowed]) else {
+        let raw: RawSessionRecord
+        do {
+            raw = try JSONDecoder().decode(RawSessionRecord.self, from: bytes)
+        } catch DecodingError.typeMismatch(_, let context) where context.codingPath.isEmpty {
+            return .invalid("not-object")
+        } catch {
             return .invalid("bad-json")
         }
-        guard let object = parsed as? [String: Any] else { return .invalid("not-object") }
-        guard object["sessionId"] as? String == id else { return .invalid("id-mismatch") }
+        guard raw.sessionId == id else { return .invalid("id-mismatch") }
         let ts = st.st_mtimespec
-        let activity = object["lastActivityAt"] as? NSNumber
-        let archived = object["isArchived"] as? NSNumber
         return .record(SessionRecord(
-            id: id, file: file, digest: SessionRecord.digest(of: bytes), contents: nil, size: bytes.count,
+            id: id, path: path, digest256: .of(bytes), contents: nil, size: bytes.count,
             mtimeMs: Double(ts.tv_sec) * 1000 + Double(ts.tv_nsec) / 1_000_000,
-            lastActivityAt: activity.flatMap { isBool($0) ? nil : $0.doubleValue } ?? 0,
-            isArchived: archived.map { isBool($0) && $0.boolValue } ?? false
+            lastActivityAt: raw.lastActivityAt ?? 0,
+            isArchived: raw.isArchived ?? false
         ))
     }
 
