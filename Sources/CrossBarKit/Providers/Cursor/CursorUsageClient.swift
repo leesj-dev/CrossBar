@@ -1,5 +1,27 @@
 import Foundation
 
+extension CursorLogin {
+    /// Cursor's access token is a 60-day JWT that is also its refresh token, so the sign-in dies at that
+    /// JWT's `exp`. Refreshing a week early keeps the account alive when the Mac is off around expiry.
+    static let renewalLead: TimeInterval = 7 * 86_400
+
+    /// Trades the refresh token at `/oauth/token` for a new 60-day access token. Cursor answers with
+    /// `access_token` and no `refresh_token`; the new JWT then works as the next refresh token, the same
+    /// way the login poll pairs them. `shouldLogout` means Cursor ended the session.
+    static func refresh(_ refreshToken: String, http: any HTTPClient, now: Date) async throws -> OAuthGrant {
+        let response = try await LoginHTTP.postJSON(CursorUsageClient.refreshURL, fields: [
+            "grant_type": "refresh_token",
+            "client_id": CursorUsageClient.clientID,
+            "refresh_token": refreshToken
+        ], using: http)
+        if ProviderParse.jsonObject(response.body)?["shouldLogout"] as? Bool == true { throw ProviderError.signInExpired(.cursor) }
+        let token = try OAuthTokenResponse(renewal: response, kind: .cursor)
+        return OAuthGrant(
+            accessToken: token.accessToken, refreshToken: token.refreshToken ?? token.accessToken,
+            expiresAt: ProviderParse.jwtExpiry(token.accessToken))
+    }
+}
+
 struct CursorSession: Equatable, Sendable {
     var userID: String
     var sessionToken: String
@@ -20,14 +42,6 @@ struct CursorUsageClient: Sendable {
     static let clientID = "KbZUR41cY7W6zRSdpSUJ7I7mLYBKOCmB"
 
     var http: any HTTPClient
-
-    func refreshToken(_ refreshToken: String) async throws -> HTTPResponse {
-        try await LoginHTTP.postJSON(Self.refreshURL, fields: [
-            "grant_type": "refresh_token",
-            "client_id": Self.clientID,
-            "refresh_token": refreshToken
-        ], using: http)
-    }
 
     func fetchUsage(accessToken: String) async throws -> HTTPResponse {
         try await connectPost(Self.usageURL, accessToken: accessToken)

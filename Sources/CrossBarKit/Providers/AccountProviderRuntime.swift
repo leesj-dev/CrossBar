@@ -172,10 +172,11 @@ final class AccountProviderRuntime: ProviderRuntime {
 
     func freshTokens(
         _ credential: AccountCredential,
-        grant: @escaping @Sendable (String, any HTTPClient, Date) async throws -> OAuthGrant
+        grant: @escaping @Sendable (String, any HTTPClient, Date) async throws -> OAuthGrant,
+        renewWithin: TimeInterval = OAuthTokens.refreshMargin
     ) async throws -> OAuthTokens {
         guard case .oauth(let tokens) = credential else { throw ProviderError.invalidResponse }
-        guard tokens.needsRefresh(at: now()), let expiresAt = tokens.expiresAt else { return tokens }
+        guard tokens.needsRefresh(at: now(), within: renewWithin), let expiresAt = tokens.expiresAt else { return tokens }
         guard !earlyRenewalIsHeld(expiresAt: expiresAt) else { return tokens }
         do {
             return try await renewedTokens(tokens, grant: grant)
@@ -186,18 +187,20 @@ final class AccountProviderRuntime: ProviderRuntime {
         }
     }
 
-    /// The usage read with the sign-in renewed once when the provider refuses the access token (401):
-    /// a token whose expiry the login never reported, or one the provider cut short, is renewed through
-    /// the account's own refresh token and the read retried; a second 401 is the expired sign-in. No
-    /// other answer renews.
+    /// The usage read with the sign-in renewed once when the provider refuses the access token (401, or
+    /// what `renewsOn` accepts): a token whose expiry the login never reported, or one the provider cut
+    /// short, is renewed through the account's own refresh token and the read retried; a second refusal is
+    /// the expired sign-in. No other answer renews.
     func authorizedRead(
         _ credential: AccountCredential,
         grant: @escaping @Sendable (String, any HTTPClient, Date) async throws -> OAuthGrant,
+        renewWithin: TimeInterval = OAuthTokens.refreshMargin,
+        renewsOn: (HTTPResponse) -> Bool = { $0.statusCode == 401 },
         read: (OAuthTokens) async throws -> HTTPResponse
     ) async throws -> (tokens: OAuthTokens, response: HTTPResponse) {
-        var tokens = try await freshTokens(credential, grant: grant)
+        var tokens = try await freshTokens(credential, grant: grant, renewWithin: renewWithin)
         var response = try await read(tokens)
-        guard response.statusCode == 401, tokens.refreshToken != nil else { return (tokens, response) }
+        guard renewsOn(response), tokens.refreshToken != nil else { return (tokens, response) }
         AppLog.debug(.auth, "\(account.cardID) usage read unauthorized; renewing the sign-in once")
         tokens = try await renewedTokens(tokens, grant: grant)
         response = try await read(tokens)
@@ -283,14 +286,21 @@ final class AccountProviderRuntime: ProviderRuntime {
     }
 
     private func refreshCursor(_ credential: AccountCredential) async throws -> ProviderUsage {
-        var tokens = try await cursorTokens(credential)
+        guard case .oauth(var stored) = credential else { throw ProviderError.invalidResponse }
+        let hadExpiry = stored.expiresAt != nil
+        stored.expiresAt = stored.expiresAt ?? ProviderParse.jwtExpiry(stored.accessToken)
         let client = CursorUsageClient(http: http)
-        var usageResponse = try await client.fetchUsage(accessToken: tokens.accessToken)
-        if ProviderError.isAuthFailure(usageResponse) {
-            tokens = try await refreshCursorTokens(tokens)
-            usageResponse = try await client.fetchUsage(accessToken: tokens.accessToken)
+        let (tokens, response) = try await authorizedRead(
+            .oauth(stored), grant: CursorLogin.refresh, renewWithin: CursorLogin.renewalLead,
+            renewsOn: ProviderError.isAuthFailure
+        ) { tokens in
+            try await client.fetchUsage(accessToken: tokens.accessToken)
         }
-        let usage = try ProviderError.requireSuccessJSON(usageResponse, kind: .cursor)
+        // A renewal saves its own tokens; otherwise the expiry read from the JWT is saved here.
+        if !hadExpiry, tokens.expiresAt != nil, tokens.accessToken == stored.accessToken {
+            try await replaceCredential(.oauth(tokens))
+        }
+        let usage = try ProviderError.requireSuccessJSON(response, kind: .cursor)
         return try await cursorUsage(usage, client: client, accessToken: tokens.accessToken)
     }
 

@@ -135,6 +135,22 @@ final class CursorTokenRefreshTests: XCTestCase {
         try assertRefreshedAndSaved(harness)
     }
 
+    func testConcurrentReadsSendTheRefreshTokenOnce() async throws {
+        let harness = try harness(
+            stored: OAuthTokens(accessToken: Self.oldToken, refreshToken: Self.oldToken, expiresAt: Self.expiry),
+            now: Self.expiry.addingTimeInterval(-86_400),
+            refresh: Self.refreshed,
+            acceptedTokens: [Self.newToken]
+        )
+
+        async let first = harness.runtime.refresh()
+        async let second = harness.runtime.refresh()
+        _ = try await [first.get(), second.get()]
+
+        XCTAssertEqual(harness.refreshRequests.count, 1)
+        try assertRefreshedAndSaved(harness)
+    }
+
     func testFailedRefreshOfExpiredTokenReadsAsExpiredSignIn() async throws {
         let harness = try harness(
             stored: OAuthTokens(accessToken: Self.oldToken, refreshToken: Self.oldToken),
