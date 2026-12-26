@@ -135,7 +135,9 @@ public actor SessionSyncEngine {
 
         let keys = scanned.folders.map(\.key)
         let active = running ? ClaudeLog.currentIdentity(log: paths.mainLog) : nil
-        let guarded = ActiveFolder.protectedKeys(running: running, active: active, folderKeys: keys)
+        let signedIn = running ? paths.appConfig.flatMap { ClaudeLog.signedInAccount(config: $0) } : nil
+        let guarded = ActiveFolder.protectedKeys(running: running, active: active, signedInAccount: signedIn,
+                                                 folderKeys: keys)
         let plan = SyncPlanner.plan(folders: scanned.folders, state: state, protectedKeys: guarded,
                                     now: atMs, heldResolution: heldResolution)
         summary.deferred = plan.deferred.count

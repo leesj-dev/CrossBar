@@ -17,6 +17,14 @@ public enum ClaudeLog {
     private static let pattern = try! NSRegularExpression(
         pattern: #"\[LocalSessionManager\] Initialization succeeded — accountId=([0-9a-f-]{36}), orgId=([0-9a-f-]{36})"#)
 
+    /// The account named in Claude's settings file, `config.json`; nil when it can't be read.
+    public static func signedInAccount(config: URL) -> String? {
+        guard let data = try? Data(contentsOf: config),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let account = object["lastKnownAccountUuid"] as? String, !account.isEmpty else { return nil }
+        return account
+    }
+
     /// The last initialization line wins.
     public static func identity(in text: String) -> ClaudeIdentity? {
         let range = NSRange(text.startIndex..., in: text)

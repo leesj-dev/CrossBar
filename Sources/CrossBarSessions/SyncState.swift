@@ -57,6 +57,8 @@ public struct SyncState: Codable, Equatable, Sendable {
 public struct SessionSyncPaths: Sendable {
     public var sessionsRoot: URL
     public var mainLog: URL
+    /// Claude's `config.json`, which names the signed-in account when the log can't.
+    public var appConfig: URL?
     public var stateDir: URL
 
     public var stateFile: URL { stateDir.appendingPathComponent("state.json") }
@@ -65,8 +67,9 @@ public struct SessionSyncPaths: Sendable {
     public var backupsDir: URL { stateDir.appendingPathComponent("backups", isDirectory: true) }
     public var trashDir: URL { stateDir.appendingPathComponent("trash", isDirectory: true) }
 
-    public init(sessionsRoot: URL, mainLog: URL, stateDir: URL) {
+    public init(sessionsRoot: URL, mainLog: URL, stateDir: URL, appConfig: URL? = nil) {
         self.sessionsRoot = sessionsRoot; self.mainLog = mainLog; self.stateDir = stateDir
+        self.appConfig = appConfig
     }
 
     public static func standard(home: URL) -> SessionSyncPaths {
@@ -75,7 +78,8 @@ public struct SessionSyncPaths: Sendable {
         return SessionSyncPaths(
             sessionsRoot: support.appendingPathComponent("Claude/claude-code-sessions", isDirectory: true),
             mainLog: library.appendingPathComponent("Logs/Claude/main.log"),
-            stateDir: support.appendingPathComponent("CrossBar/session-sync", isDirectory: true))
+            stateDir: support.appendingPathComponent("CrossBar/session-sync", isDirectory: true),
+            appConfig: support.appendingPathComponent("Claude/config.json"))
     }
 }
 

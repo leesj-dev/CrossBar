@@ -16,4 +16,22 @@ final class ActiveFolderTests: XCTestCase {
     func test_everyFolderIsProtectedWhenActiveUnknown() {
         XCTAssertEqual(ActiveFolder.protectedKeys(running: true, active: nil, folderKeys: keys), Set(keys))
     }
+
+    func test_signedInAccountStandsInForAMissingLog() {
+        let other = "\(SessionsFixture.acctA)/second-org"
+        XCTAssertEqual(ActiveFolder.protectedKeys(running: true, active: nil, signedInAccount: SessionsFixture.acctA,
+                                                  folderKeys: keys + [other]),
+                       [SessionsFixture.keyA, other])
+    }
+
+    func test_everyFolderIsProtectedWhenTheSignedInAccountHasNone() {
+        XCTAssertEqual(ActiveFolder.protectedKeys(running: true, active: nil, signedInAccount: "unknown",
+                                                  folderKeys: keys), Set(keys))
+    }
+
+    func test_bothAccountsAreProtectedWhenLogAndSettingsDisagree() {
+        let account = String(SessionsFixture.keyB.prefix { $0 != "/" })
+        XCTAssertEqual(ActiveFolder.protectedKeys(running: true, active: active, signedInAccount: account,
+                                                  folderKeys: keys), Set(keys))
+    }
 }

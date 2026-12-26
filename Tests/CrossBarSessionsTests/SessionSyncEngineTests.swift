@@ -97,6 +97,22 @@ final class SessionSyncEngineTests: XCTestCase {
         func next() -> Date { lock.lock(); defer { lock.unlock() }; ms += 1000; return Date(timeIntervalSince1970: ms / 1000) }
     }
 
+    func test_aDeletedLogStillLetsOtherAccountsCatchUp() async throws {
+        let config = base.appendingPathComponent("config.json")
+        try Data("{\"lastKnownAccountUuid\":\"\(acctA)\"}".utf8).write(to: config)
+        paths.appConfig = config
+        try write(keyA, sid(1), title: "new", activity: 2000)
+        try write(keyB, sid(1), title: "old", activity: 1000)
+        try write(keyB, sid(2), title: "new", activity: 2000)
+        try write(keyA, sid(2), title: "old", activity: 1000)
+
+        let summary = await engine(running: true).runPass()
+
+        XCTAssertEqual(try title(keyB, sid(1)), "new")
+        XCTAssertEqual(try title(keyA, sid(2)), "old", "the signed-in account's folder waits")
+        XCTAssertEqual(summary.deferred, 1)
+    }
+
     private func backups() -> [String] {
         ((try? fm.contentsOfDirectory(atPath: paths.backupsDir.path)) ?? []).sorted()
     }
