@@ -55,6 +55,9 @@ final class SessionSyncStore {
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var lastChange: Date?
     @ObservationIgnored private var watcher: DirectoryWatcher?
+    @ObservationIgnored private let localStorage: URL?
+    @ObservationIgnored private var markWatcher: DirectoryWatcher?
+    @ObservationIgnored private var markTask: Task<Void, Never>?
     @ObservationIgnored private var periodicTask: Task<Void, Never>?
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     /// The last pass asked for; the next one starts after it.
@@ -66,7 +69,7 @@ final class SessionSyncStore {
     @ObservationIgnored private var settleTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let minimumSyncingDisplay: Duration
 
-    init(engine: SessionSyncEngine, sessionsRoot: URL, defaults: UserDefaults = .standard,
+    init(engine: SessionSyncEngine, sessionsRoot: URL, localStorage: URL? = nil, defaults: UserDefaults = .standard,
          // The watcher reports changes as they happen; the periodic pass only covers what it cannot see
          // (a folder that did not exist when watching began), so it need not run often.
          interval: Duration = .seconds(60), debounce: Duration = .seconds(1),
@@ -74,6 +77,7 @@ final class SessionSyncStore {
          minimumSyncingDisplay: Duration = .milliseconds(800)) {
         self.engine = engine
         self.sessionsRoot = sessionsRoot
+        self.localStorage = localStorage
         self.defaults = defaults
         self.interval = interval
         self.debounce = debounce
@@ -92,6 +96,14 @@ final class SessionSyncStore {
         }
         self.watcher = watcher
         watcher.start()
+        if let localStorage {
+            // Claude empties this when the account changes, so a mark is read soon after it is made.
+            let marks = DirectoryWatcher(url: localStorage, latency: 0.5) { [weak self] in
+                Task { @MainActor in self?.storageChanged() }
+            }
+            markWatcher = marks
+            marks.start()
+        }
         periodicTask = Task { [weak self, interval] in
             while !Task.isCancelled {
                 await self?.runNow()
@@ -104,6 +116,10 @@ final class SessionSyncStore {
     func stop() {
         watcher?.stop()
         watcher = nil
+        markWatcher?.stop()
+        markWatcher = nil
+        markTask?.cancel()
+        markTask = nil
         periodicTask?.cancel()
         periodicTask = nil
         debounceTask?.cancel()
@@ -118,6 +134,17 @@ final class SessionSyncStore {
             guard !Task.isCancelled, let self else { return }
             self.debounceTask = nil
             await self.runNow()
+        }
+    }
+
+    /// The storage changes far more often than a session is marked, so only a new mark costs a pass.
+    private func storageChanged() {
+        guard markWatcher != nil, markTask == nil else { return }
+        markTask = Task { [weak self, debounce] in
+            try? await Task.sleep(for: debounce)
+            guard !Task.isCancelled, let self else { return }
+            self.markTask = nil
+            if await self.engine.noteAcknowledgements() { await self.runNow() }
         }
     }
 

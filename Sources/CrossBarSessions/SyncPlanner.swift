@@ -28,10 +28,13 @@ public struct SyncPlan: Equatable, Sendable {
     public var held: [String: [String]]
     public var notes: [String]
     public var archived: [String]
+    /// Sessions whose records are written as marked completed.
+    public var acknowledged: Set<String>
 
     public init(abort: String? = nil, actions: [SyncAction] = [], deferred: [SyncAction] = [],
                 tombstones: [String: Double] = [:], held: [String: [String]] = [:],
-                notes: [String] = [], archived: [String] = []) {
+                notes: [String] = [], archived: [String] = [], acknowledged: Set<String> = []) {
+        self.acknowledged = acknowledged
         self.abort = abort; self.actions = actions; self.deferred = deferred
         self.tombstones = tombstones; self.held = held; self.notes = notes; self.archived = archived
     }
@@ -139,6 +142,7 @@ public enum SyncPlanner {
 
         let memory = Memory(state)
         var archived: [String] = []
+        var acknowledged: Set<String> = []
         let ids = Set(folders.flatMap { $0.records.keys }).sorted()
         for id in ids {
             if tombstones[id] != nil {
@@ -157,10 +161,15 @@ public enum SyncPlanner {
             let isArchived = decideArchived(id, copies, memory)
             // The winner's content, with the archive flag decided above.
             let patch: Bool? = winner.copy.isArchived == isArchived ? nil : isArchived
+            // Marked completed, yet the record to be kept still says it waits.
+            let acknowledge = winner.copy.waitingSince.map { (state.acknowledged?[id] ?? -.infinity) >= $0 } ?? false
             let desired: Digest256
-            if let patch {
+            if patch != nil || acknowledge {
                 do {
-                    desired = Digest256.of(try RecordJSON.withArchived(winner.copy.loadBytes(), patch))
+                    var bytes = try winner.copy.loadBytes()
+                    if let patch { bytes = try RecordJSON.withArchived(bytes, patch) }
+                    if acknowledge { bytes = try RecordJSON.acknowledged(bytes) }
+                    desired = Digest256.of(bytes)
                 } catch is SessionRecord.ChangedSinceScan {
                     notes.append("\(id): changed while it was being read; left for the next pass")
                     continue
@@ -173,6 +182,7 @@ public enum SyncPlanner {
             }
             // Only after the winner's bytes could be patched: a skipped session stays out of the consensus.
             if isArchived { archived.append(id) }
+            if acknowledge { acknowledged.insert(id) }
             for f in folders {
                 let mine = f.records[id]
                 if f.key == winner.key {
@@ -212,6 +222,6 @@ public enum SyncPlanner {
         }
 
         return SyncPlan(abort: nil, actions: actions, deferred: deferred, tombstones: tombstones,
-                        held: held, notes: notes, archived: archived)
+                        held: held, notes: notes, archived: archived, acknowledged: acknowledged)
     }
 }

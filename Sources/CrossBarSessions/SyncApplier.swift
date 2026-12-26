@@ -12,12 +12,14 @@ public enum SyncApplier {
     private struct Failure: Error { var message: String }
 
     /// Applies the actions one by one; a failure or a skip on one never stops the rest.
-    public static func apply(_ actions: [SyncAction], scan: SessionScan, paths: SessionSyncPaths, stamp: String) -> SyncResults {
+    public static func apply(_ actions: [SyncAction], scan: SessionScan, paths: SessionSyncPaths, stamp: String,
+                             acknowledged: Set<String> = []) -> SyncResults {
         let byKey = Dictionary(scan.folders.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         var results = SyncResults()
         for action in actions {
             do {
-                if let reason = try applyOne(action, byKey: byKey, paths: paths, stamp: stamp) {
+                if let reason = try applyOne(action, byKey: byKey, paths: paths, stamp: stamp,
+                                             acknowledged: acknowledged) {
                     results.skipped.append((action, reason))
                 } else {
                     results.done.append(action)
@@ -42,7 +44,7 @@ public enum SyncApplier {
     // MARK: - one action
 
     private static func applyOne(_ action: SyncAction, byKey: [String: SessionFolder], paths: SessionSyncPaths,
-                                 stamp: String) throws -> String? {
+                                 stamp: String, acknowledged: Set<String>) throws -> String? {
         guard let folder = byKey[action.folder] else { throw Failure(message: "unknown folder") }
         switch action {
         case .hint(_, let ids):
@@ -75,7 +77,8 @@ public enum SyncApplier {
             } catch is SessionRecord.ChangedSinceScan {
                 return "source-changed-since-scan"
             }
-            let bytes = try archived.map { try RecordJSON.withArchived(source, $0) } ?? source
+            var bytes = try archived.map { try RecordJSON.withArchived(source, $0) } ?? source
+            if acknowledged.contains(id) { bytes = try RecordJSON.acknowledged(bytes) }
             do {
                 try place(bytes, mtimeMs: winner.mtimeMs, at: target, paths: paths, exclusive: exclusive)
             } catch let error as POSIXError where exclusive && error.code == .EEXIST {

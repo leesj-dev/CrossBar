@@ -60,6 +60,8 @@ public actor SessionSyncEngine {
     static let reliefAfterParsing = 50
     /// What the last pass read, so a pass reads only the record files that changed since.
     private var scanCache = SessionScanCache()
+    /// Marked-completed times read from Claude that no pass has stored yet: Claude may drop them first.
+    private var seenAcknowledgements: [String: Double] = [:]
 
     public init(paths: SessionSyncPaths, isClaudeRunning: @escaping @Sendable () async -> Bool,
                 now: @escaping @Sendable () -> Date = Date.init) {
@@ -102,6 +104,18 @@ public actor SessionSyncEngine {
         }
     }
 
+    /// Reads what Claude has marked as completed, without a pass. True when there is something new, which
+    /// the next pass writes into the records.
+    public func noteAcknowledgements() -> Bool {
+        guard let directory = paths.localStorage else { return false }
+        var new = false
+        for (id, at) in ClaudeAcknowledgements.read(directory) where seenAcknowledgements[id] != at {
+            seenAcknowledgements[id] = at
+            new = true
+        }
+        return new
+    }
+
     /// `onPlan` hears, once the pass has decided and before it writes anything, what each folder is about to
     /// take, so a screen can show which accounts are catching up while the copies run. It is not called when
     /// the pass stops before deciding.
@@ -129,6 +143,14 @@ public actor SessionSyncEngine {
             return summary
         }
         summary.lastChange = Self.date(state.lastChange)
+        _ = noteAcknowledgements()
+        // Marks for sessions no folder holds any more are dropped.
+        let present = Set(scanned.folders.flatMap { $0.records.keys })
+        var marks = state.acknowledged ?? [:]
+        marks.merge(seenAcknowledgements) { _, latest in latest }
+        if !present.isEmpty { marks = marks.filter { present.contains($0.key) } }
+        var remembered = state
+        remembered.acknowledged = marks.isEmpty ? nil : marks
         // Reading many records (the first pass reads all of them, hundreds of megabytes) leaves the freed
         // pages with the process; hand them back so an idle menu bar app does not keep that peak.
         if scanned.parsedCount >= Self.reliefAfterParsing { malloc_zone_pressure_relief(nil, 0) }
@@ -138,7 +160,7 @@ public actor SessionSyncEngine {
         let signedIn = running ? paths.appConfig.flatMap { ClaudeLog.signedInAccount(config: $0) } : nil
         let guarded = ActiveFolder.protectedKeys(running: running, active: active, signedInAccount: signedIn,
                                                  folderKeys: keys)
-        let plan = SyncPlanner.plan(folders: scanned.folders, state: state, protectedKeys: guarded,
+        let plan = SyncPlanner.plan(folders: scanned.folders, state: remembered, protectedKeys: guarded,
                                     now: atMs, heldResolution: heldResolution)
         summary.deferred = plan.deferred.count
         summary.held = plan.held
@@ -165,13 +187,25 @@ public actor SessionSyncEngine {
         }
         let results = plan.actions.isEmpty
             ? SyncResults()
-            : SyncApplier.apply(plan.actions, scan: scanned, paths: paths, stamp: stamp)
+            : SyncApplier.apply(plan.actions, scan: scanned, paths: paths, stamp: stamp,
+                                acknowledged: plan.acknowledged)
         summary.changed = results.done.count
         // An action that failed or was skipped is retried by the next pass, so it still counts as pending.
         let unfinished = results.errors.map(\.action) + results.skipped.map(\.action)
         summary.folderProgress = FolderSyncProgress.tally(unfinished, deferred: plan.deferred)
         summary.errors = results.errors.map { "\(Self.name($0.action)) \($0.action.folder)/\(Self.id($0.action)): \($0.error)" }
         summary.notes += results.skipped.map { "\(Self.name($0.action)) \($0.action.folder)/\(Self.id($0.action)) skipped: \($0.reason)" }
+
+        var lists = state.lists ?? [:]
+        var listsWritten = 0
+        for list in SyncedList.all {
+            let outcome = ListSync.run(list, folders: scanned.folders, memory: lists[list.path] ?? ListMemory(),
+                                       protectedKeys: guarded, paths: paths, stamp: stamp)
+            lists[list.path] = outcome.memory
+            listsWritten += outcome.written
+            summary.errors += outcome.errors
+        }
+        summary.changed += listsWritten
 
         // What each folder held at scan time, adjusted by what we ourselves did. Anything the app
         // removes after the scan is then still "known" and is seen as a deletion next pass.
@@ -186,8 +220,9 @@ public actor SessionSyncEngine {
         }
         let next = SyncState(
             version: 1, known: known, tombstones: plan.tombstones, held: plan.held, firstBackup: firstBackup,
-            lastChange: results.done.isEmpty ? state.lastChange : atMs,
-            archive: ArchiveMemory(consensus: plan.archived, folders: Self.archivedAfter(scanned, results.done)))
+            lastChange: results.done.isEmpty && listsWritten == 0 ? state.lastChange : atMs,
+            archive: ArchiveMemory(consensus: plan.archived, folders: Self.archivedAfter(scanned, results.done)),
+            acknowledged: remembered.acknowledged, lists: lists)
         if next != state {
             do {
                 try next.save(paths)

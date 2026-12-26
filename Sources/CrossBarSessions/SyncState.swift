@@ -29,17 +29,25 @@ public struct SyncState: Codable, Equatable, Sendable {
     public var firstBackup: String?
     public var lastChange: Double?
     public var archive: ArchiveMemory?
+    /// Session id to the time (ms) up to which the user marked it completed. Kept here because Claude
+    /// forgets its own copy when the account changes.
+    public var acknowledged: [String: Double]?
+    /// By list path: the scheduled tasks and the task backlog, which are merged item by item.
+    public var lists: [String: ListMemory]?
 
     public static let empty = SyncState()
 
     public init(version: Int = 1, known: [String: [String]] = [:], tombstones: [String: Double] = [:],
                 held: [String: [String]] = [:], firstBackup: String? = nil, lastChange: Double? = nil,
-                archive: ArchiveMemory? = nil) {
+                archive: ArchiveMemory? = nil, acknowledged: [String: Double]? = nil,
+                lists: [String: ListMemory]? = nil) {
+        self.lists = lists
+        self.acknowledged = acknowledged
         self.version = version; self.known = known; self.tombstones = tombstones; self.held = held
         self.firstBackup = firstBackup; self.lastChange = lastChange; self.archive = archive
     }
 
-    private enum CodingKeys: String, CodingKey { case version, known, tombstones, held, firstBackup, lastChange, archive }
+    private enum CodingKeys: String, CodingKey { case version, known, tombstones, held, firstBackup, lastChange, archive, acknowledged, lists }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -50,6 +58,8 @@ public struct SyncState: Codable, Equatable, Sendable {
         firstBackup = try c.decodeIfPresent(String.self, forKey: .firstBackup)
         lastChange = try c.decodeIfPresent(Double.self, forKey: .lastChange)
         archive = try c.decodeIfPresent(ArchiveMemory.self, forKey: .archive)
+        acknowledged = try c.decodeIfPresent([String: Double].self, forKey: .acknowledged)
+        lists = try c.decodeIfPresent([String: ListMemory].self, forKey: .lists)
     }
 }
 
@@ -59,6 +69,8 @@ public struct SessionSyncPaths: Sendable {
     public var mainLog: URL
     /// Claude's `config.json`, which names the signed-in account when the log can't.
     public var appConfig: URL?
+    /// Claude's web local storage, which holds the sessions marked as completed.
+    public var localStorage: URL?
     public var stateDir: URL
 
     public var stateFile: URL { stateDir.appendingPathComponent("state.json") }
@@ -67,7 +79,9 @@ public struct SessionSyncPaths: Sendable {
     public var backupsDir: URL { stateDir.appendingPathComponent("backups", isDirectory: true) }
     public var trashDir: URL { stateDir.appendingPathComponent("trash", isDirectory: true) }
 
-    public init(sessionsRoot: URL, mainLog: URL, stateDir: URL, appConfig: URL? = nil) {
+    public init(sessionsRoot: URL, mainLog: URL, stateDir: URL, appConfig: URL? = nil,
+                localStorage: URL? = nil) {
+        self.localStorage = localStorage
         self.sessionsRoot = sessionsRoot; self.mainLog = mainLog; self.stateDir = stateDir
         self.appConfig = appConfig
     }
@@ -79,7 +93,8 @@ public struct SessionSyncPaths: Sendable {
             sessionsRoot: support.appendingPathComponent("Claude/claude-code-sessions", isDirectory: true),
             mainLog: library.appendingPathComponent("Logs/Claude/main.log"),
             stateDir: support.appendingPathComponent("CrossBar/session-sync", isDirectory: true),
-            appConfig: support.appendingPathComponent("Claude/config.json"))
+            appConfig: support.appendingPathComponent("Claude/config.json"),
+            localStorage: support.appendingPathComponent("Claude/Local Storage/leveldb", isDirectory: true))
     }
 }
 

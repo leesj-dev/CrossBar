@@ -170,6 +170,8 @@ While CrossBar runs, it watches the Claude desktop app's per-account session fol
 
 - A session that exists in one account is created in the others. When copies differ, the newest one wins.
 - Archiving or unarchiving a session in one account applies to the others.
+- Marking a session as completed (its "needs input" or "failed" dot) is kept across accounts. Claude itself forgets that mark for sessions on this Mac when the account changes, so CrossBar reads it and writes it into the session records.
+- Scheduled tasks and the suggested-task backlog are merged across accounts item by item, with each task's latest run time, so a task that ran in one account is not run again in another. Sidebar groups and unread marks stay per account.
 - Deleting a few sessions removes them from the others too. They are moved to `session-sync/trash/`, not erased. If more than 5 vanish from one account at once, CrossBar holds them, and the Sessions tab offers Delete Everywhere, which asks first, or Bring Back.
 - While Claude is running, new sessions are added to its open account right away. Existing records in that account are not overwritten or removed until Claude quits.
 - Before its first change, CrossBar copies the sessions folder to `session-sync/backups/`. If the folder layout is not what it expects, it stops and says so instead of guessing.

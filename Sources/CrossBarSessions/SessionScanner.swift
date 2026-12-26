@@ -60,14 +60,19 @@ public struct SessionRecord: Equatable, Sendable {
     public var mtimeMs: Double
     public var lastActivityAt: Double
     public var isArchived: Bool
+    /// When the record says the session waits for the user: the time (ms) an acknowledgement has to reach
+    /// to cover it. Nil when it asks for nothing.
+    public var waitingSince: Double?
 
-    public init(id: String, file: URL, bytes: Data, size: Int, mtimeMs: Double, lastActivityAt: Double, isArchived: Bool) {
+    public init(id: String, file: URL, bytes: Data, size: Int, mtimeMs: Double, lastActivityAt: Double, isArchived: Bool,
+                waitingSince: Double? = nil) {
         self.init(id: id, path: file.path, digest256: .of(bytes), contents: bytes, size: size,
-                  mtimeMs: mtimeMs, lastActivityAt: lastActivityAt, isArchived: isArchived)
+                  mtimeMs: mtimeMs, lastActivityAt: lastActivityAt, isArchived: isArchived, waitingSince: waitingSince)
     }
 
     init(id: String, path: String, digest256: Digest256, contents: Data?, size: Int, mtimeMs: Double,
-         lastActivityAt: Double, isArchived: Bool) {
+         lastActivityAt: Double, isArchived: Bool, waitingSince: Double? = nil) {
+        self.waitingSince = waitingSince
         self.id = id; self.path = path; self.digest256 = digest256; self.contents = contents; self.size = size
         self.mtimeMs = mtimeMs; self.lastActivityAt = lastActivityAt; self.isArchived = isArchived
     }
@@ -267,16 +272,32 @@ public enum SessionScanner {
         var sessionId: String?
         var lastActivityAt: Double?
         var isArchived: Bool?
+        var errorAt: Double?
+        var standingAskAt: Double?
+        var statusCategory: String?
 
         private enum CodingKeys: String, CodingKey {
-            case sessionId, lastActivityAt, isArchived
+            case sessionId, lastActivityAt, isArchived, errorAt, standingAsk, postTurnSummary
         }
+        private enum AskKeys: String, CodingKey { case at }
+        private enum SummaryKeys: String, CodingKey { case category = "status_category" }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             sessionId = try? c.decode(String.self, forKey: .sessionId)
             lastActivityAt = try? c.decode(Double.self, forKey: .lastActivityAt)
             isArchived = try? c.decode(Bool.self, forKey: .isArchived)
+            errorAt = try? c.decode(Double.self, forKey: .errorAt)
+            let ask = try? c.nestedContainer(keyedBy: AskKeys.self, forKey: .standingAsk)
+            standingAskAt = try? ask?.decode(Double.self, forKey: .at)
+            let summary = try? c.nestedContainer(keyedBy: SummaryKeys.self, forKey: .postTurnSummary)
+            statusCategory = try? summary?.decode(String.self, forKey: .category)
+        }
+
+        /// The same latest time the app records when the session is marked completed.
+        var waitingSince: Double? {
+            guard standingAskAt != nil || RecordJSON.waitingCategories.contains(statusCategory ?? "") else { return nil }
+            return max(lastActivityAt ?? 0, errorAt ?? 0, standingAskAt ?? 0)
         }
     }
 
@@ -305,7 +326,8 @@ public enum SessionScanner {
             id: id, path: path, digest256: .of(bytes), contents: nil, size: bytes.count,
             mtimeMs: Double(ts.tv_sec) * 1000 + Double(ts.tv_nsec) / 1_000_000,
             lastActivityAt: raw.lastActivityAt ?? 0,
-            isArchived: raw.isArchived ?? false
+            isArchived: raw.isArchived ?? false,
+            waitingSince: raw.waitingSince
         ))
     }
 

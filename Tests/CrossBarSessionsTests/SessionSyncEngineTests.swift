@@ -29,6 +29,53 @@ final class SessionSyncEngineTests: XCTestCase {
         try? fm.removeItem(at: base)
     }
 
+    // MARK: marked completed
+
+    private let waiting = "{\"status_category\":\"blocked\",\"status_detail\":\"needs you\"}"
+
+    private func category(_ key: String, _ id: String) throws -> String? {
+        (try object(key, id)["postTurnSummary"] as? [String: Any])?["status_category"] as? String
+    }
+
+    /// Stands in for Claude's local storage: the marks, or nothing once an account change emptied it.
+    private func store(_ marks: [String: Int]?) throws {
+        paths.localStorage = base.appendingPathComponent("leveldb")
+        try fm.createDirectory(at: paths.localStorage!, withIntermediateDirectories: true)
+        let acked = marks?.map { "\"\($0.key)\":\($0.value)" }.joined(separator: ",")
+        let value = acked.map { [UInt8(1)] + Array("{\"state\":{\"ackedAt\":{\($0)}},\"version\":0}".utf8) }
+        try LevelDBFixture.log([(ClaudeAcknowledgements.key, value)])
+            .write(to: paths.localStorage!.appendingPathComponent("000001.log"))
+    }
+
+    func test_aCompletedMarkOutlivesClaudeForgettingIt() async throws {
+        try write(keyA, sid(1), extra: ["postTurnSummary": waiting])
+        try write(keyB, sid(1), extra: ["postTurnSummary": waiting])
+        try writeLog(acctA, orgA)
+        try store([sid(1): 1000])
+        let engine = SessionSyncEngine(paths: paths, isClaudeRunning: { true })
+        let noticed = await engine.noteAcknowledgements()
+        XCTAssertTrue(noticed)
+
+        try store(nil) // the account changes before a pass has run
+        _ = await engine.runPass()
+
+        XCTAssertEqual(try category(keyB, sid(1)), "completed")
+        XCTAssertEqual(try category(keyA, sid(1)), "blocked", "the open account is left to Claude")
+        try writeLog(acctB, orgB)
+        _ = await engine.runPass()
+        XCTAssertEqual(try category(keyA, sid(1)), "completed")
+        XCTAssertEqual(try SyncState.load(paths).acknowledged, [sid(1): 1000])
+    }
+
+    func test_aMarkDoesNotCoverWorkThatCameAfterIt() async throws {
+        try write(keyA, sid(1), activity: 2000, extra: ["postTurnSummary": waiting])
+        try write(keyB, sid(1), activity: 2000, extra: ["postTurnSummary": waiting])
+        try store([sid(1): 1999])
+        _ = await SessionSyncEngine(paths: paths, isClaudeRunning: { false }).runPass()
+        XCTAssertEqual(try category(keyA, sid(1)), "blocked")
+        XCTAssertEqual(try category(keyB, sid(1)), "blocked")
+    }
+
     // MARK: helpers
 
     private func sid(_ n: Int) -> String {
