@@ -33,13 +33,14 @@ final class AddAccountFlow {
     private(set) var isFinished = false
     /// The Claude account just added, while the sheet offers to sign the Claude app in to it too.
     private(set) var claudeAppAccountName: String?
+    private var claudeAppIdentity: String?
 
     private let store: AccountStore
     private let openURL: (URL) -> Void
     private let login: (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin
     private let replaceCredential: @MainActor (AccountCredential, String) async throws -> Void
     private let claudeAppNeedsSignIn: @MainActor (_ identity: String) async -> Bool
-    private let openClaudeAppSignIn: @MainActor () async throws -> Void
+    private let openClaudeAppSignIn: @MainActor (_ identity: String) async throws -> Void
     private let accountSignedInAgain: Account?
     private var task: Task<Void, Never>?
     private var codeInput: AsyncStream<String>.Continuation?
@@ -52,7 +53,7 @@ final class AddAccountFlow {
         login: @escaping (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin = ProviderLoginCatalog.login(for:method:organization:domain:),
         replaceCredential: @escaping @MainActor (AccountCredential, String) async throws -> Void = { _, _ in },
         claudeAppNeedsSignIn: @escaping @MainActor (_ identity: String) async -> Bool = { _ in false },
-        openClaudeAppSignIn: @escaping @MainActor () async throws -> Void = {},
+        openClaudeAppSignIn: @escaping @MainActor (_ identity: String) async throws -> Void = { _ in },
         signingInAgainTo account: Account? = nil
     ) {
         self.store = store
@@ -220,6 +221,7 @@ final class AddAccountFlow {
             codeInput?.finish()
             codeInput = nil
             isWorking = false
+            claudeAppIdentity = identity
             claudeAppAccountName = account.label
         } else {
             finish()
@@ -227,12 +229,12 @@ final class AddAccountFlow {
     }
 
     func signInToClaudeApp() {
-        guard claudeAppAccountName != nil, !isWorking else { return }
+        guard let claudeAppIdentity, !isWorking else { return }
         errorMessage = nil
         isWorking = true
         task = Task {
             do {
-                try await openClaudeAppSignIn()
+                try await openClaudeAppSignIn(claudeAppIdentity)
                 finish()
             } catch {
                 isWorking = false

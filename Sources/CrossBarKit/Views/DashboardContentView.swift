@@ -24,6 +24,7 @@ struct DashboardContentView: View {
         }
         .scrollPosition($scrollPosition)
         .onChange(of: popover.dashboardTab) { scrollPosition.scrollTo(edge: .top) }
+        .onChange(of: popover.openAccountPage) { scrollPosition.scrollTo(edge: .top) }
     }
 
     /// The Models and Sessions tabs and the Cost card read only local history, so they show without any
@@ -42,6 +43,8 @@ struct DashboardContentView: View {
             ModelsTabView()
         case .sessions:
             SessionsTabView()
+        case .accounts:
+            AccountsTabView(reorderSpaceName: reorderSpaceName, reorderLift: $reorderLift)
         }
     }
 

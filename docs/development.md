@@ -15,6 +15,8 @@ Sources/CrossBarApp/       App entry point and the Sparkle updater (the only tar
 Sources/CrossBarKit/       Menu bar panel, tabs, settings, providers and stores
 Sources/CrossBarUsage/     Reads the engine's report and turns it into costs, models and sessions
 Sources/CrossBarSessions/  Claude desktop session list sync and the session catalog
+Sources/CrossBarSeats/     Which account each app on this Mac is signed in to, and changing it
+Sources/CrossBarFiles/     Private file helpers that CrossBarSeats and CrossBarSessions share
 Sources/CrossBarCLI/       The `crossbar` command line tool
 engine/                    Rust usage engine (`crossbar-engine`) built on tokscale-core
 script/                    Build, test, signing and release scripts
@@ -28,7 +30,7 @@ script/build_and_run.sh
 
 This builds CrossBar, stages a signed development app at `dist/CrossBar.app` and launches it.
 
-- The development build uses its own bundle identifier (`io.github.leesj-dev.crossbar.dev`), so it never touches an installed copy's settings or Keychain items.
+- The development build uses its own bundle identifier (`io.github.leesj-dev.crossbar.dev`), so it has its own settings and accounts. The sign-ins kept for changing accounts are shared with an installed copy, because both change the same apps: the Keychain service `io.github.leesj-dev.crossbar.saved-sign-ins` and the folder `~/Library/Application Support/CrossBar/SignIns`.
 - It is signed with an Apple Development identity if one is in the keychain, so permission grants survive rebuilds. Without one it is ad-hoc signed.
 - It never checks for updates.
 
@@ -47,6 +49,19 @@ runs the whole suite without letting test windows take the keyboard. `swift test
 `script/compare_chronicles.py` checks that CrossBar and a local checkout of [Chronicles](https://github.com/leesj-dev/Chronicles), a separate dashboard by the same author, count and price usage the same way. It is optional; neither app needs the other.
 
 `script/check_removed.sh` looks for code that the original port was meant to leave out. Some provider names it bans were later brought back on purpose, so it currently reports them.
+
+## Changing accounts
+
+`SeatController` in `CrossBarSeats` is the only code that changes the account of an app. It has one adapter per app, and one change runs at a time across every process, under the lock file `SignIns/.lock` that earlier versions use too.
+
+- `SeatController.live()` reaches this Mac's real sign-ins and stops a test that calls it. `AppContainer` has no default for its controller; tests pass `.isolated(home:)`, or one made of fake adapters.
+- `ChangeJournal` (`SignIns/.changes.json`) records a change before the first write and until its result has been checked: the app, the two account keys and the phase, nothing secret. An entry that is still there belongs to a change that was cut short or could not be undone. `SeatController` hands it to the adapter's `recover` at launch and before every save or change. Until that succeeds, the app's sign-in is neither saved nor replaced, and the reason is its `problem`. An entry that can't be read holds up only its own app; a file that can't be read holds up all of them until the user deletes it, as the message says. `recover` quits and opens no app, and replaces nothing CrossBar has no copy of.
+- Every save goes through `requireOneAccount`, which refuses a sign-in whose parts name two accounts, or whose session cookie or refresh token is the one saved for another account.
+- `SeatStore` is what the views use. At launch it lets the controller settle such a change, then moves the copies of earlier versions into the Keychain before it first looks at the apps, then saves the current sign-ins every five minutes and when the panel opens.
+- `SeatRows` turns the apps' states, the change plans and the accounts into what the Accounts tab shows, and `SeatChangeFlow` decides when a change is confirmed. Neither draws anything, so most of the tab is tested as data. `AccountsFixture` in the tests hosts the whole panel with made-up accounts.
+- macOS ties the saved copies to the app that made them, so the command line tool never opens them. `crossbar accounts` and `crossbar switch` ask the app through distributed notifications (`SeatsSignal`), as `crossbar refresh` does. Any process can see those, so they name accounts by key and never by address.
+- The app publishes two values in its settings for the tool: `crossbar.accountKeys.v1`, the key of each account id, and `crossbar.seats.v1`, the last state of the apps. Neither holds an email address or a credential.
+- An account key is the provider and the first 16 hex digits of the SHA-256 of the account's identity. An account without an identity, such as an API key's, gets a key made of this Mac's id and its own.
 
 ## Releasing
 

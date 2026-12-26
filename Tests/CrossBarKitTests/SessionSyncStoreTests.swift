@@ -115,7 +115,7 @@ final class SessionSyncStoreTests: XCTestCase {
     func test_syncMarkTooltips() {
         XCTAssertEqual(SessionSyncMark.tooltip(for: .syncing(count: 1, accounts: 1)), "Syncing 1 session to 1 Claude account…")
         XCTAssertEqual(SessionSyncMark.tooltip(for: .syncing(count: 40, accounts: 2)), "Syncing 40 sessions to 2 Claude accounts…")
-        XCTAssertEqual(SessionSyncMark.tooltip(for: .waiting(count: 3)), "3 session changes wait until you quit Claude or switch accounts.")
+        XCTAssertEqual(SessionSyncMark.tooltip(for: .waiting(count: 3)), "3 session changes wait until Claude quits or changes to another account.")
     }
 
     func test_unfamiliarLayoutShowsUnrecognized() async throws {

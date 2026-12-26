@@ -1,3 +1,4 @@
+import CrossBarSeats
 import SwiftUI
 
 struct DashboardProviderSection<Header: View, Account: View>: View {
@@ -83,60 +84,28 @@ struct DashboardAccountCaption: View {
     var plan: String?
     var status = AccountStatus()
     var hasSiblingAccounts = false
+    /// The apps signed in to the account, or to one it stands for. Empty while there is nothing to tell apart.
+    var apps: [SeatApp] = []
 
     @Environment(AccountRenameStore.self) private var renaming: AccountRenameStore?
-    @Environment(SwitchStore.self) private var switching: SwitchStore?
 
-    /// Claude Code, the Claude app or Codex on this Mac is signed in to this account.
-    private var isSignedInHere: Bool { switching?.isActive(account.accountIDs) ?? false }
-    /// The card a Switch button signs Claude Code and the Claude app, or Codex, in to.
-    private var switchTarget: String? { switching?.switchTarget(account.accountIDs) }
-    private var switchFailure: String? {
-        guard let failure = switching?.failure, account.accountIDs.contains(failure.accountID) else { return nil }
-        return failure.message
-    }
-    private var switchesSignIn: Bool { isSignedInHere || switchTarget != nil || switchFailure != nil }
-
-    /// A sole default-named account sits under its provider's name. Siblings need separate drag handles. An
-    /// account marked as signed in, or offering Switch, names itself beside the mark or button.
+    /// A sole default-named account sits under its provider's name. Siblings need separate drag handles.
     private var showsName: Bool {
         hasSiblingAccounts || account.provider.labelBesideName != nil || renaming?.edit?.providerID == account.id
-            || switchesSignIn
     }
 
     @ViewBuilder
     var body: some View {
-        if showsName || account.provider.domain != nil || plan != nil || status.isShowing {
+        if showsName || account.provider.domain != nil || plan != nil || status.isShowing || !apps.isEmpty {
             caption.padding(.bottom, DashboardGrid.captionGap)
         }
     }
 
-    private var signInAppName: String {
-        account.provider.kind == .codex ? "Codex" : "Claude"
-    }
-
     private var caption: some View {
         HStack(spacing: Theme.Spacing.s) {
-            if isSignedInHere {
-                Image(systemName: "laptopcomputer")
-                    .font(DashboardGrid.captionFont)
-                    .foregroundStyle(.secondary)
-                    .help("\(signInAppName) on this Mac is signed in to this account")
-                    .accessibilityLabel("Signed in to \(signInAppName) on this Mac")
-            }
             if showsName {
                 AccountNameLabel(account: account, font: DashboardGrid.captionFont)
                     .foregroundStyle(.secondary)
-            }
-            if let switchTarget, let switching {
-                SwitchSignInButton(target: switchTarget, appName: signInAppName, switching: switching)
-            }
-            if let switchFailure {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(DashboardGrid.captionFont)
-                    .foregroundStyle(.orange)
-                    .help(switchFailure)
-                    .accessibilityLabel("Switch failed: \(switchFailure)")
             }
             if let domain = account.provider.domain {
                 Text(domain)
@@ -147,6 +116,15 @@ struct DashboardAccountCaption: View {
             }
             status.glyph
             Spacer(minLength: DashboardGrid.columnGap)
+            if !apps.isEmpty {
+                // Long names give way first: an app's name cut short could be another's.
+                Text(apps.map(\.displayName).joined(separator: ", "))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityLabel("Used by \(apps.map(\.displayName).formatted(.list(type: .and).locale(Locale(identifier: "en_US"))))")
+            }
             if let plan {
                 PlanBadge(plan: plan)
             }
@@ -154,29 +132,6 @@ struct DashboardAccountCaption: View {
         .frame(height: DashboardGrid.captionHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// Signs Claude Code and the Claude app, or Codex, on this Mac in to another account from their saved sign-ins.
-private struct SwitchSignInButton: View {
-    let target: String
-    let appName: String
-    let switching: SwitchStore
-
-    var body: some View {
-        if switching.switchingAccountID == target {
-            ProgressView()
-                .controlSize(.mini)
-                .accessibilityLabel("Switching \(appName)")
-        } else {
-            Button("Switch") {
-                Task { await switching.switchTo(target) }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-            .disabled(switching.isBusy)
-            .help("Sign \(appName) on this Mac in to this account")
-        }
     }
 }
 
@@ -293,7 +248,7 @@ struct SessionSyncMark: View {
         case .syncing(let count, let accounts):
             "Syncing \(count) \(count == 1 ? "session" : "sessions") to \(accounts) Claude \(accounts == 1 ? "account" : "accounts")…"
         case .waiting(let count):
-            "\(count) session \(count == 1 ? "change waits" : "changes wait") until you quit Claude or switch accounts."
+            "\(count) session \(count == 1 ? "change waits" : "changes wait") until Claude quits or changes to another account."
         }
     }
 }
@@ -302,10 +257,11 @@ struct DashboardAccountRows: View {
     let account: DashboardAccount
     var plan: String?
     var hasSiblingAccounts = false
+    var apps: [SeatApp] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DashboardAccountCaption(account: account, plan: plan, hasSiblingAccounts: hasSiblingAccounts)
+            DashboardAccountCaption(account: account, plan: plan, hasSiblingAccounts: hasSiblingAccounts, apps: apps)
             DashboardLineStack(account: account) { line in
                 DashboardMetricRow(model: line.data.dashboardRow())
             }

@@ -19,8 +19,6 @@ struct PopoverFooter: View {
                     optionsMenu
                 }
                 .padding(.horizontal, 4)
-            } else if screen == .accounts, popover.customizeProviderID == nil {
-                addAccountButton
             } else {
                 EmptyView()
             }
@@ -32,25 +30,11 @@ struct PopoverFooter: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var addAccountButton: some View {
-        Button { popover.isAddingAccount = true } label: {
-            Text("Add New Account")
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-    }
-
-    /// The Options pull-down behind a round button. Accounts and Settings carry their key equivalents
-    /// only as labels: while the menu is closed `PopoverKeyReader` handles (and consumes) them first, so
-    /// they can't double-fire. ⌘Q is unowned elsewhere, so it rides its menu item directly.
+    /// The Options pull-down behind a round button. Settings carries its key equivalent only as a label:
+    /// while the menu is closed `PopoverKeyReader` handles (and consumes) it first, so it can't
+    /// double-fire. ⌘Q is unowned elsewhere, so it rides its menu item directly.
     private var optionsMenu: some View {
         Menu {
-            Button { popover.toggle(.accounts) } label: {
-                Label("Accounts", systemImage: "person.crop.circle")
-            }
-            .keyboardShortcut(.return, modifiers: [])
-
             Button { popover.toggle(.settings) } label: {
                 Label("Settings", systemImage: "gearshape")
             }

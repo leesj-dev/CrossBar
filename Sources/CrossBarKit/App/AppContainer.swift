@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarSeats
 import CrossBarSessions
 import CrossBarUsage
 import Foundation
@@ -21,8 +22,9 @@ final class AppContainer {
     let commandLineTool: CommandLineToolInstaller
     let sessionSync: SessionSyncStore
     let sessionList: SessionListStore
-    /// Which card Claude Code and Codex are signed in to on this Mac, and the switch between them.
-    let switching: SwitchStore
+    let accountKeys: AccountKeyStore
+    /// Which account each app on this Mac is signed in to, and the changes between them.
+    let seats: SeatStore
     /// Nil in a development build, which has no appcast.
     let updater: (any AppUpdating)?
     private(set) var isRefreshingNow = false
@@ -36,15 +38,17 @@ final class AppContainer {
     @ObservationIgnored private let claudeSessions: ClaudeSessions
     @ObservationIgnored private let quotaNotifications = QuotaNotificationEvaluator()
 
+    /// `seats` has no default, so a container made without one can't reach this Mac's sign-ins by accident.
     init(
         accounts: AccountStore = AccountStore(),
         defaults: UserDefaults = .standard,
         http: any HTTPClient = URLSessionHTTPClient(),
         usageHistory: UsageHistoryStore,
+        seats: SeatController,
+        prepareSeats: @escaping @Sendable () async -> Void = {},
         runtimeFactory: RuntimeFactory? = nil,
         sessionSync: SessionSyncStore? = nil,
         sessionList: SessionListStore? = nil,
-        switching: SwitchStore? = nil,
         updater: (any AppUpdating)? = nil
     ) {
         self.accounts = accounts
@@ -79,7 +83,9 @@ final class AppContainer {
         // refresh the rest.
         self.sessionSync = sessionSync ?? Self.makeStandardSessionSync(defaults: defaults)
         self.sessionList = sessionList ?? Self.makeStandardSessionList()
-        self.switching = switching ?? SwitchStore(switcher: .standard(), links: { SignInLinks.read(defaults) })
+        let accountKeys = AccountKeyStore(defaults: defaults)
+        self.accountKeys = accountKeys
+        self.seats = SeatStore(controller: seats, keys: accountKeys, defaults: defaults, prepare: prepareSeats)
         self.updater = updater
         accounts.didChange = { [weak self] in self?.syncAccounts() }
     }
@@ -106,13 +112,37 @@ final class AppContainer {
         UsageHistoryStore(collector: UsageCollector(engine: .standard()))
     }
 
+    /// Moves the saved sign-ins of earlier versions into the Keychain. Only the app calls this, once it holds
+    /// the single-instance lock.
+    @Sendable
+    static func migrateSavedSignIns() async {
+        let report = await SignInMigration.live().run()
+        if report.moved > 0 { AppLog.notice(.auth, "moved \(report.moved) saved sign-ins to the Keychain") }
+        for reason in report.kept { AppLog.error(.auth, "a saved sign-in stays a file until the next launch: \(reason)") }
+        if report.wasBusy { AppLog.warn(.auth, "saved sign-ins stay files until the next launch: an account change was running") }
+    }
+
+    /// Finds the accounts' keys. Claude's and ChatGPT's come from their last readings, the others from their
+    /// saved credentials. Nothing waits for it: reading one can hang on a Keychain prompt nobody answers.
+    private func updateAccountKeys() {
+        Task {
+            await accountKeys.update(
+                accounts.accounts, vault: accounts.credentialVault,
+                identities: dataStore.snapshots.compactMapValues(\.signInIdentity))
+        }
+    }
+
     /// Panel open: refresh the history unless a refresh finished a minute ago, and reread the session
     /// list so the Sessions tab shows at once when chosen.
     func refreshUsageHistoryIfStale() {
         usageHistory.syncClock()
         Task { await usageHistory.refreshIfStale() }
         Task { await sessionList.reload() }
-        Task { await switching.refresh() }
+        updateAccountKeys()
+        Task {
+            await seats.refresh()
+            await seats.capture()
+        }
     }
 
     deinit {
@@ -181,6 +211,8 @@ final class AppContainer {
             replacement.update(runtime.account) // The account may have been renamed during the read.
             providers[index] = replacement
             dataStore.replaceProvider(replacement, snapshot: snapshot)
+            accountKeys.forget(account.id)
+            updateAccountKeys()
         } catch {
             runtime.resumeRenewals()
             throw error
@@ -201,6 +233,7 @@ final class AppContainer {
         // The history is re-read beside the accounts, skipping the one-minute staleness gate.
         async let history: Void = usageHistory.refresh()
         await dataStore.refreshAll(force: true)
+        updateAccountKeys()
         await history
     }
 
@@ -222,6 +255,7 @@ final class AppContainer {
         }
         guard !tasks.isEmpty else { return }
         for task in tasks { await task.value }
+        updateAccountKeys()
         await evaluateQuotaNotifications()
     }
 
@@ -240,6 +274,8 @@ final class AppContainer {
         launchAtLogin.refreshStatusInBackground()
         commandLineTool.refreshStatusInBackground()
         Task { await sessionList.reload() }
+        seats.start()
+        updateAccountKeys()
         runRefreshLoop(from: .launch)
     }
 
@@ -296,6 +332,7 @@ final class AppContainer {
                 let maxAge = pass == .panelOpened ? RefreshSetting.panelOpenMaxAge : nil
                 pass = nil
                 await dataStore.refreshAll(maxAge: maxAge)
+                updateAccountKeys()
                 // A replaced loop leaves the rest to its successor.
                 guard !Task.isCancelled else { return }
                 await evaluateQuotaNotifications()
@@ -321,5 +358,6 @@ final class AppContainer {
         for runtime in providers where !previous.contains(ObjectIdentifier(runtime)) {
             Task { await dataStore.refresh(providerID: runtime.provider.id, force: true) }
         }
+        updateAccountKeys()
     }
 }

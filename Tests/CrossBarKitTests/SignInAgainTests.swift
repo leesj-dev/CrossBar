@@ -44,7 +44,7 @@ final class SignInAgainTests: XCTestCase {
         let cancelled = Task { try await container.signInAgain(.oauth(.init(accessToken: "new")), for: account.cardID) }
         cancelled.cancel()
         _ = try? await cancelled.value
-        XCTAssertEqual(popover.screen, .accounts, "A failed or cancelled sign-in left the account's page.")
+        XCTAssertEqual(popover.dashboardTab, .accounts, "A failed or cancelled sign-in left the account's page.")
         XCTAssertEqual(popover.customizeProviderID, account.cardID)
         XCTAssertTrue(popover.isAddingAccount, "A failed sign-in closed the sheet that shows its error.")
 

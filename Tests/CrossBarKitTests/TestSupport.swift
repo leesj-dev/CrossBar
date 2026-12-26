@@ -1,3 +1,4 @@
+import CrossBarSeats
 import CrossBarSessions
 import CrossBarUsage
 import AppKit
@@ -165,6 +166,7 @@ extension AppContainer {
         defaults: UserDefaults,
         http: any HTTPClient = URLSessionHTTPClient(),
         usageHistory: UsageHistoryStore? = nil,
+        seats: SeatController? = nil,
         runtimeFactory: RuntimeFactory? = nil
     ) -> AppContainer {
         let home = TemporaryHome()
@@ -174,13 +176,13 @@ extension AppContainer {
             defaults: defaults,
             http: http,
             usageHistory: usageHistory ?? UsageHistoryStore(collector: EmptyUsageCollector()),
+            // Keeps its copies in memory and sees no Keychain, process or app of this Mac.
+            seats: seats ?? .isolated(home: home.url),
             runtimeFactory: runtimeFactory,
             // Under the same temporary home, so no test can sync or list the real Claude folders.
             sessionSync: Self.sessionSyncForTesting(defaults: defaults, home: home.url),
             sessionList: SessionListStore(catalog: SessionCatalog(
-                sources: .standard(environment: [:], home: home.url), isProcessAlive: { _ in false }, openPaths: { [] })),
-            // No links, so no test reads the real Claude Code Keychain item or Codex sign-in.
-            switching: SwitchStore(switcher: .standard(environment: [:], home: home.url), links: { [] })
+                sources: .standard(environment: [:], home: home.url), isProcessAlive: { _ in false }, openPaths: { [] }))
         )
     }
 }
@@ -328,19 +330,27 @@ extension QuietWindowTestCase {
             )
         }
         defaults.set(DashboardTab.usage.rawValue, forKey: DashboardTab.defaultKey)
+        return host(container, defaults: defaults)
+    }
+
+    /// The popover of `container`, for the caller to `open()`.
+    func host(
+        _ container: AppContainer, defaults: UserDefaults, appearance: NSAppearance.Name = .aqua
+    ) -> HostedPopover {
         let hosting = NSHostingView(rootView: AnyView(
             DashboardView()
                 .defaultAppStorage(defaults)
                 .environment(\.reduceAnimations, false)
+                .environment(\.macName, "Example Mac")
                 .environment(container)
                 .environment(container.layout)
                 .environment(container.popover)
                 .environment(container.dataStore)
                 .environment(container.renaming)
-                .environment(\.colorScheme, .light)
+                .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light)
         ))
         let panel = QuietMenuBarPanel(contentRect: NSRect(x: 0, y: 0, width: PanelMetrics.width, height: PanelHeightController.defaultHeight))
-        panel.appearance = NSAppearance(named: .aqua)
+        panel.appearance = NSAppearance(named: appearance)
         panel.host(hosting)
         addTeardownBlock {
             MenuBarPopover.applyHeight = nil

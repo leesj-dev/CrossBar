@@ -22,4 +22,14 @@ final class DashboardTabTests: XCTestCase {
         DashboardTab.recordLastOpened(.models, in: defaults)
         XCTAssertEqual(DashboardTab.preferred(in: defaults), .models)
     }
+
+    func test_theAccountsTabCanBeTheDefaultAndTheLastOpened() {
+        let defaults = UserDefaults(suiteName: #function)!
+        defaults.removePersistentDomain(forName: #function)
+        defaults.set(DashboardTab.DefaultSetting.accounts.rawValue, forKey: DashboardTab.defaultKey)
+        XCTAssertEqual(DashboardTab.preferred(in: defaults), .accounts)
+        defaults.set(DashboardTab.DefaultSetting.lastOpened.rawValue, forKey: DashboardTab.defaultKey)
+        DashboardTab.recordLastOpened(.accounts, in: defaults)
+        XCTAssertEqual(DashboardTab.preferred(in: defaults), .accounts)
+    }
 }

@@ -1,3 +1,4 @@
+import CrossBarSeats
 import Foundation
 
 enum LimitsEnvelope {
@@ -6,6 +7,8 @@ enum LimitsEnvelope {
     struct Input: Sendable {
         var registry: WidgetRegistry
         var snapshots: [String: ProviderSnapshot]
+        /// By card id. An account without one is printed without the field.
+        var accountKeys: [String: AccountKey] = [:]
         var generatedAt = Date()
     }
 
@@ -16,6 +19,7 @@ enum LimitsEnvelope {
             providers[provider.id] = WireProvider(
                 provider: provider,
                 snapshot: snapshot,
+                accountKey: input.accountKeys[provider.id]?.rawValue,
                 descriptors: input.registry.descriptors(for: provider.id),
                 generatedAt: input.generatedAt
             )
@@ -38,6 +42,8 @@ enum LimitsEnvelope {
     }
 
     private struct WireProvider: Encodable {
+        /// The same for one account on every Mac, unlike the card id that keys this entry.
+        let accountKey: String?
         let displayName: String
         let plan: String?
         let fetchedAt: String
@@ -45,7 +51,11 @@ enum LimitsEnvelope {
         let stale: Bool
         let resources: [String: WireResource]
 
-        init(provider: Provider, snapshot: ProviderSnapshot, descriptors: [WidgetDescriptor], generatedAt: Date) {
+        init(
+            provider: Provider, snapshot: ProviderSnapshot, accountKey: String?, descriptors: [WidgetDescriptor],
+            generatedAt: Date
+        ) {
+            self.accountKey = accountKey
             displayName = provider.fullName
             plan = snapshot.plan
             fetchedAt = CrossBarISO8601.string(from: snapshot.refreshedAt)

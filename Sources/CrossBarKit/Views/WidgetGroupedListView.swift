@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarSeats
 import SwiftUI
 
 struct WidgetGroupedListView: View {
@@ -54,6 +55,12 @@ struct WidgetGroupedListView: View {
         )
     }
 
+    /// Read only: the Accounts tab changes them.
+    private func apps(using account: DashboardAccount) -> [SeatApp] {
+        guard SeatRows.namesApps(for: layout.registry.providers) else { return [] }
+        return container.seats.apps(using: account.accountIDs)
+    }
+
     private func section(_ family: DashboardFamily) -> some View {
         DashboardProviderSection(family: family) { _ in
             DashboardProviderHeader(family: family)
@@ -74,7 +81,8 @@ struct WidgetGroupedListView: View {
 
     private func unifiedSection(_ account: DashboardAccount, in family: DashboardFamily) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            DashboardAccountCaption(account: account, plan: dataStore.plan(of: account), status: status(for: account))
+            DashboardAccountCaption(account: account, plan: dataStore.plan(of: account), status: status(for: account),
+                                    apps: apps(using: account))
             DashboardLineStack(account: account) { line in
                 DashboardUnifiedRow(
                     line: line,
@@ -98,7 +106,8 @@ struct WidgetGroupedListView: View {
         let accountStatus = status(for: account)
         return VStack(alignment: .leading, spacing: 0) {
             DashboardAccountCaption(account: account, plan: dataStore.plan(for: account.id),
-                                    status: accountStatus, hasSiblingAccounts: family.accounts.count > 1)
+                                    status: accountStatus, hasSiblingAccounts: family.accounts.count > 1,
+                                    apps: apps(using: account))
                 .highPriorityGesture(accountDragGesture(for: account, in: family))
             rows(of: account, status: accountStatus)
         }
@@ -187,7 +196,7 @@ struct WidgetGroupedListView: View {
             lift: $reorderLift,
             makeLift: { value in
                 let preview = DashboardAccountRows(account: account, plan: dataStore.plan(for: account.id),
-                                                   hasSiblingAccounts: family.accounts.count > 1)
+                                                   hasSiblingAccounts: family.accounts.count > 1, apps: apps(using: account))
                     .padding(DashboardGrid.cardPadding)
                     .liftedRowSurface()
                 return ReorderLift.make(id: account.id, preview: AnyView(preview), value: value, frames: frameStore.frames)
@@ -208,7 +217,8 @@ struct WidgetGroupedListView: View {
             makeLift: { value in
                 let plans = plans(for: family)
                 let preview = DashboardProviderSection(family: family) { account in
-                    DashboardAccountRows(account: account, plan: plans[account.id], hasSiblingAccounts: family.accounts.count > 1)
+                    DashboardAccountRows(account: account, plan: plans[account.id],
+                                         hasSiblingAccounts: family.accounts.count > 1, apps: apps(using: account))
                 }
                 return ReorderLift.make(id: frameID, preview: AnyView(preview), value: value, frames: frameStore.frames)
             },

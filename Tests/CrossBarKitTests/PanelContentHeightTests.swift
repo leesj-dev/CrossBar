@@ -5,32 +5,36 @@ import XCTest
 
 @MainActor
 final class PanelContentHeightTests: QuietWindowTestCase {
-    func testThePanelFitsAccountsAndGrowsWithTheSlideBackToTheDashboard() async throws {
+    func testThePanelFitsSettingsAndResizesWithTheSlideBackToTheDashboard() async throws {
         let hosted = try await openWithController(accounts: ["Personal"])
         try await waitUntil { self.fitsContent(hosted) }
         let dashboard = try XCTUnwrap(scrollViews(in: hosted.host).first)
         let top = hosted.panel.frame.maxY
 
-        withAnimation(Motion.modeSwitch) { hosted.popover.screen = .accounts }
+        withAnimation(Motion.modeSwitch) { hosted.popover.screen = .settings }
         try await waitUntil {
             self.fitsContent(hosted) && scrollViews(in: hosted.host).first !== dashboard
         }
-        let accounts = try XCTUnwrap(scrollViews(in: hosted.host).first)
+        let settings = try XCTUnwrap(scrollViews(in: hosted.host).first)
         let resting = hosted.panel.frame.height
-        let barHeight = accounts.contentInsets.top
+        let barHeight = settings.contentInsets.top
         XCTAssertGreaterThan(barHeight, 0)
 
-        // The old pager dropped Accounts on the first frame. On macOS 15 it could also leave
-        // the panel at the shorter Accounts height until the slide was over.
+        // The old pager dropped the outgoing screen on the first frame. On macOS 15 it could also leave
+        // the panel at that screen's height until the slide was over.
         withAnimation(Motion.modeSwitch) { hosted.popover.screen = .dashboard }
         try await waitUntil {
-            guard accounts.isDescendant(of: hosted.host) else { return false }
-            let frame = hosted.host.convert(accounts.bounds, from: accounts)
-            return frame.minX > 0 && frame.minX < hosted.host.bounds.width
-                && accounts.contentInsets.top == barHeight
-                && hosted.panel.frame.height > resting + 1
+            let x = hosted.host.convert(settings.bounds, from: settings).minX
+            return x > 0 && x < hosted.host.bounds.width
+                && settings.contentInsets.top == barHeight
+                && abs(hosted.panel.frame.height - resting) > 1
         }
-        try await waitUntil { !accounts.isDescendant(of: hosted.host) && self.fitsContent(hosted) }
+        // Settings stays mounted out of sight after a visit, so the dashboard is the other page.
+        try await waitUntil {
+            guard let back = scrollViews(in: hosted.host).first(where: { $0 !== settings }),
+                  hosted.host.convert(back.bounds, from: back).minX == 0 else { return false }
+            return abs(hosted.panel.frame.height - self.contentHeight(of: back)) <= 1
+        }
         XCTAssertEqual(hosted.panel.frame.maxY, top)
     }
 
@@ -81,7 +85,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
         try await waitUntil { self.fitsContent(hosted) }
 
         let started = ContinuousClock.now
-        hosted.popover.toggle(.accounts)
+        hosted.popover.toggle(.settings)
         try await waitUntil { scrollViews(in: hosted.host).count == 2 }
         try await waitUntil { scrollViews(in: hosted.host).count == 1 }
 
@@ -95,8 +99,12 @@ final class PanelContentHeightTests: QuietWindowTestCase {
 
     private func contentHeight(_ host: NSView) -> CGFloat? {
         let pages = scrollViews(in: host)
-        guard pages.count == 1, let page = pages.first, let document = page.documentView else { return nil }
-        return (document.frame.height + page.contentInsets.top + page.contentInsets.bottom).rounded()
+        guard pages.count == 1, let page = pages.first, page.documentView != nil else { return nil }
+        return contentHeight(of: page)
+    }
+
+    private func contentHeight(of page: NSScrollView) -> CGFloat {
+        ((page.documentView?.frame.height ?? 0) + page.contentInsets.top + page.contentInsets.bottom).rounded()
     }
 
     private func openWithController(accounts: [String]) async throws -> HostedPopover {

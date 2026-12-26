@@ -2,8 +2,12 @@ import SwiftUI
 
 struct AccountListRow<Grip: View>: View {
     let provider: Provider
+    /// Why the account needs the user. Its page says it in full and offers to sign in again.
+    var problem: String?
     @ViewBuilder var grip: Grip
     var onOpen: () -> Void = {}
+
+    @Environment(AccountRenameStore.self) private var renaming: AccountRenameStore?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -14,9 +18,12 @@ struct AccountListRow<Grip: View>: View {
                 Text(provider.displayName)
                     .foregroundStyle(.primary)
                     .layoutPriority(1)
-                if let accountLabel = provider.labelBesideName {
+                if let renaming, let edit = renaming.edit, edit.providerID == provider.id {
+                    InlineRenameField(renaming: renaming, edit: edit)
+                } else if let accountLabel = provider.labelBesideName {
                     Text(accountLabel)
                         .foregroundStyle(.secondary)
+                        .truncationMode(provider.isNamedByEmail ? .middle : .tail)
                         .concealingAccountName(of: provider)
                 }
                 Spacer(minLength: 0)
@@ -25,6 +32,14 @@ struct AccountListRow<Grip: View>: View {
             .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { onOpen() }
+
+            if let problem {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.notice)
+                    .hoverTooltip(problem)
+                    .accessibilityLabel(problem)
+            }
 
             Button(action: onOpen) {
                 Image(systemName: "chevron.right")

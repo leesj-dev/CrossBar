@@ -45,8 +45,8 @@ struct DashboardView: View {
                 AddAccountSheet(flow: AddAccountFlow(
                     store: container.accounts,
                     replaceCredential: { credential, id in try await container.signInAgain(credential, for: id) },
-                    claudeAppNeedsSignIn: { await container.switching.claudeAppNeedsSignIn(to: $0) },
-                    openClaudeAppSignIn: { try await container.switching.openClaudeAppSignIn() },
+                    claudeAppNeedsSignIn: { await container.seats.claudeAppNeedsSignIn(to: $0) },
+                    openClaudeAppSignIn: { try await container.seats.openClaudeAppSignIn(for: $0) },
                     signingInAgainTo: popover.signingInAgainProviderID.flatMap(container.accounts.account(cardID:))
                 ))
             }
@@ -56,8 +56,7 @@ struct DashboardView: View {
                     case .escape:
                         return popover.back()
                     case .return:
-                        guard popover.screen == .dashboard else { return popover.back() }
-                        popover.toggle(.accounts)
+                        popover.toggleAccounts()
                     case .settings:
                         popover.toggle(.settings)
                     case .undo:
@@ -78,7 +77,7 @@ struct DashboardView: View {
                     resetTransientState()
                 }
             }
-            // A screen switch can tear the list down mid-drag, in which case the gesture's
+            // A screen or tab switch can tear the list down mid-drag, in which case the gesture's
             // `onEnded` never fires — clear the lift here or its overlay survives onto the new
             // screen.
             .onChange(of: popover.screen) { _, screen in
@@ -87,6 +86,7 @@ struct DashboardView: View {
             }
             .onChange(of: popover.customizeProviderID) { reorderLift = nil }
             .onChange(of: popover.dashboardTab) { _, newTab in
+                reorderLift = nil
                 DashboardTab.recordLastOpened(newTab)
                 guard popover.screen == .dashboard else { return }
                 if !reduceAnimations, !isOpening {
@@ -270,11 +270,6 @@ struct DashboardView: View {
                 reorderSpaceName: Self.reorderSpace,
                 reorderLift: $reorderLift,
                 scrollPosition: $dashboardScrollPosition
-            )
-        case .accounts:
-            AccountsView(
-                reorderSpaceName: Self.reorderSpace,
-                reorderLift: $reorderLift
             )
         case .settings:
             SettingsScreen()

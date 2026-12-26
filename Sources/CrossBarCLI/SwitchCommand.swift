@@ -1,14 +1,13 @@
 import CrossBarKit
-import CrossBarSwitch
+import CrossBarSeats
 import Foundation
 
 /// `crossbar switch [account]`: print which Claude and ChatGPT account Claude Code, the Claude app and Codex
-/// are signed in to on this Mac, or first switch every app of the named account's kind to it, then print it. It goes through the
-/// same `SignInSwitcher` and `SignInLinks` as the app's menu.
+/// are signed in to on this Mac, or first change every app of the named account's kind to it, then print it.
+/// It stays as it was before `crossbar accounts` for AgentsView, and has the running app do the work.
+@MainActor
 enum SwitchCommand {
     static let schema = "crossbar.switch.v1"
-    /// The switch was refused or failed; the state after it is still printed.
-    static let switchFailed: Int32 = 7
 
     struct Output {
         var data: Data
@@ -16,55 +15,80 @@ enum SwitchCommand {
         var message: String?
     }
 
-    struct Engine {
-        var status: (SignInApp) -> SignInStatus
-        var switchTo: (SignInKind, String) async throws -> SwitchOutcome
-
-        static func live(_ switcher: SignInSwitcher) -> Engine {
-            Engine(status: switcher.status, switchTo: { try await switcher.switchAccount($0, identity: $1) })
-        }
-    }
-
-    static func run(target: String?, links: [SignInLink], engine: Engine) async -> Output {
-        var switched: (accountID: String, outcome: SwitchOutcome)?
-        var failure: String?
+    /// `lastReport` rereads what the app saved last, for when it can't be asked.
+    static func run(
+        target: String?, links: [SignInLink], lastReport: () -> SeatsReport?, clock: any RefreshClock,
+        channel: any SeatsChannel
+    ) async -> Output {
+        var request = SeatsRequest.state
+        var unread: String?
         if let target {
             guard let link = links.first(where: { $0.accountID == target }) else {
                 let known = links.map(\.accountID).joined(separator: ", ")
                 return Output(data: Data(), code: ExitCode.badArguments,
                               message: "no Claude or ChatGPT account \(target)" + (known.isEmpty ? "" : "; accounts: \(known)"))
             }
-            if let identity = link.identity {
-                do {
-                    switched = (target, try await engine.switchTo(link.kind, identity))
-                } catch {
-                    failure = error.localizedDescription
-                }
+            if let key = link.key {
+                request = .useEverywhere(link.kind, key)
             } else {
-                failure = "CrossBar hasn't read \(target) yet, so it doesn't know which sign-in it is. Refresh it in CrossBar first."
+                unread = "CrossBar hasn't read \(target) yet, so it doesn't know which sign-in it is. Refresh it in CrossBar first."
             }
         }
-        let apps = SignInApp.allCases.filter { app in links.contains { $0.kind == app.kind } }
-        let statuses = Dictionary(uniqueKeysWithValues: apps.map { ($0, engine.status($0)) })
-        let data = encode(SignInLinks.entries(links, statuses: statuses), statuses: statuses, switched: switched)
-        return Output(data: data, code: failure == nil ? ExitCode.printed : switchFailed, message: failure)
+        let wait: SeatsWait = request == .state ? .read : .compatibleChange
+        switch await wait.run(request, clock: clock, channel: channel) {
+        case .answered(let reply):
+            var switched: (accountID: String, outcome: String)?
+            if let target, reply.error == nil, let outcome = reply.outcome {
+                switched = (target, outcome == .changed ? "switched" : "alreadyActive")
+            }
+            let failure = unread ?? reply.error
+            return Output(data: encode(links, reply.report.states, switched: switched),
+                          code: failure == nil ? ExitCode.printed : ExitCode.changeFailed, message: failure)
+        case .appNotRunning:
+            return last(links, lastReport(), failure: unread ?? (target == nil ? nil
+                : "CrossBar is not running or did not answer, so nothing was changed. Open CrossBar and try again."))
+        case .timedOut:
+            return last(links, lastReport(), failure: unread ?? (target == nil ? nil
+                : "CrossBar has not finished the change yet. See CrossBar for how it ends."))
+        }
     }
 
-    static func encode(
-        _ entries: [SignInEntry], statuses: [SignInApp: SignInStatus], switched: (accountID: String, outcome: SwitchOutcome)?
+    /// The last state the app saved. Nothing can be changed without the app, so nothing is offered.
+    private static func last(_ links: [SignInLink], _ report: SeatsReport?, failure: String?) -> Output {
+        let states = (report?.states ?? []).map { state in
+            var state = state
+            state.ready = state.current
+            return state
+        }
+        return Output(data: encode(links, states, switched: nil),
+                      code: failure == nil ? ExitCode.printed : ExitCode.changeFailed, message: failure)
+    }
+
+    private static func encode(
+        _ links: [SignInLink], _ states: [SeatState], switched: (accountID: String, outcome: String)?
     ) -> Data {
         var accounts: [String: Any] = [:]
-        for entry in entries {
+        for entry in SignInLinks.entries(links, states: states) {
             accounts[entry.accountID] = ["app": entry.kind.rawValue, "active": entry.active, "switchable": entry.switchable]
         }
         var root: [String: Any] = ["schema": schema, "accounts": accounts]
-        let problems = statuses.compactMapValues(\.problem)
-        if !problems.isEmpty {
-            root["problems"] = Dictionary(uniqueKeysWithValues: problems.map { ($0.key.rawValue, $0.value) })
+        let apps = Set(links.flatMap(\.kind.apps))
+        var problems: [String: String] = [:]
+        for state in states where apps.contains(state.app) {
+            if let name = problemKey(state.app), let problem = state.problem { problems[name] = problem }
         }
-        if let switched {
-            root["switched"] = ["account": switched.accountID, "outcome": switched.outcome.rawValue]
-        }
+        if !problems.isEmpty { root["problems"] = problems }
+        if let switched { root["switched"] = ["account": switched.accountID, "outcome": switched.outcome] }
         return (try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    /// The names the first version of this output gave the apps. It never had Antigravity.
+    private static func problemKey(_ app: SeatApp) -> String? {
+        switch app {
+        case .claudeCode: "claude"
+        case .claudeApp: "claudeDesktop"
+        case .codex: "codex"
+        case .antigravity: nil
+        }
     }
 }

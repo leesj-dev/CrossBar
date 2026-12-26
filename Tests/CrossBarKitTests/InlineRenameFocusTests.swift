@@ -98,8 +98,7 @@ final class InlineRenameFocusTests: QuietWindowTestCase {
         addTeardownBlock { panel.close() }
         try await Task.sleep(for: .milliseconds(800))
         if let accountsTitle {
-            container.popover.customizeProviderID = accounts[accountsTitle]
-            container.popover.screen = .accounts
+            container.popover.openAccounts(accounts[accountsTitle])
             try await Task.sleep(for: .milliseconds(1200))
         }
         return Hosted(panel: panel, host: hosting, container: container, accounts: accounts, frames: frames)

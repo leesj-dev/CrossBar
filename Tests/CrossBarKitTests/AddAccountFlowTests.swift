@@ -47,7 +47,7 @@ final class AddAccountFlowTests: XCTestCase {
     }
 
     private func claudeFlow(
-        store: AccountStore, needsSignIn: Bool, open: @escaping @MainActor () async throws -> Void = {}
+        store: AccountStore, needsSignIn: Bool, open: @escaping @MainActor (_ identity: String) async throws -> Void = { _ in }
     ) -> AddAccountFlow {
         AddAccountFlow(
             store: store, openURL: { _ in },
@@ -63,7 +63,8 @@ final class AddAccountFlowTests: XCTestCase {
     func testAddingAClaudeAccountGoesOnToTheClaudeApp() async throws {
         let store = makeStore()
         var attempts = 0
-        let flow = claudeFlow(store: store, needsSignIn: true) {
+        let flow = claudeFlow(store: store, needsSignIn: true) { identity in
+            XCTAssertEqual(identity, "account/org")
             attempts += 1
             if attempts == 1 { throw LoginError.failed("The Claude app stayed open.") }
         }
@@ -86,7 +87,7 @@ final class AddAccountFlowTests: XCTestCase {
     func testNotNowLeavesTheClaudeAppAlone() async throws {
         let store = makeStore()
         var opened = false
-        let flow = claudeFlow(store: store, needsSignIn: true) { opened = true }
+        let flow = claudeFlow(store: store, needsSignIn: true) { _ in opened = true }
         flow.choose(.claude)
         try await waitUntil { flow.claudeAppAccountName != nil }
 

@@ -9,6 +9,8 @@ enum ExitCode {
     static let nothingFetched: Int32 = 4
     static let appNotRunning: Int32 = 5
     static let timedOut: Int32 = 6
+    /// An account change was refused or failed.
+    static let changeFailed: Int32 = 7
 }
 
 protocol RefreshClock: Sendable {

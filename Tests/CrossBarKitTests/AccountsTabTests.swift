@@ -1,0 +1,284 @@
+import AppKit
+import CrossBarSeats
+import SwiftUI
+import XCTest
+@testable import CrossBarKit
+
+@MainActor
+final class AccountsTabTests: QuietWindowTestCase {
+    private let personal = AccountsFixture.Entry(kind: .claude, label: "personal@example.com", plan: "Max 20x")
+    private let work = AccountsFixture.Entry(kind: .claude, label: "Work", plan: "Pro", used: (58, 10))
+    private let chat = AccountsFixture.Entry(kind: .codex, label: "chat@example.com", plan: "Plus")
+
+    private func open(_ fixture: AccountsFixture, on tab: DashboardTab = .accounts) -> HostedPopover {
+        readsAccessibility()
+        let hosted = host(fixture.container, defaults: fixture.defaults)
+        fixture.defaults.set(tab.rawValue, forKey: DashboardTab.defaultKey)
+        hosted.open()
+        return hosted
+    }
+
+    private func shows(_ text: String, _ hosted: HostedPopover) -> Bool { accessibleTexts(in: hosted.host).contains(text) }
+
+    // MARK: The tab
+
+    func testTheTabListsThisMacsAppsAndEveryAccount() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key, saved: [personal.key, work.key])
+        let code = FakeSeat(.claudeCode, current: work.key, saved: [personal.key, work.key])
+        let codex = FakeSeat(.codex)
+        codex.set { $0.presence = .unused }
+        let antigravity = FakeSeat(.antigravity)
+        antigravity.set { $0.presence = .notInstalled }
+        let hosted = open(try await .make([personal, work, chat], seats: [app, code, codex, antigravity], in: self))
+
+        try await waitUntil { shows("Example Mac", hosted) }
+        let texts = accessibleTexts(in: hosted.host)
+        for text in ["Claude", "Claude Code", "All Accounts", "personal@example.com", "Work", "chat@example.com", "Show unused apps"] {
+            XCTAssertTrue(texts.contains(text), "\(text) is missing from \(texts)")
+        }
+        XCTAssertFalse(texts.contains("Codex"), "an unused app stays hidden")
+        XCTAssertFalse(texts.contains("Antigravity"))
+        XCTAssertFalse(texts.contains { $0.contains("Switch") || $0.localizedCaseInsensitiveContains("seat") || $0.contains("hub") }, "\(texts)")
+        XCTAssertNotNil(accessibleButton("Add New Account", in: hosted.host))
+
+        pressAccessibly(try XCTUnwrap(accessibleButton("Show unused apps", in: hosted.host)))
+        try await waitUntil { shows("Codex", hosted) }
+        XCTAssertFalse(shows("Antigravity", hosted), "an app that isn't on this Mac can't be shown")
+    }
+
+    func testTheTabWorksWithNoAccountAndNoApp() async throws {
+        let hosted = open(try await .make([], seats: [], in: self))
+        try await waitUntil { shows("No Accounts", hosted) }
+        XCTAssertFalse(shows("Example Mac", hosted))
+        XCTAssertNotNil(accessibleButton("Add New Account", in: hosted.host))
+    }
+
+    func testTheOpenTabNoticesASignInMadeElsewhere() async throws {
+        let code = FakeSeat(.claudeCode, current: work.key, saved: [personal.key, work.key])
+        let fixture = try await AccountsFixture.make([personal, work], seats: [code], in: self)
+        let key = personal.key
+        code.set { $0.current = [key] }
+        _ = open(fixture)
+        try await waitUntil { fixture.container.seats.state(of: .claudeCode)?.current == [key] }
+    }
+
+    func testAnAccountsPageReplacesTheTabsAndGoesBackToTheList() async throws {
+        let fixture = try await AccountsFixture.make([personal, work], seats: [], in: self)
+        let hosted = open(fixture)
+        try await waitUntil { shows("All Accounts", hosted) }
+        hosted.popover.openAccounts(fixture.cardIDs[1])
+        try await waitUntil { shows("Remove Account…", hosted) }
+        XCTAssertNil(accessibleButton("Usage", in: hosted.host))
+        pressAccessibly(try XCTUnwrap(accessibleButton("Back", in: hosted.host)))
+        try await waitUntil { shows("All Accounts", hosted) && accessibleButton("Usage", in: hosted.host) != nil }
+    }
+
+    func testAFailureStaysUnderItsAppUntilDismissed() async throws {
+        let code = FakeSeat(.claudeCode, current: work.key, saved: [personal.key, work.key])
+        code.set { $0.refusal = "Close the session first." }
+        let fixture = try await AccountsFixture.make([personal, work], seats: [code], in: self)
+        let hosted = open(fixture)
+        await fixture.container.seats.change(.claudeCode, to: personal.key)
+        try await waitUntil { shows("Close the session first.", hosted) }
+        pressAccessibly(try XCTUnwrap(accessibleButton("Dismiss", in: hosted.host)))
+        try await waitUntil { !shows("Close the session first.", hosted) }
+    }
+
+    func testAnAppShowsWhereItIsGoingWhileItChanges() async throws {
+        let gate = HeldResponse()
+        let app = FakeSeat(.claudeApp, current: personal.key, saved: [personal.key, work.key], gate: gate)
+        let fixture = try await AccountsFixture.make([personal, work], seats: [app], in: self)
+        let hosted = open(fixture)
+        let change = Task { await fixture.container.seats.change(.claudeApp, to: work.key) }
+        await gate.waitUntilHeld()
+        try await waitUntil { shows("Changing Claude to Work", hosted) }
+        await gate.release()
+        _ = await change.value
+        try await waitUntil { !shows("Changing Claude to Work", hosted) }
+    }
+
+    // MARK: The menu
+
+    func testTheMenuMarksTheAccountInUseAndTurnsOffRefusedOnes() async throws {
+        let row = SeatRow(
+            app: .claudeCode, current: [],
+            choices: [
+                SeatChoice(key: work.key, title: "Work", detail: "Session 42% left", action: .none),
+                SeatChoice(key: personal.key, title: "Personal", detail: "Can’t change now", action: .change, isRefused: true),
+                SeatChoice(key: chat.key, title: "Other", detail: "Sign in…", action: .signIn),
+            ],
+            refusal: "Close it first.", problem: nil)
+        let items = try menuItems(SeatMenuItems(row: row) { _ in }).filter { !$0.title.isEmpty }
+        XCTAssertEqual(items.map(\.title), ["Close it first.", "Work", "Personal", "Other"])
+        XCTAssertEqual(items.map { $0.subtitle ?? "" }, ["", "Session 42% left", "Can’t change now", "Sign in…"])
+        XCTAssertEqual(items.map(\.state), [.off, .on, .off, .off])
+        XCTAssertEqual(items.map(\.isEnabled), [false, true, false, true])
+    }
+
+    // MARK: Choosing
+
+    private func choice(_ entry: AccountsFixture.Entry, _ action: SeatChoice.Action = .change) -> SeatChoice {
+        SeatChoice(key: entry.key, title: entry.label, detail: "", action: action)
+    }
+
+    func testOnlyAChangeThatQuitsAnAppAsksAndItCountsTheSessions() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key, saved: [personal.key, work.key])
+        app.set { $0.runningSessions = 3 }
+        let code = FakeSeat(.claudeCode, current: personal.key, saved: [personal.key, work.key])
+        let seats = try await AccountsFixture.make([personal, work], seats: [app, code], in: self).container.seats
+        let flow = SeatChangeFlow()
+
+        await flow.choose(choice(work), for: .claudeCode, in: seats)
+        XCTAssertNil(flow.question)
+        XCTAssertEqual(code.now.changes, [work.key])
+
+        await flow.choose(choice(work), for: .claudeApp, in: seats)
+        let question = try XCTUnwrap(flow.question)
+        XCTAssertEqual(app.now.changes, [], "nothing changes before the answer")
+        XCTAssertEqual(question.title("Work"), "Change Claude to Work?")
+        XCTAssertEqual(question.message, "Claude will quit and reopen. 3 Code sessions running in it will stop.")
+
+        await flow.confirm(question, in: seats)
+        XCTAssertNil(flow.question)
+        XCTAssertEqual(app.now.changes, [work.key])
+        XCTAssertEqual(code.now.changes, [work.key], "one choice changes one app")
+    }
+
+    func testTheQuestionIsASheetOfThePanelAndItsButtonGoesAhead() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key, saved: [personal.key, work.key])
+        app.set { $0.runningSessions = 1 }
+        let container = try await AccountsFixture.make([personal, work], seats: [app], in: self).container
+        let flow = SeatChangeFlow()
+        readsAccessibility()
+        let (window, _) = show(
+            MacSeatsCard(flow: flow).environment(\.macName, "Example Mac").environment(container).environment(container.layout)
+                .environment(container.dataStore).environment(container.popover),
+            size: CGSize(width: PanelMetrics.width, height: 300))
+        await flow.choose(choice(work), for: .claudeApp, in: container.seats)
+        // A sheet keeps the panel open when the user clicks outside it.
+        try await waitUntil { window.attachedSheet != nil }
+        let content = try XCTUnwrap(window.attachedSheet?.contentView)
+        let texts = accessibleTexts(in: content)
+        XCTAssertTrue(texts.contains("Change Claude to Work?"), "\(texts)")
+        XCTAssertTrue(texts.contains("Claude will quit and reopen. 1 Code session running in it will stop."), "\(texts)")
+        pressAccessibly(try XCTUnwrap(accessibleButton("Quit and Reopen", in: content)))
+        try await waitUntil { app.now.changes == [work.key] }
+        XCTAssertNil(flow.question)
+    }
+
+    func testARefusedChangeAsksNothingAndLeavesTheReason() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key, saved: [personal.key, work.key])
+        let seats = try await AccountsFixture.make([personal, work], seats: [app], in: self).container.seats
+        // It was fine when the menu opened.
+        app.set { $0.refusal = "A second Claude window is open." }
+        let flow = SeatChangeFlow()
+        await flow.choose(choice(work), for: .claudeApp, in: seats)
+        XCTAssertNil(flow.question)
+        XCTAssertEqual(app.now.changes, [])
+        XCTAssertEqual(seats.failures[.claudeApp], "A second Claude window is open.")
+    }
+
+    func testSigningInAsksWhenTheAppQuitsAndGuidesTheRest() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key), code = FakeSeat(.claudeCode, current: personal.key)
+        app.set { $0.refusal = "CrossBar has no saved sign-in." }
+        let fixture = try await AccountsFixture.make([personal, work], seats: [app, code], in: self)
+        let seats = fixture.container.seats
+        let flow = SeatChangeFlow()
+
+        await flow.choose(choice(work, .signIn), for: .claudeApp, in: seats)
+        let question = try XCTUnwrap(flow.question)
+        XCTAssertEqual(question.title("Work"), "Sign in to Work in Claude?")
+        XCTAssertEqual(app.now.signIns, [])
+        await flow.confirm(question, in: seats)
+        XCTAssertEqual(app.now.signIns, [work.key])
+        XCTAssertEqual(seats.pendingSignIns[.claudeApp]?.step, .appOpened)
+
+        await flow.choose(choice(work, .signIn), for: .claudeCode, in: seats)
+        XCTAssertNil(flow.question, "a command in Terminal quits nothing")
+        let hosted = open(fixture)
+        try await waitUntil { shows("sign-in", hosted) && accessibleButton("Copy", in: hosted.host) != nil }
+
+        // Done once the app names another account.
+        let key = work.key
+        code.set { $0.current = [key] }
+        await seats.refresh()
+        XCTAssertNil(seats.pendingSignIns[.claudeCode])
+    }
+
+    // MARK: Usage
+
+    func testUsageNamesTheAppsOnlyWithAccountsToTellApart() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key), code = FakeSeat(.claudeCode, current: personal.key)
+        let several = open(try await .make([personal, work], seats: [app, code], in: self), on: .usage)
+        try await waitUntil { shows("Used by Claude and Claude Code", several) }
+        XCTAssertFalse(accessibleTexts(in: several.host).contains { $0.contains("Switch") })
+
+        let one = open(try await .make([personal, chat], seats: [app, code], in: self), on: .usage)
+        try await waitUntil { shows("personal@example.com", one) }
+        XCTAssertFalse(accessibleTexts(in: one.host).contains { $0.hasPrefix("Used by") })
+    }
+
+    func testAUnifiedCardNamesTheAppsOfAllItsAccounts() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key), code = FakeSeat(.claudeCode, current: work.key)
+        let fixture = try await AccountsFixture.make([personal, work], seats: [app, code], in: self)
+        _ = fixture.container.layout.setUnifiesAccounts(true, of: .claude)
+        let hosted = open(fixture, on: .usage)
+        try await waitUntil { shows("Used by Claude and Claude Code", hosted) }
+    }
+}
+
+@MainActor
+final class PopoverStateTests: XCTestCase {
+    func testReturnOpensTheAccountsTabAndGoesBackToTheTabBefore() {
+        let popover = PopoverState()
+        popover.dashboardTab = .models
+        popover.toggleAccounts()
+        XCTAssertEqual(popover.dashboardTab, .accounts)
+        popover.toggleAccounts()
+        XCTAssertEqual(popover.dashboardTab, .models)
+
+        popover.screen = .settings
+        popover.toggleAccounts()
+        XCTAssertEqual(popover.screen, .dashboard)
+        XCTAssertEqual(popover.dashboardTab, .accounts)
+
+        popover.customizeProviderID = "claude@1"
+        popover.toggleAccounts()
+        XCTAssertNil(popover.customizeProviderID, "from an account's page it goes to the list first")
+        XCTAssertEqual(popover.dashboardTab, .accounts)
+    }
+
+    func testEscapeStepsFromAPageToTheListAndThenClosesThePanel() {
+        let popover = PopoverState()
+        popover.openAccounts("claude@1")
+        XCTAssertEqual(popover.openAccountPage, "claude@1")
+        XCTAssertTrue(popover.back())
+        XCTAssertNil(popover.openAccountPage)
+        XCTAssertEqual(popover.dashboardTab, .accounts)
+        XCTAssertFalse(popover.back(), "the list is a tab like the others, where Esc closes the panel")
+    }
+
+    func testEveryWayOutOfTheTabClosesThePageAndTheSheet() {
+        let ways: [(String, (PopoverState) -> Void)] = [
+            ("another tab", { $0.dashboardTab = .usage }),
+            ("Settings", { $0.toggle(.settings) }),
+            ("the panel closing", { $0.reset() }),
+            ("Sign In Again with this tab as the default", { $0.showDashboard(on: .accounts) }),
+        ]
+        for (name, leave) in ways {
+            let popover = PopoverState()
+            popover.openAccounts("claude@1")
+            popover.isAddingAccount = true
+            leave(popover)
+            XCTAssertNil(popover.customizeProviderID, name)
+            XCTAssertFalse(popover.isAddingAccount, name)
+        }
+    }
+
+    func testTheEmptyUsageTabsSheetOutlivesThePanel() {
+        let popover = PopoverState()
+        popover.isAddingAccount = true
+        popover.reset()
+        XCTAssertTrue(popover.isAddingAccount)
+    }
+}

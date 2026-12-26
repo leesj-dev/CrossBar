@@ -171,7 +171,6 @@ final class PanelHeightController {
     private static func heightKey(for screen: PopoverScreen, tab: DashboardTab) -> String {
         switch screen {
         case .dashboard: "crossbar.panel.height.dashboard.\(tab.rawValue)"
-        case .accounts: "crossbar.panel.height.accounts"
         case .settings: "crossbar.panel.height.settings"
         }
     }

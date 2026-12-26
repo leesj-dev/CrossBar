@@ -21,6 +21,8 @@ CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigra
   </tr>
 </table>
 
+The screenshots are from before the fourth tab, **Accounts**, which shows the account each app uses and lists every account.
+
 ## Why CrossBar
 
 ### How it started
@@ -104,7 +106,7 @@ The first build downloads tokscale-core and the Swift packages, and takes severa
 - **Limit resets**: when Claude, ChatGPT or Z.ai has granted your account a reset, the card lists it with its expiry, and you can use it from there.
 - **Menu bar**: every account checked under **Settings → Display → Menu Bar Icons** shows its session and weekly limits beside the provider's mark. When a provider has more than one account, the mark carries the first letter of the account's name.
 
-To move Claude Code, the Claude app or Codex to another account, see [Switching Claude and Codex accounts](#switching-claude-and-codex-accounts).
+When a provider has more than one account, the names of the apps signed in to an account show beside its plan. To move an app to another account, see [Changing the account an app uses](#changing-the-account-an-app-uses).
 
 ### Models tab
 
@@ -175,7 +177,7 @@ While CrossBar runs, it watches the Claude desktop app's per-account session fol
 - Deleting a few sessions removes them from the others too. They are moved to `session-sync/trash/`, not erased. If more than 5 vanish from one account at once, CrossBar holds them, and the Sessions tab offers Delete Everywhere, which asks first, or Bring Back.
 - While Claude is running, new sessions are added to its open account right away. Existing records in that account are not overwritten or removed until Claude quits.
 - Before its first change, CrossBar copies the sessions folder to `session-sync/backups/`. If the folder layout is not what it expects, it stops and says so instead of guessing.
-- While sessions are being copied between accounts, arrows turn beside the Claude heading in the Usage tab and the Sessions tab footer says how many accounts are syncing. A clock in their place means some changes wait until Claude quits or switches accounts.
+- While sessions are being copied between accounts, arrows turn beside the Claude heading in the Usage tab and the Sessions tab footer says how many accounts are syncing. A clock in their place means some changes wait until Claude quits or changes to another account.
 - Pause in the Sessions tab stops syncing until you choose Resume.
 
 Its state, backups and trash live in `~/Library/Application Support/CrossBar/session-sync/`.
@@ -186,17 +188,29 @@ Limits:
 - SSH environments are not copied between accounts yet. An SSH session copied to another account may need its environment added there.
 - Codex sessions are not synced, because the Codex desktop app already lists the sessions of every account on the Mac. `codex resume <id>`, the command the Sessions tab copies, opens a session from any account.
 
-## Switching Claude and Codex accounts
+## Changing the account an app uses
 
-On the Usage tab, each Claude or ChatGPT account that an app on this Mac is signed in to shows a laptop mark beside its name, and an account an app can be moved to shows **Switch**. For a Claude account the apps are Claude Code and the Claude app, whose Code tab runs Claude Code with the app's own sign-in; for a ChatGPT account it is Codex. Switch signs every app of that kind in to the account. `crossbar switch` does the same from a terminal or another program, such as AgentsView's phone page.
+CrossBar can change which account the Claude app, Claude Code, Codex and Antigravity on this Mac are signed in to. Each is changed on its own: the Claude app's Code tab runs Claude Code with the app's own sign-in, so the Claude app and Claude Code in a terminal can be on different accounts.
 
-- CrossBar keeps a copy of each sign-in it sees, and of the sign-in a switch replaces, as private files in `~/Library/Application Support/CrossBar/SignIns`. An app can be switched to an account once that account was signed in to it on this Mac (`/login` in Claude Code, signing in in the Claude app, `codex login`). An app with no copy for the account keeps its sign-in. CrossBar never signs in on its own.
-- While Claude Code and the Claude app are on different accounts, both accounts show the laptop mark, and **Switch** on either brings the other app over.
-- Claude Code: only the Claude sign-in in its Keychain item and the `oauthAccount` entry of `~/.claude.json` change; MCP servers' tokens and other settings stay. Claude Code sessions that are running move to the new account at their next token renewal, because Claude Code checks the stored sign-in before saving renewed tokens.
-- The Claude app: CrossBar quits it, replaces its sign-in settings and claude.ai cookies (still encrypted with the app's own key, so a copy works only on this Mac), reopens it and waits for its log to name the new account. Code sessions running in the app stop when it quits.
-- Log Out in the Claude app ends that account's session on the server, so CrossBar's copy of it stops working: CrossBar notices the logout in the app's log, forgets the copy and stops offering **Switch** for it until the account is signed in to the app again.
-- After **Add New Account** adds a Claude account the Claude app was never signed in to, CrossBar offers to sign the app in to it too, because the browser's sign-in doesn't reach the app. **Open Claude** saves the app's current account, clears the sign-in on this Mac only and reopens the app on its sign-in screen; once you sign in there, **Switch** moves between both accounts. **Not Now** adds the account for its usage limits only.
-- Codex: `auth.json` is replaced byte for byte. A switch is refused while a Codex CLI runs in a terminal, since it would write the old account back; the Codex desktop app is quit and reopened around the switch.
+The **Accounts** tab does it. Return opens the tab, and pressed again goes back to the tab before.
+
+- The card at the top is your Mac, with a row for each app and the account it uses. Click the account to choose another: the menu shows what is left of each account's limits and what choosing it does. When the app can't change now, the menu says why.
+- CrossBar asks first only when an app has to quit and reopen, and says how many Code sessions running in the Claude app will stop.
+- **Sign in…** marks an account the app was never signed in to on this Mac. The Claude app and Antigravity open on their sign-in screen; for Claude Code and Codex, CrossBar shows a command to run in Terminal, once no session of theirs is running. CrossBar keeps the sign-in the app has now.
+- **Show unused apps** shows the apps you haven't used lately, or aren't signed in to. An app that is signed in to an account you haven't added shows it as `Account` and the start of its key.
+- **All Accounts** below lists the accounts in CrossBar. Drag one to reorder, right-click to rename, or open it to choose its metrics, sign in again or remove it. **Add New Account** adds one.
+
+In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossbar accounts use claudeCode claude@1a2b3c4d` changes one app. How it works:
+
+- CrossBar keeps a copy of each sign-in it sees while it runs, and of the sign-in a change replaces. An app can change to an account once that account was signed in to it on this Mac (`/login` in Claude Code, signing in in the Claude app or Antigravity, `codex login`). CrossBar never signs in on its own.
+- The copies for Claude Code, Codex and Antigravity are in the macOS Keychain. The Claude app's stay encrypted with the app's own key, as private files in `~/Library/Application Support/CrossBar/SignIns`, so they work only on this Mac. Copies that earlier versions kept there for Claude Code and Codex are moved to the Keychain when CrossBar opens; you don't have to sign in again.
+- A change that fails puts the previous sign-in back, and says so if it can't. Quitting CrossBar waits for a change to end. One that is cut short, for example by a power cut, is finished or undone when CrossBar opens again; if the app is running, the Accounts tab asks you to quit it first.
+- Claude Code: only the Claude sign-in in its Keychain item and the `oauthAccount` entry of `~/.claude.json` change; MCP servers' tokens and other settings stay. A change is refused while Claude Code sessions run in a terminal or VS Code, because they could make the old account's copy useless. Only the default settings folder is supported, not `CLAUDE_CONFIG_DIR`.
+- The Claude app: CrossBar quits it, replaces its sign-in settings and claude.ai cookies, reopens it and waits for its log to name the new account. Code sessions running in the app stop when it quits. A change is refused while a second Claude window with its own data folder is open.
+- Log Out in the Claude app ends that account's session on the server, so CrossBar's copy of it stops working: CrossBar notices the logout in the app's log and no longer offers the account. Sign in to the account in the app again to use it there.
+- After **Add New Account** adds a Claude account the Claude app was never signed in to, CrossBar offers to sign the app in to it too, because the browser's sign-in doesn't reach the app. **Open Claude** saves the app's current account, clears the sign-in on this Mac only and reopens the app on its sign-in screen. **Not Now** adds the account for its usage limits only.
+- Codex: `auth.json` is replaced byte for byte, and the Codex desktop app is quit and reopened around the change. A change is refused while a Codex CLI, `codex exec` or an editor extension runs, since it could write the old account back. Only `~/.codex` is supported, not `CODEX_HOME`.
+- Antigravity: the app and `agy` share one sign-in. The app is quit and reopened, and a change is refused while `agy` or the Antigravity editor runs.
 
 ## Command line
 
@@ -206,22 +220,27 @@ On the Usage tab, each Claude or ChatGPT account that an app on this Mac is sign
 crossbar [provider]
 crossbar refresh [provider] [--timeout <seconds>]
 crossbar usage [--json] [--timezone <IANA name>]
+crossbar accounts [--json]
+crossbar accounts use <app> <account> [--yes]
 crossbar switch [account]
 ```
 
-- `crossbar` prints the usage limits the app last fetched, as JSON.
+- `crossbar` prints the usage limits the app last fetched, as JSON. Each account carries an `accountKey`, which is the same on every Mac.
 - `crossbar refresh` asks the running app to refresh now, as its Refresh button would (Antigravity through `agy` included), waits until each account has a new reading (45 seconds at most by default), then prints them as `crossbar` does. The command reads no sign-in and calls no provider itself. Repeated requests while one runs wait for it instead of starting more reads.
 - `provider` is an account id (`codex@1a2b3c4d`) or a provider kind (`claude`, `antigravity`) for every account of that kind; omit it for every account.
 - Exit codes: 0 printed, 2 bad arguments or unknown provider, 4 nothing fetched yet, 5 the app is not running, 6 an account got no new reading before the timeout or its refresh failed. With 5 and 6 the last reading is still printed.
 - `crossbar usage` reads your local history and prints a summary, or a full report with `--json`. It prices with the rates the app last fetched, never uses the network and does not read the Keychain.
-- `crossbar switch` prints, as `crossbar.switch.v1` JSON, whether each Claude and ChatGPT account is signed in to Claude Code, the Claude app or Codex on this Mac (`active`) and whether it can be switched to (`switchable`). With an account id it first switches, as **Switch** does; exit code 7 means the switch was refused or failed, with the reason on standard error.
+- `crossbar accounts` asks the running app which account each app on this Mac is signed in to and which accounts it can change to. It also lists every account in CrossBar with its id and key. `--json` prints the same as `crossbar.accounts.v1`.
+- `crossbar accounts use <app> <account>` changes one app: `claudeApp`, `claudeCode`, `codex` or `antigravity`. The account is an id or a key. An open app is quit and reopened. When that would end Code sessions running in the Claude app, the command stops and says how many, and `--yes` goes ahead.
+- Both need the app. Exit code 5 means it is not running or did not answer (`crossbar accounts` then prints the last state it saved), 6 that a change has not finished yet, and 7 that a change was refused or failed, with the reason on standard error.
+- `crossbar switch` is the older form, kept for AgentsView's phone page. It prints, as `crossbar.switch.v1` JSON, whether each Claude and ChatGPT account is signed in to Claude Code, the Claude app or Codex on this Mac (`active`) and whether it can be switched to (`switchable`). With an account id it first changes every app of that kind that has a copy for the account; one that refuses doesn't stop the others, and exit code 7 gives the reason. While CrossBar is closed it prints the last saved state with nothing switchable, and refuses to change anything.
 
 ## Privacy
 
 - Your coding tools' history is read on your Mac and never uploaded.
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
-- Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. Saved Claude Code and Codex sign-ins for switching are private files readable only by you, as Codex keeps its own.
+- Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. So do the sign-ins CrossBar keeps to change the account in Claude Code, Codex and Antigravity. The Claude app's are private files, still encrypted with the app's own key.
 - Privacy Mode hides usage and account names while the screen is being captured.
 
 ## Development

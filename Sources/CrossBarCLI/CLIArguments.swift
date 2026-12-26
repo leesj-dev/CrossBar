@@ -14,6 +14,12 @@ struct CLIArguments: Equatable, Sendable {
     var timeout: TimeInterval = CLIArguments.defaultRefreshTimeout
     /// `crossbar switch`: print the Claude Code and Codex sign-ins, switching first to `providerID` when given.
     var switchSignIn = false
+    /// `crossbar accounts`: print which account each app is signed in to. With `app`, first change it to the
+    /// account `providerID` names.
+    var accounts = false
+    var app: String?
+    /// `--yes`: go ahead with a change that ends running Code sessions.
+    var endsSessions = false
 
     static let defaultRefreshTimeout: TimeInterval = 45
     /// Ten minutes, well past the app's own two-minute limit on one account's read.
@@ -24,6 +30,7 @@ struct CLIArguments: Equatable, Sendable {
         if arguments.first == "usage" { return try parseUsage(Array(arguments.dropFirst())) }
         if arguments.first == "refresh" { return try parseRefresh(Array(arguments.dropFirst())) }
         if arguments.first == "switch" { return try parseSwitch(Array(arguments.dropFirst())) }
+        if arguments.first == "accounts" { return try parseAccounts(Array(arguments.dropFirst())) }
         for argument in arguments {
             switch argument {
             case "-h", "--help": parsed.showHelp = true
@@ -90,6 +97,35 @@ struct CLIArguments: Equatable, Sendable {
                 parsed.providerID = argument.lowercased()
             }
         }
+        return parsed
+    }
+
+    private static func parseAccounts(_ arguments: [String]) throws -> CLIArguments {
+        var parsed = CLIArguments()
+        parsed.accounts = true
+        var words: [String] = []
+        for argument in arguments {
+            switch argument {
+            case "-h", "--help": parsed.showHelp = true
+            case "--json": parsed.json = true
+            case "--yes": parsed.endsSessions = true
+            default:
+                guard !argument.hasPrefix("-") else { throw CLIError.usage("Unknown option: \(argument)") }
+                words.append(argument)
+            }
+        }
+        guard !parsed.showHelp else { return parsed }
+        guard let command = words.first else {
+            guard !parsed.endsSessions else { throw CLIError.usage("--yes only goes with 'crossbar accounts use'.") }
+            return parsed
+        }
+        guard command == "use" else { throw CLIError.usage("Unexpected argument: \(command)") }
+        guard words.count == 3 else {
+            throw CLIError.usage("Name an app and an account, such as 'crossbar accounts use claudeCode claude@1a2b3c4d'.")
+        }
+        guard !parsed.json else { throw CLIError.usage("--json only goes with 'crossbar accounts'.") }
+        parsed.app = words[1]
+        parsed.providerID = words[2].lowercased()
         return parsed
     }
 

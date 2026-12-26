@@ -252,7 +252,7 @@ private struct BrowserSignInStep: View {
     }
 }
 
-/// After a Claude account is added: signs the Claude app in to it too, so Switch can move the app there.
+/// After a Claude account is added: signs the Claude app in to it too, so the app can be changed to it later.
 private struct ClaudeAppStep: View {
     let flow: AddAccountFlow
     let accountName: String
@@ -261,7 +261,7 @@ private struct ClaudeAppStep: View {
         SheetHeader(
             provider: .claude,
             title: "Sign In to the Claude App Too?",
-            message: "To switch the Claude app to this account later, sign in to it there once. Claude reopens on its sign-in screen, and Code sessions running in it stop. The account it’s on now stays available through Switch."
+            message: "To use this account in the Claude app later, sign in to it there once. Claude reopens on its sign-in screen, and Code sessions running in it stop. CrossBar keeps the sign-in of the account it’s on now, so you can go back to it."
         )
         LabeledContent("Account") {
             Text(accountName).lineLimit(1).truncationMode(.middle)

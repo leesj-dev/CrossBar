@@ -10,24 +10,16 @@ struct PopoverTopBar: View {
     var body: some View {
         switch screen {
         case .dashboard:
-            DashboardTabPicker()
-                .padding(.horizontal, PanelMetrics.margin)
-                .padding(.top, PanelMetrics.margin)
-                .padding(.bottom, DashboardContentView.barGap)
-        case .accounts:
-            if let providerID = popover.customizeProviderID, let provider = layout.provider(id: providerID) {
-                navigationBar(back: { popover.back() }) {
-                    AccountTitle(provider: provider)
-                } trailing: {
-                    logo(for: provider)
-                }
-            } else {
-                navigationBar(back: { popover.back() }) {
-                    Text("Accounts")
-                } trailing: {
-                    EmptyView()
+            Group {
+                if let provider = popover.openAccountPage.flatMap(layout.provider(id:)) {
+                    accountBar(for: provider)
+                } else {
+                    DashboardTabPicker()
                 }
             }
+            .padding(.horizontal, PanelMetrics.margin)
+            .padding(.top, PanelMetrics.margin)
+            .padding(.bottom, DashboardContentView.barGap)
         case .settings:
             VStack(spacing: 10) {
                 ZStack {
@@ -47,26 +39,22 @@ struct PopoverTopBar: View {
         }
     }
 
-    private func navigationBar<Title: View, Trailing: View>(
-        back: @escaping () -> Void,
-        @ViewBuilder title: () -> Title,
-        @ViewBuilder trailing: () -> Trailing
-    ) -> some View {
+    /// An account's page, over the tabs. It is as tall as they are, so the page below stays where it is.
+    private func accountBar(for provider: Provider) -> some View {
         ZStack {
-            title()
+            AccountTitle(provider: provider)
                 .font(.headline)
                 .lineLimit(1)
                 .padding(.horizontal, 40)
                 .frame(maxWidth: .infinity)
 
             HStack(spacing: 0) {
-                backButton(action: back)
+                backButton { popover.back() }
                 Spacer(minLength: 8)
-                trailing()
+                logo(for: provider)
             }
         }
-        .padding(.horizontal, PanelMetrics.margin)
-        .frame(height: 36, alignment: .bottom)
+        .frame(height: 28)
         .frame(maxWidth: .infinity)
     }
 

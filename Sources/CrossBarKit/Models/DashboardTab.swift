@@ -8,12 +8,14 @@ enum DashboardTab: String, Hashable, Sendable, CaseIterable {
     case usage
     case models
     case sessions
+    case accounts
 
     enum DefaultSetting: String, Hashable, Sendable, CaseIterable {
         case lastOpened
         case usage
         case models
         case sessions
+        case accounts
 
         var label: String {
             switch self {
@@ -21,6 +23,7 @@ enum DashboardTab: String, Hashable, Sendable, CaseIterable {
             case .usage: DashboardTab.usage.label
             case .models: DashboardTab.models.label
             case .sessions: DashboardTab.sessions.label
+            case .accounts: DashboardTab.accounts.label
             }
         }
 
@@ -30,6 +33,7 @@ enum DashboardTab: String, Hashable, Sendable, CaseIterable {
             case .usage: .usage
             case .models: .models
             case .sessions: .sessions
+            case .accounts: .accounts
             }
         }
     }
@@ -49,6 +53,7 @@ enum DashboardTab: String, Hashable, Sendable, CaseIterable {
         case .usage: "Usage"
         case .models: "Models"
         case .sessions: "Sessions"
+        case .accounts: "Accounts"
         }
     }
 }

@@ -56,7 +56,8 @@ public enum UsageReader {
             descriptors: accounts.flatMap(AccountProviderRuntime.widgetDescriptors(for:))
         )
         let snapshots = ProviderSnapshotCache(userDefaults: defaults).load(for: registry.providers)
-        let data = LimitsEnvelope.encode(LimitsEnvelope.Input(registry: registry, snapshots: snapshots))
+        let data = LimitsEnvelope.encode(LimitsEnvelope.Input(
+            registry: registry, snapshots: snapshots, accountKeys: AccountKeyStore.published(in: defaults)))
         return UsageReadResult(data: data, hasSnapshots: accounts.contains { snapshots[$0.cardID] != nil })
     }
 }

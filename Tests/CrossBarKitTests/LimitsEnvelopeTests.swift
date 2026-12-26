@@ -1,3 +1,4 @@
+import CrossBarSeats
 import XCTest
 @testable import CrossBarKit
 
@@ -59,6 +60,21 @@ final class LimitsEnvelopeTests: XCTestCase {
         let root = try json(LimitsEnvelope.encode(input(provider, snapshot: snapshot, descriptors: descriptors)))
         let entry = try XCTUnwrap((root["providers"] as? [String: Any])?[provider.id] as? [String: Any])
         return try XCTUnwrap((entry["resources"] as? [String: Any])?[key] as? [String: Any])
+    }
+
+    /// Everything but the new field stays as it was, and an account whose key isn't known has no field at all.
+    func testTheAccountKeyIsAddedToItsEntryOnly() throws {
+        let provider = Provider(id: "codex@1a2b3c4d", kind: .codex)
+        let snapshot = ProviderSnapshot(providerID: provider.id, displayName: "ChatGPT", lines: [], refreshedAt: fetchedAt)
+        var input = input(provider, snapshot: snapshot, descriptors: [])
+        let without = try json(LimitsEnvelope.encode(input))
+        input.accountKeys = [provider.id: AccountKey(rawValue: "codex:0123456789abcdef"), "codex@other": AccountKey(rawValue: "codex:x")]
+        var with = try json(LimitsEnvelope.encode(input))
+
+        var providers = try XCTUnwrap(with["providers"] as? [String: [String: Any]])
+        XCTAssertEqual(providers[provider.id]?.removeValue(forKey: "accountKey") as? String, "codex:0123456789abcdef")
+        with["providers"] = providers
+        XCTAssertEqual(with as NSDictionary, without as NSDictionary)
     }
 
     @MainActor

@@ -1,17 +1,26 @@
 import Foundation
 
 /// Writes `data` so that only the current user can read it: folder 0700, file 0600.
-public func writePrivate(_ data: Data, to url: URL) throws {
+public func writePrivate(_ data: Data, to url: URL, flushed: Bool = false) throws {
     let folder = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     // createDirectory leaves an existing folder alone, so tighten it explicitly.
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-    try replaceAtomically(data, at: url, mode: 0o600)
+    try replaceAtomically(data, at: url, mode: 0o600, flushed: flushed)
+}
+
+/// Waits until a written file would survive a power cut.
+private func flushToDisk(_ url: URL) {
+    let descriptor = open(url.path, O_RDONLY | O_CLOEXEC)
+    guard descriptor >= 0 else { return }
+    _ = fcntl(descriptor, F_FULLFSYNC)
+    close(descriptor)
 }
 
 /// Writes to a temporary file next to `url` and renames it into place, so readers never see a partial file.
-public func replaceAtomically(_ data: Data, at url: URL, mode: Int) throws {
+/// With `flushed`, a power cut leaves the old file or the new one, and the new one once this returns.
+public func replaceAtomically(_ data: Data, at url: URL, mode: Int, flushed: Bool = false) throws {
     let temp = url.deletingLastPathComponent()
         .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
     do {
@@ -22,9 +31,12 @@ public func replaceAtomically(_ data: Data, at url: URL, mode: Int) throws {
         }
         // The umask can strip bits at creation; set the exact mode.
         try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: temp.path)
+        // Before the rename too, or the new name could end up on an empty file.
+        if flushed { flushToDisk(temp) }
         guard rename(temp.path, url.path) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        if flushed { flushToDisk(url) }
     } catch {
         try? FileManager.default.removeItem(at: temp)
         throw error

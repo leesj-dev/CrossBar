@@ -1,4 +1,4 @@
-import CrossBarSwitch
+import CrossBarFiles
 import Foundation
 
 /// What each folder held, and which sessions it had archived, after the last pass.

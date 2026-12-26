@@ -128,7 +128,7 @@ final class StatusItemController: NSObject {
                     .environment(container.usageHistory)
                     .environment(container.sessionList)
                     .environment(container.sessionSync)
-                    .environment(container.switching)
+                    .environment(container.seats)
                     .environment(container.popover)
             )
         )

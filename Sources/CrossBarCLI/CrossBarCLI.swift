@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 import CrossBarKit
-import CrossBarSwitch
 
 @main
 struct CrossBarCLI {
@@ -52,11 +51,33 @@ struct CrossBarCLI {
                 CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
                 let output = await SwitchCommand.run(
                     target: arguments.providerID, links: SignInLinks.read(defaults),
-                    engine: .live(SignInSwitcher.standard()))
+                    lastReport: { lastReport(defaults, app) }, clock: SystemRefreshClock(),
+                    channel: DistributedSeatsChannel(bundleIdentifier: app.bundleIdentifier))
                 if !output.data.isEmpty {
                     FileHandle.standardOutput.write(output.data)
                     FileHandle.standardOutput.write(Data("\n".utf8))
                 }
+                if let message = output.message { FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8)) }
+                exit(output.code)
+            }
+
+            if arguments.accounts {
+                guard let defaults = UserDefaults(suiteName: app.bundleIdentifier) else {
+                    fail("Could not open the CrossBar settings domain.", code: ExitCode.nothingFetched)
+                }
+                CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
+                let accounts = AccountDirectory.read(defaults)
+                let channel = DistributedSeatsChannel(bundleIdentifier: app.bundleIdentifier)
+                let output = if let name = arguments.app, let account = arguments.providerID {
+                    try await AccountsCommand.use(
+                        app: name, account: account, endsSessions: arguments.endsSessions, accounts: accounts,
+                        clock: SystemRefreshClock(), channel: channel)
+                } else {
+                    await AccountsCommand.list(
+                        json: arguments.json, accounts: accounts, lastReport: { lastReport(defaults, app) },
+                        clock: SystemRefreshClock(), channel: channel)
+                }
+                if !output.text.isEmpty { print(output.text) }
                 if let message = output.message { FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8)) }
                 exit(output.code)
             }
@@ -82,6 +103,12 @@ struct CrossBarCLI {
         }
     }
 
+    /// The state the app saved last, reread from disk.
+    private static func lastReport(_ defaults: UserDefaults, _ app: AppBundleLocator) -> SeatsReport? {
+        CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
+        return SeatsReport.published(in: defaults)
+    }
+
     private static func fail(_ message: String, code: Int32) -> Never {
         FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8))
         exit(code)
@@ -91,6 +118,8 @@ struct CrossBarCLI {
     Usage: crossbar [provider]
            crossbar refresh [provider] [--timeout <seconds>]
            crossbar usage [--json] [--timezone <IANA name>]
+           crossbar accounts [--json]
+           crossbar accounts use <app> <account> [--yes]
            crossbar switch [account]
 
     Print the usage CrossBar last fetched, as crossbar.limits.v2 JSON, and exit. The app refreshes
@@ -112,13 +141,22 @@ struct CrossBarCLI {
                   Unlike the app's Cost card and Models tab, this output does not exclude Codex's
                   automatic-review model (codex-auto-review).
 
-    switch        Print which Claude and ChatGPT account Claude Code and Codex are signed in to on this
-                  Mac, as crossbar.switch.v1 JSON: per account id, "active" (signed in now) and
-                  "switchable" (CrossBar holds its saved sign-in). With an account id, first sign its app
-                  in to that account. CrossBar saves each sign-in it sees, so an account can be switched to
-                  once it was signed in on this Mac. Claude Code sessions that are running move to the new
-                  account at their next token renewal; Codex is refused while a Codex CLI runs in a
-                  terminal, and the Codex desktop app is quit and reopened around the switch.
+    accounts      Ask the running CrossBar app which account each app on this Mac is signed in to and
+                  which it can change to, and print it with the id and key of every account in
+                  CrossBar. A key is the same for one account on every Mac.
+
+    accounts use  Change one app to an account, named by its id or key. The apps are claudeApp,
+                  claudeCode, codex and antigravity. An app can change to an account once it was
+                  signed in to it on this Mac, because CrossBar puts back the sign-in it saved then.
+                  An app that is open is quit and reopened, except Claude Code, which refuses while
+                  its own sessions run. --yes goes ahead when that ends Code sessions in the Claude app.
+
+    switch        The older form of 'accounts', kept for programs that use it. Print which Claude and
+                  ChatGPT account Claude Code, the Claude app and Codex are signed in to on this Mac, as
+                  crossbar.switch.v1 JSON: per account id, "active" (signed in now) and "switchable"
+                  (CrossBar holds its saved sign-in). With an account id, first change every app of its
+                  kind to that account; an app that refuses doesn't stop the others. While CrossBar is
+                  closed, print the last state it saved, with nothing switchable.
 
     Options:
       -v, --version
@@ -128,9 +166,11 @@ struct CrossBarCLI {
       0  printed (refresh: every account has a new reading)
       2  bad arguments or unknown provider
       4  nothing fetched yet
-      5  refresh: CrossBar is not running or did not answer; the last reading is printed
+      5  refresh, accounts: CrossBar is not running or did not answer; the last reading or state is
+         printed, and nothing was changed
       6  refresh: an account got no new reading before the timeout, or the app's refresh of it
          failed; the last reading is printed
-      7  switch: the switch was refused or failed; the state after it is printed
+         accounts use: CrossBar has not finished the change yet
+      7  accounts use, switch: the change was refused or failed; switch prints the state after it
     """
 }

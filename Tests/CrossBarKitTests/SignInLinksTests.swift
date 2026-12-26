@@ -1,38 +1,35 @@
-import CrossBarSwitch
+import CrossBarSeats
 import XCTest
 @testable import CrossBarKit
 
 @MainActor
 final class SignInLinksTests: XCTestCase {
-    private func cache(_ account: Account, identity: String?, in defaults: UserDefaults) {
-        var snapshot = ProviderSnapshot(
-            providerID: account.cardID, displayName: account.kind.displayName,
-            lines: [.progress(label: "Weekly", used: 10, limit: 100, format: .percent)])
-        snapshot.signInIdentity = identity
-        let cache = ProviderSnapshotCache(userDefaults: defaults)
-        cache.save(cache.load().merging([snapshot.providerID: snapshot]) { $1 })
-    }
+    private let a = AccountKey(provider: "claude", identity: "acct-a/org-a")
+    private let b = AccountKey(provider: "claude", identity: "acct-b/org-b")
 
-    func testLinksClaudeAndChatGPTAccountsToTheirLastReadingsIdentity() {
+    func testLinksClaudeAndChatGPTAccountsToTheirPublishedKeys() async {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let vault = InMemoryCredentialVault()
+        let store = AccountStore(defaults: defaults, vault: vault)
         let claude = store.add(kind: .claude, label: "a@example.com", credential: .oauth(.init(accessToken: "k")))
         let codex = store.add(kind: .codex, label: "b@example.com", credential: .oauth(.init(accessToken: "k")))
         let unread = store.add(kind: .claude, label: "c@example.com", credential: .oauth(.init(accessToken: "k")))
         store.add(kind: .zai, label: "Z", credential: .apiKey("key"))
-        cache(claude, identity: "acct-a/org-a", in: defaults)
-        cache(codex, identity: "acc-b/b@example.com", in: defaults)
+        await AccountKeyStore(defaults: defaults).update(
+            store.accounts, vault: vault,
+            identities: [claude.cardID: "acct-a/org-a", codex.cardID: "acc-b/b@example.com"])
 
         let links = SignInLinks.read(defaults)
 
+        let codexKey = AccountKey(provider: "codex", identity: "acc-b/b@example.com")
         XCTAssertEqual(links, [
-            SignInLink(accountID: claude.cardID, kind: .claude, identity: "acct-a/org-a"),
-            SignInLink(accountID: codex.cardID, kind: .codex, identity: "acc-b/b@example.com"),
-            SignInLink(accountID: unread.cardID, kind: .claude, identity: nil)
+            SignInLink(accountID: claude.cardID, kind: .claude, key: a),
+            SignInLink(accountID: codex.cardID, kind: .codex, key: codexKey),
+            SignInLink(accountID: unread.cardID, kind: .claude, key: nil)
         ])
-        let entries = SignInLinks.entries(links, statuses: [
-            .claude: SignInStatus(current: "acct-a/org-a", saved: ["acct-a/org-a"]),
-            .codex: SignInStatus(current: nil, saved: ["acc-b/b@example.com"])
+        let entries = SignInLinks.entries(links, states: [
+            SeatState(app: .claudeCode, presence: .inUse, current: [a], ready: [a], effect: .immediate),
+            SeatState(app: .codex, presence: .inUse, ready: [codexKey], effect: .immediate)
         ])
         XCTAssertEqual(entries.map(\.active), [true, false, false])
         XCTAssertEqual(entries.map(\.switchable), [false, true, false])
@@ -40,14 +37,14 @@ final class SignInLinksTests: XCTestCase {
 
     func testClaudeCodeAndTheClaudeAppOnDifferentAccountsMarkBothAndOfferEachOther() {
         let links = [
-            SignInLink(accountID: "claude@aaaa1111", kind: .claude, identity: "acct-a/org-a"),
-            SignInLink(accountID: "claude@bbbb2222", kind: .claude, identity: "acct-b/org-b"),
-            SignInLink(accountID: "claude@cccc3333", kind: .claude, identity: "acct-c/org-c")
+            SignInLink(accountID: "claude@aaaa1111", kind: .claude, key: a),
+            SignInLink(accountID: "claude@bbbb2222", kind: .claude, key: b),
+            SignInLink(accountID: "claude@cccc3333", kind: .claude, key: AccountKey(provider: "claude", identity: "acct-c/org-c"))
         ]
 
-        let entries = SignInLinks.entries(links, statuses: [
-            .claude: SignInStatus(current: "acct-a/org-a", saved: ["acct-a/org-a", "acct-b/org-b"]),
-            .claudeDesktop: SignInStatus(current: "acct-b/org-b", saved: ["acct-a/org-a", "acct-b/org-b"])
+        let entries = SignInLinks.entries(links, states: [
+            SeatState(app: .claudeApp, presence: .inUse, current: [b], ready: [a, b], effect: .restartsApp),
+            SeatState(app: .claudeCode, presence: .inUse, current: [a], ready: [a, b], effect: .immediate)
         ])
 
         XCTAssertEqual(entries.map(\.active), [true, true, false])

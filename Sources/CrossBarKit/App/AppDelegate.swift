@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarSeats
 
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -7,6 +8,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItemController: StatusItemController?
     private var singleInstanceLock: SingleInstanceLock.Token?
     private var limitsRefreshListener: LimitsRefreshListener?
+    private var seatsListener: SeatsListener?
     /// Set by the app before launch finishes; nil in a development build.
     public static var updater: (any AppUpdating)?
 
@@ -34,7 +36,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.disableRelaunchOnLogin()
         AppearanceSetting.applyCurrent()
         if singleInstanceLock != nil { AntigravityCLI().recoverInterruptedSignIns(defaults: .standard) }
-        let container = AppContainer(usageHistory: AppContainer.makeStandardUsageHistory(), updater: Self.updater)
+        let container = AppContainer(
+            usageHistory: AppContainer.makeStandardUsageHistory(),
+            seats: .live(),
+            // The container waits for this before it first looks at the apps.
+            prepareSeats: singleInstanceLock != nil ? AppContainer.migrateSavedSignIns : {},
+            updater: Self.updater
+        )
         self.container = container
         container.startRefreshing()
         container.sessionSync.start()
@@ -43,13 +51,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             limitsRefreshListener = LimitsRefreshListener(bundleIdentifier: bundleID) { [weak container] ids in
                 await container?.refreshForRequest(accountIDs: ids)
             }
+            let seats = container.seats
+            seatsListener = SeatsListener(bundleIdentifier: bundleID) { await seats.answer($0) }
         }
         let launchDurationMS = Int((ProcessInfo.processInfo.systemUptime - processStartedAt) * 1_000)
         AppLog.info(.lifecycle, "launch to status item ready: \(launchDurationMS) ms")
     }
 
+    /// Quit, a logout and Sparkle's restart after an update all ask here first.
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Self.terminateReply(for: container?.seats) { sender.reply(toApplicationShouldTerminate: true) }
+    }
+
+    /// A change of an app's account ends before CrossBar does; `quit` then lets it go.
+    static func terminateReply(for seats: SeatStore?, quit: @escaping @MainActor () -> Void) -> NSApplication.TerminateReply {
+        seats?.holdQuit(until: quit) == true ? .terminateLater : .terminateNow
+    }
+
     public func applicationWillTerminate(_ notification: Notification) {
         limitsRefreshListener?.stop()
+        seatsListener?.stop()
+        container?.seats.stop()
         container?.sessionSync.stop()
     }
 }

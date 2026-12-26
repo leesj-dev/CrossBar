@@ -4,14 +4,12 @@ import SwiftUI
 
 enum PopoverScreen: Hashable, Sendable {
     case dashboard
-    case accounts
     case settings
 
     var slideRank: Int {
         switch self {
         case .dashboard: 0
-        case .accounts: 1
-        case .settings: 2
+        case .settings: 1
         }
     }
 }
@@ -49,19 +47,27 @@ final class PopoverState {
             // DashboardView reads these on its very next render to slide in from the screen being left.
             screenSlideFrom = oldValue
             screenSlideID += 1
-            if screen != .accounts {
-                customizeProviderID = nil
-                isAddingAccount = false
-            }
+            leaveAccountPage()
         }
     }
     private(set) var screenSlideFrom = PopoverScreen.dashboard
     private(set) var screenSlideID = 0
+    /// The account whose page the Accounts tab shows in place of its list.
     var customizeProviderID: String?
     var isAddingAccount = false
     /// The account the Add Account sheet signs in again, in place of adding a new one.
     var signingInAgainProviderID: String?
-    var dashboardTab = DashboardTab.usage
+    var dashboardTab = DashboardTab.usage {
+        didSet {
+            guard dashboardTab != oldValue else { return }
+            if dashboardTab == .accounts { tabBeforeAccounts = oldValue }
+            if oldValue == .accounts { leaveAccountPage() }
+        }
+    }
+    /// Where Return goes back to from the Accounts tab.
+    private var tabBeforeAccounts = DashboardTab.usage
+    /// The account page on screen: the top bar shows its name in place of the tabs.
+    var openAccountPage: String? { screen == .dashboard && dashboardTab == .accounts ? customizeProviderID : nil }
     /// False while `show(dashboardTab:)` snaps the segment thumb on panel reopen so it doesn't visibly slide from the old tab.
     var animatesTabChange = true
     var settingsTab = SettingsTab.general
@@ -82,7 +88,7 @@ final class PopoverState {
             withAnimation(Motion.navigation) { modelsFocusDay = nil }
             return true
         }
-        if customizeProviderID != nil {
+        if openAccountPage != nil {
             withAnimation(Motion.navigation) { customizeProviderID = nil }
             return true
         }
@@ -96,13 +102,23 @@ final class PopoverState {
     }
 
     func openAccounts(_ providerID: String?) {
-        withAnimation(Motion.modeSwitch) {
-            customizeProviderID = providerID
-            screen = .accounts
+        dashboardTab = .accounts
+        withAnimation(Motion.modeSwitch) { screen = .dashboard }
+        customizeProviderID = providerID
+    }
+
+    /// Return: opens the Accounts tab from anywhere. There it steps back from an account's page, then to the
+    /// tab that was open before.
+    func toggleAccounts() {
+        if screen != .dashboard || dashboardTab != .accounts {
+            openAccounts(nil)
+        } else if !back() {
+            dashboardTab = tabBeforeAccounts
         }
     }
 
     func showDashboard(on tab: DashboardTab) {
+        leaveAccountPage()
         dashboardTab = tab
         withAnimation(Motion.modeSwitch) { screen = .dashboard }
     }
@@ -119,7 +135,15 @@ final class PopoverState {
 
     func reset() {
         if screen != .dashboard { screen = .dashboard }
+        // The sheet of an empty Usage tab outlives the panel; the Accounts tab's never did.
+        if dashboardTab == .accounts { leaveAccountPage() }
         settingsTab = .general
         modelsFocusDay = nil
+    }
+
+    /// The page and the sheet belong to the Accounts tab, so neither may be there still when it is opened again.
+    private func leaveAccountPage() {
+        customizeProviderID = nil
+        isAddingAccount = false
     }
 }

@@ -1,0 +1,445 @@
+import CrossBarSeats
+import XCTest
+import os
+@testable import CrossBarKit
+
+/// An app whose account changes in memory.
+final class FakeSeat: SeatAdapter {
+    struct State {
+        var presence = SeatPresence.inUse
+        var current: Set<AccountKey> = []
+        var saved: Set<AccountKey> = []
+        var refusal: String?
+        var failure: String?
+        var problem: String?
+        var runningSessions = 0
+        var captureFailure: String?
+        var changes: [AccountKey] = []
+        var signIns: [AccountKey] = []
+        var captures = 0
+        var inspections = 0
+        /// Why a change that was cut short can't be settled.
+        var doubt: String?
+    }
+
+    let app: SeatApp
+    private let state: OSAllocatedUnfairLock<State>
+    /// A change waits here when it is set.
+    let gate: HeldResponse?
+
+    init(_ app: SeatApp, current: AccountKey? = nil, saved: Set<AccountKey> = [], gate: HeldResponse? = nil) {
+        self.app = app
+        self.gate = gate
+        state = OSAllocatedUnfairLock(initialState: State(current: Set([current].compactMap { $0 }), saved: saved))
+    }
+
+    var now: State { state.withLock { $0 } }
+    func set(_ body: @Sendable (inout State) -> Void) { state.withLock { body(&$0) } }
+
+    private func seen(_ state: State) -> SeatState {
+        SeatState(app: app, presence: state.presence, current: state.current, ready: state.saved.union(state.current),
+                  effect: app == .claudeCode ? .immediate : .restartsApp, problem: state.problem)
+    }
+
+    func inspect() async -> SeatState {
+        seen(state.withLock { $0.inspections += 1; return $0 })
+    }
+
+    func capture() async throws {
+        let failure = state.withLock { $0.captures += 1; return $0.captureFailure }
+        if let failure { throw SeatError(failure) }
+    }
+
+    func recover(_ change: UnfinishedChange) async throws {
+        if let doubt = now.doubt { throw SeatError(doubt) }
+    }
+
+    func plan(_ account: AccountKey) async -> ChangePlan {
+        let state = now
+        return ChangePlan(app: app, account: account, effect: seen(state).effect,
+                          isCurrent: state.current.contains(account), refusal: state.refusal,
+                          runningSessions: state.runningSessions)
+    }
+
+    func change(to account: AccountKey) async throws -> SeatState {
+        if let gate {
+            // Half done: the old sign-in is out and the new one is not in yet.
+            state.withLock { $0.current = [] }
+            await gate.hold()
+        }
+        return try state.withLock {
+            if let failure = $0.failure { throw SeatError(failure, leftChanged: $0.doubt != nil) }
+            $0.current = [account]
+            $0.changes.append(account)
+            return seen($0)
+        }
+    }
+
+    func beginSignIn(_ account: AccountKey) async throws -> SignInStep {
+        try state.withLock {
+            if let failure = $0.failure { throw SeatError(failure) }
+            $0.signIns.append(account)
+            // An app is signed out as it opens on its sign-in screen; a terminal program's sign-in can only be described.
+            guard app == .claudeCode || app == .codex else {
+                $0.saved.formUnion($0.current)
+                $0.current = []
+                return .appOpened
+            }
+            return .runCommand(instruction: "Run this command in Terminal.", command: "sign-in")
+        }
+    }
+}
+
+@MainActor
+final class SeatStoreTests: XCTestCase {
+    private let a = AccountKey(provider: "claude", identity: "acct-a/org-a")
+    private let b = AccountKey(provider: "claude", identity: "acct-b/org-b")
+    private let c = AccountKey(provider: "codex", identity: "id/c@example.com")
+    private var home: TemporaryHome!
+    private var defaults: UserDefaults!
+
+    override func setUp() async throws {
+        home = TemporaryHome()
+        defaults = isolatedDefaults()
+    }
+
+    private func makeStore(
+        _ seats: [FakeSeat], captureInterval: Duration = .seconds(300),
+        prepare: @escaping @Sendable () async -> Void = {}
+    ) -> SeatStore {
+        SeatStore(
+            controller: SeatController(
+                adapters: seats, lockFile: home.url.appendingPathComponent("SignIns/.lock"), lockWait: .milliseconds(200)),
+            keys: AccountKeyStore(defaults: defaults), defaults: defaults, captureInterval: captureInterval, prepare: prepare)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(condition())
+    }
+
+    // MARK: Changing
+
+    func testAChangeTouchesOneAppAndShowsAtOnce() async {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b]), code = FakeSeat(.claudeCode, current: a, saved: [a, b])
+        let store = makeStore([app, code])
+        await store.refresh()
+
+        let failure = await store.change(.claudeCode, to: b)
+
+        XCTAssertNil(failure)
+        XCTAssertEqual(store.state(of: .claudeCode)?.current, [b])
+        XCTAssertEqual(store.state(of: .claudeApp)?.current, [a])
+        XCTAssertEqual(app.now.changes, [])
+        XCTAssertNil(store.busy)
+    }
+
+    func testOnlyOneChangeRunsAndItStaysBusyUntilItEnds() async throws {
+        let gate = HeldResponse()
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b], gate: gate)
+        let code = FakeSeat(.claudeCode, current: a, saved: [a, b])
+        let store = makeStore([app, code])
+        await store.refresh()
+
+        // The view that started it goes away with the panel.
+        let view = Task { await store.change(.claudeApp, to: b) }
+        await gate.waitUntilHeld()
+        view.cancel()
+        XCTAssertEqual(store.busy, .claudeApp)
+
+        let refused = await store.change(.claudeCode, to: b)
+        XCTAssertNotNil(refused)
+        XCTAssertEqual(store.busy, .claudeApp)
+        XCTAssertNil(store.failures[.claudeCode], "nothing was tried there")
+        await store.refresh()
+        XCTAssertEqual(store.state(of: .claudeApp)?.current, [a], "a half-done change must not show")
+
+        await gate.release()
+        let failure = await view.value
+        XCTAssertNil(failure)
+        XCTAssertNil(store.busy)
+        XCTAssertEqual(store.state(of: .claudeApp)?.current, [b])
+        XCTAssertEqual(code.now.changes, [])
+    }
+
+    func testAFailureStaysWithItsAppUntilTheNextChange() async {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b]), code = FakeSeat(.claudeCode, current: a, saved: [a, b])
+        let store = makeStore([app, code])
+        app.set { $0.failure = "Claude stayed open." }
+
+        let failure = await store.change(.claudeApp, to: b)
+        XCTAssertEqual(failure, "Claude stayed open.")
+        await store.change(.claudeCode, to: b)
+        await store.refresh()
+        XCTAssertEqual(store.failures, [.claudeApp: "Claude stayed open."])
+
+        app.set { $0.failure = nil }
+        await store.change(.claudeApp, to: b)
+        XCTAssertEqual(store.failures, [:])
+    }
+
+    func testAnUnresolvedProblemIsSettledBeforeTheMigrationOfTheNextLaunch() async {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+        app.set { $0.failure = "It could not be put back."; $0.doubt = "Quit Claude first." }
+        await makeStore([app]).change(.claudeApp, to: b)
+
+        // CrossBar is opened again.
+        let store = makeStore([app]) { XCTAssertEqual(app.now.captures, 0) }
+        await store.capture()
+        XCTAssertEqual(store.state(of: .claudeApp)?.problem, "Quit Claude first.")
+        XCTAssertEqual(app.now.captures, 0, "a sign-in in doubt is not saved")
+
+        app.set { $0.doubt = nil }
+        let migrated = TestSwitch(0)
+        let next = makeStore([app]) { migrated.value += 1 }
+        await next.capture()
+        XCTAssertEqual(migrated.value, 1)
+        XCTAssertNil(next.state(of: .claudeApp)?.problem)
+        XCTAssertEqual(app.now.captures, 1)
+    }
+
+    func testQuittingWaitsForTheChangeAndStartsNoOther() async throws {
+        let gate = HeldResponse()
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b], gate: gate)
+        let code = FakeSeat(.claudeCode, current: a, saved: [a, b])
+        let store = makeStore([app, code])
+        var quits = 0
+        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1 }, .terminateNow, "nothing is under way")
+        XCTAssertEqual(AppDelegate.terminateReply(for: nil) { quits += 1 }, .terminateNow)
+
+        let change = Task { await store.change(.claudeApp, to: b) }
+        await gate.waitUntilHeld()
+        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1 }, .terminateLater)
+        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1 }, .terminateLater, "asked twice")
+        XCTAssertEqual(quits, 0)
+        XCTAssertEqual(app.now.changes, [])
+
+        await gate.release()
+        _ = await change.value
+        XCTAssertEqual(quits, 1, "one answer, once the change has ended")
+        XCTAssertEqual(app.now.changes, [b])
+        let refused = await store.change(.claudeCode, to: b)
+        XCTAssertNotNil(refused)
+        XCTAssertEqual(code.now.changes, [])
+    }
+
+    // MARK: Reading
+
+    func testTheMigrationRunsOnceAndBeforeTheFirstLook() async {
+        let code = FakeSeat(.claudeCode, current: a)
+        let runs = TestSwitch(0)
+        let store = makeStore([code]) {
+            try? await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(code.now.inspections, 0)
+            XCTAssertEqual(code.now.captures, 0)
+            runs.value += 1
+        }
+        let account = a
+        async let first: Void = store.refresh()
+        async let second: Void = store.capture()
+        async let third = store.plan(.claudeCode, to: account)
+        _ = await (first, second, third)
+        XCTAssertEqual(runs.value, 1)
+        XCTAssertEqual(store.state(of: .claudeCode)?.current, [a])
+    }
+
+    func testSignInsAreCapturedRegularlyWithoutThePanel() async throws {
+        let code = FakeSeat(.claudeCode, current: a)
+        code.set { $0.captureFailure = "locked" }
+        let store = makeStore([code], captureInterval: .milliseconds(20))
+        store.start()
+        try await waitUntil { code.now.captures >= 3 }
+        store.stop()
+        XCTAssertEqual(store.failures, [:], "a copy that wasn't saved is not a failed change")
+    }
+
+    func testAppsAreNamedByCardAndUnusedOnesLeftOut() async {
+        defaults.set(["claude@aaaa1111": a.rawValue, "claude@bbbb2222": b.rawValue], forKey: AccountKeyStore.storageKey)
+        let app = FakeSeat(.claudeApp, current: a), code = FakeSeat(.claudeCode, current: b)
+        let store = makeStore([app, code])
+        await store.refresh()
+        XCTAssertEqual(store.apps(using: ["claude@aaaa1111"]), [.claudeApp])
+        XCTAssertEqual(store.apps(using: ["claude@aaaa1111", "claude@bbbb2222"]), [.claudeApp, .claudeCode])
+        XCTAssertEqual(store.apps(using: ["claude@cccc3333"]), [])
+        code.set { $0.presence = .unused }
+        await store.refresh()
+        XCTAssertEqual(store.apps(using: ["claude@bbbb2222"]), [])
+    }
+
+    func testTheLastStateIsPublishedWithoutAddresses() async throws {
+        let codex = FakeSeat(.codex, current: c)
+        codex.set { $0.problem = "Codex refused <me@example.com>." }
+        let store = makeStore([codex])
+        await store.refresh()
+
+        let data = try XCTUnwrap(defaults.data(forKey: SeatsReport.storageKey))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("@"))
+        let report = try XCTUnwrap(SeatsReport.published(in: defaults))
+        XCTAssertEqual(report.states.map(\.current), [[c]])
+        XCTAssertEqual(report.states.first?.problem, "Codex refused <an account>.")
+    }
+
+    // MARK: Signing in
+
+    func testTheClaudeAppNeedsASignInOnlyForAnAccountItNeverHad() async throws {
+        let app = FakeSeat(.claudeApp, current: a)
+        let store = makeStore([app])
+        var needed = await store.claudeAppNeedsSignIn(to: "acct-a/org-a")
+        XCTAssertFalse(needed)
+        needed = await store.claudeAppNeedsSignIn(to: "acct-b/org-b")
+        XCTAssertTrue(needed)
+        app.set { $0.saved = [AccountKey(provider: "claude", identity: "acct-b/org-b")] }
+        needed = await store.claudeAppNeedsSignIn(to: "acct-b/org-b")
+        XCTAssertFalse(needed)
+        app.set { $0.saved = []; $0.presence = .notInstalled }
+        needed = await store.claudeAppNeedsSignIn(to: "acct-b/org-b")
+        XCTAssertFalse(needed)
+
+        try await store.openClaudeAppSignIn(for: "acct-b/org-b")
+        XCTAssertEqual(app.now.signIns, [b])
+        XCTAssertNil(store.busy)
+        app.set { $0.failure = "It did not open." }
+        do {
+            try await store.openClaudeAppSignIn(for: "acct-b/org-b")
+            XCTFail("the failure must reach the sheet")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "It did not open.")
+        }
+    }
+
+    // MARK: Command line
+
+    func testUseChangesOneAppAndAnswersWithTheState() async {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b]), code = FakeSeat(.claudeCode, current: a, saved: [a, b])
+        let store = makeStore([app, code])
+
+        var reply = await store.answer(.use(.claudeCode, b, endsSessions: false))
+        XCTAssertEqual(reply.outcome, .changed)
+        XCTAssertNil(reply.error)
+        XCTAssertEqual(reply.report.states.map(\.current), [[a], [b]])
+
+        reply = await store.answer(.use(.claudeCode, b, endsSessions: false))
+        XCTAssertEqual(reply.outcome, .alreadyActive)
+        XCTAssertEqual(code.now.changes, [b])
+
+        code.set { $0.refusal = "Close it first." }
+        reply = await store.answer(.use(.claudeCode, a, endsSessions: true))
+        XCTAssertNil(reply.outcome)
+        XCTAssertEqual(reply.error, "Close it first.")
+        XCTAssertEqual(app.now.changes, [])
+    }
+
+    func testEndingSessionsHasToBeAskedFor() async {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+        app.set { $0.runningSessions = 2 }
+        let store = makeStore([app])
+
+        var reply = await store.answer(.use(.claudeApp, b, endsSessions: false))
+        XCTAssertEqual(reply.error?.contains("2 Code sessions"), true)
+        XCTAssertEqual(app.now.changes, [])
+
+        reply = await store.answer(.use(.claudeApp, b, endsSessions: true))
+        XCTAssertEqual(reply.outcome, .changed)
+    }
+
+    func testUseEverywhereSkipsAppsWithNoCopyAndGoesOnAfterARefusal() async {
+        let app = FakeSeat(.claudeApp, current: a), code = FakeSeat(.claudeCode, current: a, saved: [a, b])
+        let store = makeStore([app, code])
+
+        // The Claude app never had B, so it keeps its sign-in.
+        var reply = await store.answer(.useEverywhere(.claude, b))
+        XCTAssertEqual(reply.outcome, .changed)
+        XCTAssertEqual(app.now.changes, [])
+        XCTAssertEqual(code.now.changes, [b])
+
+        reply = await store.answer(.useEverywhere(.claude, b))
+        XCTAssertEqual(reply.outcome, .alreadyActive)
+
+        // Claude Code goes first and refuses; the Claude app is changed all the same.
+        app.set { [a, b] in $0.saved = [a, b]; $0.current = [b] }
+        code.set { $0.refusal = "Close the Claude Code session first." }
+        reply = await store.answer(.useEverywhere(.claude, a))
+        XCTAssertNil(reply.outcome)
+        XCTAssertEqual(
+            reply.error, "Claude changed to this account, but Claude Code did not. Close the Claude Code session first.")
+        XCTAssertEqual(reply.report.states.map(\.current), [[a], [b]])
+    }
+
+    func testUseEverywhereWithNoCopyAnywhereIsRefused() async {
+        let store = makeStore([FakeSeat(.claudeApp, current: a), FakeSeat(.claudeCode)])
+        let reply = await store.answer(.useEverywhere(.claude, b))
+        XCTAssertEqual(
+            reply.error,
+            "CrossBar has no saved sign-in for this account. Sign in to it once in Claude Code or the Claude app on this Mac.")
+    }
+}
+
+@MainActor
+final class SeatsSignalTests: XCTestCase {
+    private let account = AccountKey(provider: "claude", identity: "a/o")
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testRequestsRoundTrip() {
+        for request: SeatsRequest in [
+            .state, .use(.claudeApp, account, endsSessions: true), .use(.claudeCode, account, endsSessions: false),
+            .useEverywhere(.claude, account)
+        ] {
+            XCTAssertEqual(SeatsSignal.request(in: SeatsSignal.userInfo(request, sentAt: now), now: now), request)
+        }
+    }
+
+    func testMalformedAndLateRequestsAreIgnored() {
+        let good = SeatsSignal.userInfo(.use(.claudeApp, account, endsSessions: false), sentAt: now)
+        XCTAssertNil(SeatsSignal.request(in: nil, now: now))
+        XCTAssertNil(SeatsSignal.request(in: good, now: now.addingTimeInterval(SeatsSignal.answerTimeout)))
+        for (key, value): (String, Any?) in [
+            ("sentAt", nil), ("request", "erase"), ("app", "finder"), ("app", "codex"), ("account", nil), ("account", 5)
+        ] {
+            var info = good
+            info[key] = value
+            XCTAssertNil(SeatsSignal.request(in: info, now: now), "\(key)")
+        }
+    }
+
+    func testAnswersRoundTripWithoutAddresses() {
+        let reply = SeatsReply(
+            report: SeatsReport(savedAt: now, states: [
+                SeatState(app: .codex, presence: .inUse, current: [account], effect: .restartsApp, problem: "for me@example.com")
+            ]), error: "me@example.com is gone")
+        let info = SeatsSignal.userInfo(.finished(reply))
+        XCTAssertFalse("\(info)".contains("@"))
+        XCTAssertEqual(SeatsSignal.answer(in: info), .finished(reply))
+        XCTAssertEqual(SeatsSignal.answer(in: SeatsSignal.userInfo(.accepted)), .accepted)
+        XCTAssertNil(SeatsSignal.answer(in: ["state": "finished", "reply": "{"]))
+    }
+
+    func testTheListenerAnswersThroughTheDistributedCenter() async throws {
+        let bundleID = "io.github.leesj-dev.crossbar.tests.\(UUID().uuidString)"
+        let reply = SeatsReply(report: SeatsReport(savedAt: now, states: []), outcome: .changed)
+        var requests: [SeatsRequest] = []
+        let listener = SeatsListener(bundleIdentifier: bundleID) { request in
+            requests.append(request)
+            return reply
+        }
+        defer { listener.stop() }
+        let center = DistributedNotificationCenter.default()
+        let requestID = UUID().uuidString
+        var answers: [SeatsSignal.Answer?] = []
+        let observer = center.addObserver(
+            forName: SeatsSignal.replyName(bundleIdentifier: bundleID), object: requestID, queue: .main
+        ) { notification in
+            let answer = SeatsSignal.answer(in: notification.userInfo)
+            MainActor.assumeIsolated { answers.append(answer) }
+        }
+        defer { center.removeObserver(observer) }
+
+        let request = SeatsRequest.use(.claudeCode, account, endsSessions: false)
+        center.postNotificationName(
+            SeatsSignal.requestName(bundleIdentifier: bundleID), object: requestID,
+            userInfo: SeatsSignal.userInfo(request, sentAt: Date()), deliverImmediately: true)
+        for _ in 0..<200 where answers.count < 2 { try await Task.sleep(for: .milliseconds(25)) }
+
+        XCTAssertEqual(requests, [request])
+        XCTAssertEqual(answers, [.accepted, .finished(reply)])
+    }
+}
