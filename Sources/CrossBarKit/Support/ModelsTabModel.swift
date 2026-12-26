@@ -399,7 +399,11 @@ enum ModelsAxis {
         let anchor: UnitPoint
     }
 
-    /// X-axis date ticks placed at visually equal center-to-center spacing across the plot width,
+    /// Minimum space between two neighboring date labels when every day has one.
+    static let minDateLabelGap: Double = 6
+
+    /// X-axis date ticks. When every day's label fits its column, each day gets one centered under its bar.
+    /// Otherwise `targetCount` labels sit at visually equal center-to-center spacing across the plot width,
     /// with the first and last labels pinned to `plotMinX` and `plotMinX + plotWidth`.
     static func dateTicks(
         dayCount: Int,
@@ -410,6 +414,12 @@ enum ModelsAxis {
         targetCount: Int = 5
     ) -> [DateTick] {
         guard dayCount > 0, targetCount > 0 else { return [] }
+        let column = plotWidth / Double(dayCount)
+        if column >= max(firstLabelWidth, lastLabelWidth) + minDateLabelGap {
+            return (0..<dayCount).map { day in
+                DateTick(dayIndex: day, x: plotMinX + (Double(day) + 0.5) * column, anchor: .center)
+            }
+        }
         let count = min(dayCount, targetCount)
         if count == 1 {
             return [DateTick(dayIndex: 0, x: plotMinX + plotWidth / 2, anchor: .center)]

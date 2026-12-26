@@ -193,7 +193,7 @@ final class ModelsTabModelTests: XCTestCase {
             ModelsAxis.dateTicks(dayCount: 1, plotMinX: 20, plotWidth: 300, firstLabelWidth: 26, lastLabelWidth: 26),
             [ModelsAxis.DateTick(dayIndex: 0, x: 170, anchor: .center)])
 
-        for dayCount in [5, 7, 30, 90] {
+        for dayCount in [14, 30, 90] {
             let ticks = ModelsAxis.dateTicks(
                 dayCount: dayCount, plotMinX: 20, plotWidth: 300, firstLabelWidth: 26, lastLabelWidth: 26)
             XCTAssertEqual(ticks.count, 5)
@@ -213,6 +213,21 @@ final class ModelsTabModelTests: XCTestCase {
                 XCTAssertEqual(gap, 68.5, accuracy: 1e-6, "center-to-center spacing must be equal for \(dayCount) days")
             }
         }
+    }
+
+    func test_dateTicksLabelEveryDayUnderItsBarWhenTheyFit() {
+        for dayCount in [2, 5, 7] {
+            let ticks = ModelsAxis.dateTicks(
+                dayCount: dayCount, plotMinX: 20, plotWidth: 300, firstLabelWidth: 26, lastLabelWidth: 26)
+            XCTAssertEqual(ticks.map(\.dayIndex), Array(0..<dayCount))
+            for tick in ticks {
+                XCTAssertEqual(tick.anchor, .center)
+                XCTAssertEqual(tick.x, 20 + (Double(tick.dayIndex) + 0.5) * 300 / Double(dayCount), accuracy: 1e-6)
+            }
+        }
+        // Too narrow for seven labels: back to the evenly spaced five.
+        XCTAssertEqual(
+            ModelsAxis.dateTicks(dayCount: 7, plotMinX: 20, plotWidth: 200, firstLabelWidth: 26, lastLabelWidth: 26).count, 5)
     }
 
     func test_costAxisLabels() {
