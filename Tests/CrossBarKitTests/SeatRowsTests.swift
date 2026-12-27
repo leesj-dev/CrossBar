@@ -116,7 +116,7 @@ final class SeatRowsTests: XCTestCase {
         ended.ended = [y]
         let provider = Provider(id: "codex@y", kind: .codex, accountLabel: "y@example.com")
         let row = try XCTUnwrap(rows([ended], providers: [provider], keys: ["codex@y": y]).rows.first)
-        XCTAssertEqual(row.choices.last?.detail, "Limits not available yet · Signed out · Sign in…")
+        XCTAssertEqual(row.choices.last?.detail, "Limits not available yet · Sign-in expired · Sign in again…")
     }
 
     func testAMessageHidesAddressesInPrivacyMode() {

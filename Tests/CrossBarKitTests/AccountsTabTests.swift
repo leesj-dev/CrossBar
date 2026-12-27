@@ -151,7 +151,9 @@ final class AccountsTabTests: QuietWindowTestCase {
                 SeatChoice(key: chat.key, title: "Other", detail: "Sign in…", action: .signIn),
             ],
             refusal: "Close it first.", problem: nil)
-        let items = try menuItems(SeatMenuItems(row: row) { _ in }).filter { !$0.title.isEmpty }
+        let option = OptionKey()
+        option.update(.option)
+        let items = try menuItems(SeatMenuItems(row: row, option: option) { _ in }).filter { !$0.title.isEmpty }
         XCTAssertEqual(items.map(\.title), ["Close it first.", "Work", "Personal", "Other", "Sign In Again"])
         XCTAssertEqual(items.map { $0.subtitle ?? "" }, ["", "Session 42% left", "Not available now", "Sign in…", ""])
         XCTAssertEqual(items.map(\.state), [.off, .on, .off, .off, .off])
@@ -161,6 +163,20 @@ final class AccountsTabTests: QuietWindowTestCase {
         XCTAssertEqual(row.signInAgain.map(\.title), ["Work", "Personal"])
         XCTAssertEqual(row.signInAgain.map(\.action), [.signIn, .signIn])
         XCTAssertEqual(row.signInAgain.map(\.isRefused), [false, false], "the reason can be that it has to be signed in to")
+    }
+
+    func testTheMenuOffersSignInAgainOnlyWhenItOpensWithOptionDown() async throws {
+        let row = SeatRow(
+            app: .claudeCode, current: [], choices: [SeatChoice(key: work.key, title: "Work", detail: "", action: .none)],
+            refusal: nil, problem: nil)
+        let option = OptionKey()
+        let open = try menuOpener(SeatMenuItems(row: row, option: option) { _ in })
+        func titles() throws -> [String] { try open().map(\.title).filter { !$0.isEmpty } }
+        XCTAssertEqual(try titles(), ["Work"])
+        option.update([.option, .shift])
+        try await waitUntil { (try? titles()) == ["Work", "Sign In Again"] }
+        option.update([])
+        try await waitUntil { (try? titles()) == ["Work"] }
     }
 
     // MARK: Choosing

@@ -162,6 +162,7 @@ struct SeatRowView: View {
         .padding(.horizontal, DashboardGrid.cardPadding)
         .padding(.vertical, PanelMetrics.controlRowPadding)
         .onHover { inside in
+            if inside { OptionKey.shared.update() }
             // The menu is about to open, so what it says about running sessions should be true now.
             if inside, row.hasMenu, !seats.isBusy { Task { await seats.refreshPlans() } }
         }
@@ -224,6 +225,7 @@ extension SeatRow {
 /// The accounts an app can use, each with what is left of its limits and what choosing it does.
 struct SeatMenuItems: View {
     let row: SeatRow
+    var option = OptionKey.shared
     let choose: (SeatChoice) -> Void
 
     @Environment(PopoverState.self) private var popover: PopoverState?
@@ -239,7 +241,7 @@ struct SeatMenuItems: View {
             if toSignIn.count < row.choices.count { Divider() }
             ForEach(toSignIn, content: item)
         }
-        let again = row.signInAgain
+        let again = option.isDown ? row.signInAgain : []
         if !again.isEmpty || row.offersAdding { Divider() }
         if !again.isEmpty {
             Menu("Sign In Again") {

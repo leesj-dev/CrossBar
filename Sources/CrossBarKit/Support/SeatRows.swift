@@ -27,7 +27,7 @@ struct SeatRow: Identifiable, Equatable {
     var hasMenu: Bool { isElsewhere ? choices.contains { $0.action == .change } : !choices.isEmpty }
 
     /// The accounts to sign in to again although nothing says they have to be: a copy can have stopped working
-    /// without a sign. The others have "Sign in…" already.
+    /// without a sign. The others have "Sign in…" already. The menu lists them only while Option is down.
     var signInAgain: [SeatChoice] {
         isElsewhere ? [] : choices.filter { $0.action != .signIn }.map {
             SeatChoice(key: $0.key, title: $0.title, detail: $0.detail, action: .signIn, email: $0.email, isRegistered: $0.isRegistered)
@@ -142,7 +142,7 @@ struct SeatRows {
         let isRefused = action == .change && plan?.refusal != nil
         let effect: String? = switch action {
         case .none: nil
-        case .signIn where state.ended?.contains(key) == true: "Signed out · Sign in…"
+        case .signIn where state.ended?.contains(key) == true: "Sign-in expired · Sign in again…"
         case .signIn: "Sign in…"
         case .change where isRefused: "Not available now"
         case .change: Self.text(plan?.effect ?? state.effect, of: state.app, sessions: plan?.runningSessions ?? 0)
