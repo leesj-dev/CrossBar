@@ -63,7 +63,7 @@ let package = Package(
         ),
         .target(
             name: "CrossBarLink",
-            dependencies: ["CrossBarSeats"],
+            dependencies: ["CrossBarSeats", "CrossBarUsage"],
             path: "Sources/CrossBarLink",
             swiftSettings: [
                 .swiftLanguageMode(.v6)

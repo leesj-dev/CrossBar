@@ -1,6 +1,7 @@
 //! The messages between CrossBar and this program: one JSON object per line on stdin and stdout.
 use crate::changes::Wish;
 use crate::db::Device;
+use crate::usage::{News, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::{self, BufRead, Write};
@@ -20,6 +21,7 @@ pub enum Incoming {
     Costs {
         costs: Costs,
     },
+    Usage(Usage),
     Publish {
         origin: Option<String>,
     },
@@ -155,6 +157,8 @@ pub enum Outgoing {
     },
     /// The other Macs, and the changes this Mac asked them for.
     Macs(serde_json::Value),
+    /// What they used.
+    Usage(News),
 }
 
 #[derive(Debug, Serialize)]

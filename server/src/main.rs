@@ -11,6 +11,7 @@ mod limits;
 mod macs;
 mod pair;
 mod state;
+mod usage;
 mod zone;
 
 use channel::{Hello, Incoming, Line, PROTOCOL};

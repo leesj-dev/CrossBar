@@ -70,6 +70,9 @@ final class LinkStore {
     /// The Macs beside this one, as they last reported.
     private(set) var otherMacs: [LinkMac] = []
     private(set) var changesElsewhere: [OtherMacSeat: OtherMacChange] = [:]
+    /// What the other Macs used, and what they are called.
+    @ObservationIgnored private(set) var usageElsewhere = OtherMacsUsage()
+    @ObservationIgnored private(set) var macNames: [String: String] = [:]
     /// The Mac this one is connected to.
     private(set) var mainMacName: String?
     private(set) var mainMacStatus: MainMacLink.Status?
@@ -87,12 +90,15 @@ final class LinkStore {
     @ObservationIgnored let tailscaleApp: () -> URL?
     /// Called when the server is ready for everything it has to know.
     @ObservationIgnored var onReady: () -> Void = {}
+    /// Called when `usageElsewhere` or `macNames` changed.
+    @ObservationIgnored var usageDidChange: () -> Void = {}
     @ObservationIgnored var onRequest: (LinkRequest) -> Void = { _ in }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let server: LinkServer?
     @ObservationIgnored private let publisher: PhonePublisher?
     @ObservationIgnored private let storage: MainMacStorage
+    @ObservationIgnored private let usageFile: OtherMacsUsageFile?
     @ObservationIgnored private let transport: (any MacTransport)?
     @ObservationIgnored private let changeEnds: Duration
     @ObservationIgnored private var mainMac: MainMacLink?
@@ -105,7 +111,8 @@ final class LinkStore {
 
     init(
         defaults: UserDefaults, server: LinkServer? = nil, publisher: PhonePublisher? = nil, dataFolder: URL? = nil,
-        tailscaleApp: @escaping () -> URL? = { nil }, storage: MainMacStorage? = nil, transport: (any MacTransport)? = nil,
+        tailscaleApp: @escaping () -> URL? = { nil }, storage: MainMacStorage? = nil, usageFile: OtherMacsUsageFile? = nil,
+        transport: (any MacTransport)? = nil,
         changeEnds: Duration = .seconds(220)
     ) {
         self.defaults = defaults
@@ -114,6 +121,7 @@ final class LinkStore {
         self.dataFolder = dataFolder
         self.tailscaleApp = tailscaleApp
         self.storage = storage ?? .memory(defaults)
+        self.usageFile = usageFile
         self.transport = transport
         self.changeEnds = changeEnds
         recordsHistory = defaults.bool(forKey: Self.historyKey)
@@ -137,7 +145,9 @@ final class LinkStore {
             defaults: defaults,
             server: LinkServer(program: program) { AppLog.notice(.link, $0) },
             publisher: PhonePublisher(tailscale: .live(apps: apps)) { AppLog.notice(.link, $0) },
-            dataFolder: program.dataFolder, tailscaleApp: { apps().first }, storage: .keychain(defaults), transport: MacURLSession())
+            dataFolder: program.dataFolder, tailscaleApp: { apps().first }, storage: .keychain(defaults),
+            usageFile: OtherMacsUsageFile(url: program.dataFolder.deletingLastPathComponent().appendingPathComponent("OtherMacsUsage.json")),
+            transport: MacURLSession())
     }
 
     // MARK: Running
@@ -169,6 +179,7 @@ final class LinkStore {
 
     private func apply() {
         guard let macID else { return }
+        if !servesMacs, mainMac == nil { forgetUsage() }
         guard isServing || recordsHistory else {
             server?.stop()
             (devices, historySince) = ([], nil)
@@ -220,6 +231,11 @@ final class LinkStore {
             onRequest(request)
         case .macs(let macs):
             show(macs)
+        case .usage(let news):
+            // After it was switched off, or on its way to another main Mac.
+            guard servesMacs, mainMac == nil else { return }
+            usageElsewhere.take(news)
+            if news.isLast { usageDidChange() }
         }
     }
 
@@ -305,18 +321,31 @@ final class LinkStore {
         (mainMacName, mainMacStatus) = (nil, nil)
         storage.remove()
         show(LinkMacs())
+        forgetUsage()
+        usageFile?.remove()
         Task { await leaving.leave() }
     }
 
     private func follow(_ main: MainMac) {
         guard let transport else { return }
         mainMac?.stop()
-        let link = MainMacLink(main: main, macName: MacName.current, transport: transport) { AppLog.notice(.link, $0) }
+        let saved = usageFile?.read(main: main.id)
+        (usageElsewhere, macNames) = (saved?.usage ?? OtherMacsUsage(), saved?.names ?? [:])
+        let link = MainMacLink(main: main, macName: MacName.current, usage: usageElsewhere, transport: transport) {
+            AppLog.notice(.link, $0)
+        }
         mainMac = link
         mainMacName = main.name
         link.didChange = { [weak self] in self?.mainMacChanged() }
         link.onWantsState = { [weak self] in self?.onReady() }
         link.onRequest = { [weak self] in self?.onRequest($0) }
+        link.usageDidChange = { [weak self, weak link] in
+            guard let self, let link, link === mainMac else { return }
+            usageElsewhere = link.usage
+            saveUsage()
+            usageDidChange()
+        }
+        usageDidChange()
         mainMacChanged()
         link.start()
     }
@@ -340,10 +369,29 @@ final class LinkStore {
         show(macs)
     }
 
+    // MARK: The usage of the other Macs
+
+    private func saveUsage() {
+        guard let mainMac else { return }
+        usageFile?.write(.init(main: mainMac.main.id, names: macNames, usage: usageElsewhere))
+    }
+
+    private func forgetUsage() {
+        guard usageElsewhere != OtherMacsUsage() else { return }
+        usageElsewhere = OtherMacsUsage()
+        usageDidChange()
+    }
+
     // MARK: Changes on other Macs
 
     private func show(_ macs: LinkMacs) {
         if macs.macs != otherMacs { otherMacs = macs.macs }
+        let names = macNames.merging(macs.macs.map { ($0.id, $0.name) }) { $1 }
+        if names != macNames {
+            macNames = names
+            saveUsage()
+            usageDidChange()
+        }
         for (seat, change) in changesElsewhere {
             if let progress = macs.changes.first(where: { $0.id == change.id }) {
                 changesElsewhere[seat] = progress.state == .done ? nil : OtherMacChange(id: change.id, account: change.account, progress: progress)

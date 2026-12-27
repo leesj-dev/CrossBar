@@ -169,6 +169,7 @@ public enum LinkMessage: Equatable, Sendable {
     case limits([LinkAccount])
     case seats([SeatState], busy: LinkBusy?)
     case costs([String: [LinkCost]])
+    case usage(LinkUsage)
     case publish(origin: String?)
     case pairStart(LinkGuest)
     case pairCancel
@@ -221,6 +222,9 @@ extension LinkMessage: Encodable {
         case .costs(let costs):
             try line.encode("costs", forKey: .type)
             try line.encode(costs, forKey: .costs)
+        case .usage(let usage):
+            try line.encode("usage", forKey: .type)
+            try usage.encode(to: encoder)
         case .publish(let origin):
             try line.encode("publish", forKey: .type)
             // The only field that is null rather than missing.
@@ -343,6 +347,7 @@ public enum LinkEvent: Equatable, Sendable {
     case pairing(LinkPairing)
     case request(LinkRequest)
     case macs(LinkMacs)
+    case usage(LinkUsageNews)
 }
 
 extension LinkEvent {
@@ -381,6 +386,8 @@ extension LinkEvent {
                 event = try LinkWaiting(from: decoder).request(expiresAt: expiresAt).map { .request($0) }
             case "macs":
                 event = .macs(try LinkMacs(from: decoder))
+            case "usage":
+                event = .usage(try LinkUsageNews(from: decoder))
             default:
                 break
             }

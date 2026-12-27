@@ -1,5 +1,5 @@
 //! The data folder and the database in it: readings and paired phones, and no account name.
-use crate::zone;
+use crate::{usage, zone};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Result, Row, params};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -9,7 +9,8 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// Number *n* takes `user_version` from *n−1* to *n*. Never edit one that was released.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE series(
   id INTEGER PRIMARY KEY,
   account TEXT NOT NULL,        -- account key
@@ -33,7 +34,17 @@ CREATE TABLE device(
   mac TEXT UNIQUE,              -- the id of a Mac, lowercase UUID
   created_at INTEGER NOT NULL,
   last_seen_at INTEGER NOT NULL) STRICT;
-"];
+",
+    "
+CREATE TABLE usage(
+  mac TEXT NOT NULL,            -- the Mac that used it, lowercase UUID
+  day INTEGER NOT NULL,         -- days since 1970 in UTC
+  parts TEXT NOT NULL,          -- a JSON array as the app sent it, empty when the day is gone
+  revision INTEGER NOT NULL UNIQUE,  -- grows with every change
+  PRIMARY KEY(mac, day)) STRICT;
+CREATE TABLE store(id TEXT NOT NULL) STRICT;  -- one row that names this database
+",
+];
 
 /// How far back `last_seen_at` may be before it is written again.
 const SEEN_INTERVAL: i64 = 600;
@@ -141,6 +152,7 @@ impl Db {
             "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
         )?;
         migrate(&mut connection)?;
+        usage::new_store(&connection)?;
         Ok(Self { connection })
     }
 
@@ -450,7 +462,20 @@ pub mod tests {
             .connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, MIGRATIONS.len() as i64);
+    }
+
+    #[test]
+    fn the_readings_of_the_first_version_are_kept() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(MIGRATIONS[0]).unwrap();
+        connection.pragma_update(None, "user_version", 1).unwrap();
+        let reading = sample("2026-12-22T00:00Z", 1.0);
+        let keep = OnConflict::Keep;
+        Db::store(&connection, "claude:a", "weekly", "m", &reading, keep).unwrap();
+        let db = Db::with(connection).unwrap();
+        assert_eq!(db.history_since().unwrap(), Some(t("2026-12-22T00:00Z")));
+        assert!(!db.usage_revision("m").unwrap().is_empty());
     }
 
     #[test]
@@ -474,7 +499,7 @@ pub mod tests {
         Db::open(&temp.0)
             .unwrap()
             .connection
-            .pragma_update(None, "user_version", 2)
+            .pragma_update(None, "user_version", MIGRATIONS.len() + 1)
             .unwrap();
         assert!(matches!(Db::open(&temp.0), Err(OpenError::Newer)));
 

@@ -2,12 +2,13 @@
 //! CrossBar connects to this server; nothing here ever connects to them.
 use crate::changes::{Change, Wish};
 use crate::channel::{Account, Busy, Costs, Kind, Mac, Outcome, Outgoing, PROTOCOL, Seat, Seats};
-use crate::db::Device;
+use crate::db::{Device, describe};
 use crate::http::{Answer, BAD_REQUEST, Failure, NOT_FOUND, NOT_READY, OTHER_VERSION, SAME_MAC};
 use crate::http::{BUSY, ID_REUSED, OFFLINE, STARTING, TOO_LATE, json, nothing_new, parameter};
 use crate::limits;
 use crate::pair::{self, Guest};
 use crate::state::State;
+use crate::usage::Usage;
 use hyper::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, to_value};
@@ -98,6 +99,7 @@ impl<'a> MacView<'a> {
 pub enum MacRoute {
     Pair,
     State,
+    Usage,
     Updates,
     Request(String),
     Change(String),
@@ -119,7 +121,9 @@ impl State {
             other.last_seen_at = device.last_seen_at;
             self.others.insert(mac, other);
         }
-        Ok(())
+        let macs = self.others.keys().chain([&self.mac.id]);
+        self.db
+            .keep_usage(&macs.map(String::as_str).collect::<Vec<_>>())
     }
 
     /// Tells the app about the other Macs if anything about them changed.
@@ -135,6 +139,20 @@ impl State {
             self.told = view.clone();
             self.out.push(Outgoing::Macs(view));
         }
+        if let Err(error) = self.tell_usage() {
+            crate::log(format_args!("database error: {}", describe(&error)));
+        }
+    }
+
+    fn tell_usage(&mut self) -> rusqlite::Result<()> {
+        let last = self.db.usage_revision(&self.mac.id)?;
+        while self.told_usage.as_ref() != Some(&last) {
+            let known = self.told_usage.take().unwrap_or_default();
+            let news = self.db.usage_news(&self.mac.id, &known)?;
+            self.told_usage = Some(news.revision.clone());
+            self.out.push(Outgoing::Usage(news));
+        }
+        Ok(())
     }
 
     /// Every Mac but this one.
@@ -315,6 +333,7 @@ impl State {
         &mut self,
         route: MacRoute,
         device: Device,
+        is_read: bool,
         query: &str,
         body: &[u8],
         now: i64,
@@ -325,6 +344,14 @@ impl State {
         match route {
             MacRoute::Pair => unreachable!("goes without a token"),
             MacRoute::State => self.report(&mac, &device, body, now)?,
+            MacRoute::Usage if is_read => {
+                let after = parameter(query, "after").unwrap_or_default();
+                return Ok(json(StatusCode::OK, &self.db.usage_news(&mac, &after)?));
+            }
+            MacRoute::Usage => {
+                let usage: Usage = serde_json::from_slice(body).map_err(|_| BAD_REQUEST)?;
+                self.db.store_usage(&mac, &usage)?;
+            }
             MacRoute::Updates => return self.updates(&mac, query, now),
             MacRoute::Request(id) => self.progress(&mac, id, body, now)?,
             MacRoute::Change(id) => {
@@ -405,6 +432,8 @@ impl State {
             macs: Vec<MacView<'a>>,
             changes: Vec<&'a Change>,
             requests: Vec<Waiting<'a>>,
+            /// The revision of what the others used.
+            usage: String,
         }
         #[derive(Serialize)]
         struct Waiting<'a> {
@@ -419,6 +448,7 @@ impl State {
             macs: self.others_of(mac, now),
             changes: self.requests.asked_by(mac),
             requests: waiting.map(|(id, kind)| Waiting { id, kind }).collect(),
+            usage: self.db.usage_revision(mac)?,
         };
         let mut content = to_value(&updates).expect("answers have only text as keys");
         let version = pair::hex(&pair::hash(content.to_string())[..8]);
@@ -625,7 +655,13 @@ mod tests {
             id: MINI,
             token: cookie.split('=').nth(1).unwrap().into(),
         };
-        for (method, path) in [("GET", "/updates"), ("PUT", "/state"), ("DELETE", "")] {
+        for (method, path) in [
+            ("GET", "/updates"),
+            ("PUT", "/state"),
+            ("GET", "/usage"),
+            ("PUT", "/usage"),
+            ("DELETE", ""),
+        ] {
             assert_eq!(
                 phone.send(&mut server, method, path, "{}").code(),
                 fails(401, "not_paired"),
@@ -677,6 +713,72 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[test]
+    fn usage_goes_to_every_other_mac() {
+        let mut server = Server::new();
+        let mini = mini(&mut server);
+        let book = Guest::connect(&mut server, BOOK, "MacBook");
+        let used = |parts: Value| json!({"days": [[20450, parts]], "all_days": [20450]});
+        let news = |sent: Vec<Value>| -> Vec<Value> {
+            sent.into_iter().filter(|m| m["type"] == "usage").collect()
+        };
+
+        let before = book.updates(&mut server, "").json();
+        server.sent();
+        let got = mini.send(
+            &mut server,
+            "PUT",
+            "/usage",
+            &used(json!([["m"]])).to_string(),
+        );
+        assert_eq!(got.status, 200);
+        let told = news(server.sent());
+        assert_eq!(told.len(), 1);
+        assert_eq!(
+            told[0]["days"],
+            json!([{"mac": MINI, "day": 20450, "parts": [["m"]]}])
+        );
+
+        let after = book
+            .updates(&mut server, before["version"].as_str().unwrap())
+            .json();
+        assert_ne!(after["usage"], before["usage"], "it hears about it");
+        let mut own = used(json!([["own"]]));
+        own["type"] = json!("usage");
+        server.tell(&own.to_string());
+        assert_eq!(
+            news(server.sent()),
+            Vec::<Value>::new(),
+            "the app knows its own"
+        );
+        let path = format!("/usage?after={}", after["usage"].as_str().unwrap());
+        let got = book.send(&mut server, "GET", &path, "").json();
+        assert_eq!(
+            (&got["is_all"], &got["is_last"]),
+            (&json!(false), &json!(true))
+        );
+        assert_eq!(
+            got["days"],
+            json!([{"mac": MAC, "day": 20450, "parts": [["own"]]}])
+        );
+        let all = book.send(&mut server, "GET", "/usage", "").json();
+        assert_eq!(
+            (&all["is_all"], all["days"].as_array().unwrap().len()),
+            (&json!(true), 2)
+        );
+
+        for bad in ["", "{}", r#"{"days":[[1,2]],"all_days":[]}"#] {
+            let got = mini.send(&mut server, "PUT", "/usage", bad);
+            assert_eq!(got.code(), fails(400, "bad_request"));
+        }
+        mini.send(&mut server, "DELETE", "", "");
+        let told = news(server.sent());
+        assert_eq!(
+            told[0]["days"],
+            json!([{"mac": MINI, "day": 20450, "parts": []}])
+        );
     }
 
     #[test]

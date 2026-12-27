@@ -242,7 +242,8 @@ Connect your Macs to see on each of them, and on the phone page, which accounts 
 - The Accounts tab then has a card for every Mac. A Mac that is off or asleep shows as it was, with when it was last seen, and can't be changed.
 - An account can be used on a Mac only after signing in to it there. Sign-ins never leave the Mac they are on.
 - The Macs see each other while CrossBar is open on the main Mac. Everything on a Mac itself works without it.
-- The phone page shows the accounts of all the Macs, with the newest limits any of them has read. The Usage, Models and Sessions tabs still count the tokens and costs of their own Mac only.
+- The phone page shows the accounts of all the Macs, with the newest limits any of them has read.
+- The Cost card and the Models tab add up the tokens and costs of all the Macs. Choose **All Macs**, **This Mac** or another one in their menu. A Mac that is off counts with what it last reported, and history that was copied from one Mac to another counts once. The Sessions tab lists the sessions of its own Mac.
 
 ## Command line
 
@@ -273,7 +274,7 @@ crossbar switch [account]
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
 - The phone page is off by default. When it is on, your phone reads the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address you gave an account as its name.
-- Connecting Macs is off by default. A connected Mac sends the main Mac its name, the limits, names and plans of its accounts, which accounts its apps use, and its costs of the last month by provider and time, encrypted, over Tailscale. The main Mac passes the names of the Macs and accounts, and which accounts the apps use, on to the others. Sign-ins stay on their Mac.
+- Connecting Macs is off by default. A connected Mac sends the main Mac its name, the limits, names and plans of its accounts, which accounts its apps use, and its tokens and costs by session id, model and quarter of an hour, encrypted, over Tailscale. It sends no session title, project name or conversation. The main Mac keeps the usage while the Mac is connected, and passes it on to the others with the names of the Macs and accounts and which accounts the apps use. Sign-ins stay on their Mac.
 - Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. So do the sign-ins CrossBar keeps to change the account in Claude Code, Codex and Antigravity. The Claude app's are private files, still encrypted with the app's own key.
 - Privacy Mode hides usage and account names while the screen is being captured.
 

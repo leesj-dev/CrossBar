@@ -1,4 +1,5 @@
 import CrossBarSeats
+import CrossBarUsage
 import XCTest
 @testable import CrossBarLink
 
@@ -25,10 +26,10 @@ private final class FakeMain: MacTransport {
     func count(_ line: String) -> Int { asked.count { $0.line.hasPrefix(line) } }
     func last(_ line: String) -> [String: Any]? { asked.last { $0.line.hasPrefix(line) }?.body }
 
-    func tell(_ version: String, wantsState: Bool = false, macs: String = "", changes: String = "", requests: String = "") {
+    func tell(_ version: String, wantsState: Bool = false, macs: String = "", changes: String = "", requests: String = "", usage: String = "") {
         state.change {
             $0.news.append(
-                #"{"version":"\#(version)","wants_state":\#(wantsState),"macs":[\#(macs)],"changes":[\#(changes)],"requests":[\#(requests)]}"#)
+                #"{"version":"\#(version)","wants_state":\#(wantsState),"macs":[\#(macs)],"changes":[\#(changes)],"requests":[\#(requests)],"usage":"\#(usage)"}"#)
         }
     }
 
@@ -152,6 +153,62 @@ final class MainMacLinkTests: XCTestCase {
         XCTAssertEqual(main.count("PUT /state"), 1)
         XCTAssertEqual((main.last("PUT /state")?["costs"] as? [String: Any]).map { Array($0.keys) }, ["claude"])
         XCTAssertNotNil(main.last("PUT /state")?["accounts"])
+    }
+
+    private func used(_ tokens: Int) -> [UsagePart] {
+        var part = UsagePart(start: 1_798_383_600, harness: .codex, model: "m", session: "codex:a")
+        part.amount.tokens.input = tokens
+        return [part]
+    }
+
+    func testUsageGoesInPiecesAndIsSentAgainUntilItArrived() async throws {
+        let link = make()
+        main.state.change { $0.isReachable = false }
+        link.start()
+        let all = LinkUsage(days: [1: Array(repeating: used(1)[0], count: 3_000), 2: Array(repeating: used(1)[0], count: 3_000)], allDays: [1, 2])
+        link.send(.usage(all))
+        try await waitUntil { self.main.count("PUT /usage") > 1 }
+        link.send(.usage(LinkUsage(days: [1: used(5), 3: used(3)], allDays: [1, 2, 3])))
+        main.state.change { ($0.isReachable, $0.asked) = (true, []) }
+        try await waitUntil { self.main.count("PUT /usage") > 0 }
+        try await Task.sleep(for: .milliseconds(30))
+        let sent = main.asked.filter { $0.line == "PUT /usage" }.compactMap { $0.body["days"] as? [[Any]] }
+        XCTAssertEqual(sent.map { $0.compactMap { $0.first as? Int } }, [[1, 2, 3]], "only the newest of day 1, so it fits in one")
+        XCTAssertEqual((sent.first?.first?.last as? [Any])?.count, 1)
+        XCTAssertEqual(main.last("PUT /usage")?["all_days"] as? [Int], [1, 2, 3])
+        XCTAssertEqual(all.pieces().map { $0.days.keys.sorted() }, [[1], [2]])
+        XCTAssertEqual(LinkUsage(days: [:], allDays: [1]).pieces(), [LinkUsage(days: [:], allDays: [1])], "a day is gone")
+    }
+
+    func testItAsksForTheUsageOfTheOthersWhenItChanged() async throws {
+        let link = make()
+        var told = 0
+        link.usageDidChange = { told += 1 }
+        let part = #"[1798383600,"codex","m","codex:a",1,7,0,0,0,0.5,1,7]"#
+        let unknown = #"[1798383600,"newtool","m","newtool:a",1,7,0,0,0,0.5,1,7]"#
+        func answer(_ revision: String, isAll: Bool, isLast: Bool, _ days: String) {
+            main.state.change {
+                $0.answers["/usage"] = (200, #"{"revision":"\#(revision)","is_all":\#(isAll),"is_last":\#(isLast),"days":[\#(days)]}"#)
+            }
+        }
+        answer("s.1", isAll: true, isLast: false, #"{"mac":"b","day":1,"parts":[\#(part),\#(unknown)]}"#)
+        main.tell("v1", usage: "s.2")
+        link.start()
+        try await waitUntil { self.main.count("GET /usage?after=s.1") > 0 }
+        XCTAssertEqual(told, 0, "that isn't all yet")
+        answer("s.2", isAll: false, isLast: true, #"{"mac":"b","day":2,"parts":[\#(part)]}"#)
+        try await waitUntil { told == 1 }
+        XCTAssertEqual(link.usage.macs["b"]?.mapValues(\.count), [1: 1, 2: 1])
+        XCTAssertEqual(link.usage.revision, "s.2")
+
+        let asked = main.count("GET /usage")
+        main.tell("v2", usage: "s.2")
+        try await waitUntil { self.main.count("GET /updates?after=v2") > 0 }
+        XCTAssertEqual(main.count("GET /usage"), asked, "nothing is new")
+        answer("s.4", isAll: false, isLast: true, #"{"mac":"b","day":1,"parts":[]},{"mac":"b","day":2,"parts":[]}"#)
+        main.tell("v3", usage: "s.4")
+        try await waitUntil { told == 2 }
+        XCTAssertTrue(link.usage.macs.isEmpty)
     }
 
     // MARK: Requests

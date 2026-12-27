@@ -17,6 +17,7 @@ final class LinkBridge {
     private var changed: Set<Part> = []
     private var sending: Task<Void, Never>?
     private var sentCosts: [String: [LinkCost]]?
+    private var sentUsage: [Int: [UsagePart]]?
     /// The last requests, oldest first, with how they ended. Nil while one is carried out.
     private var handled: [(id: String, result: LinkResult?)] = []
     private static let handledLimit = 20
@@ -29,7 +30,12 @@ final class LinkBridge {
         container.dataStore.didChange = { [weak self] in self?.note(.limits) }
         container.accountKeys.didChange = { [weak self] in self?.note(.limits) }
         container.seats.didChange = { [weak self] in self?.note(.seats) }
-        container.usageHistory.didChange = { [weak self] in self?.sendCosts() }
+        container.usageHistory.didChange = { [weak self] in
+            self?.sendCosts()
+            self?.sendUsage()
+        }
+        link.usageDidChange = { [weak self] in self?.takeUsage() }
+        takeUsage()
         link.onReady = { [weak self] in self?.sendAll() }
         link.onRequest = { [weak self] in self?.receive($0) }
     }
@@ -56,10 +62,11 @@ final class LinkBridge {
     }
 
     private func sendAll() {
-        sentCosts = nil
+        (sentCosts, sentUsage) = (nil, nil)
         sendLimits()
         sendSeats()
         sendCosts()
+        sendUsage()
     }
 
     private func sendLimits() { link.send(.limits(accounts)) }
@@ -76,10 +83,27 @@ final class LinkBridge {
 
     private func sendCosts() {
         guard link.isReady, container.usageHistory.lastRefreshedAt != nil else { return }
-        let costs = Self.costs(container.usageHistory.report)
+        let costs = Self.costs(container.usageHistory.ownReport)
         guard costs != sentCosts else { return }
         sentCosts = costs
         link.send(.costs(costs))
+    }
+
+    /// The days that changed since they were sent.
+    private func sendUsage() {
+        guard link.isReady, container.usageHistory.lastRefreshedAt != nil else { return }
+        let days = container.usageHistory.ownReport.parts
+        guard days != sentUsage else { return }
+        let changed = days.filter { sentUsage?[$0.key] != $0.value }
+        sentUsage = days
+        for piece in LinkUsage(days: changed, allDays: days.keys.sorted()).pieces() { link.send(.usage(piece)) }
+    }
+
+    /// Hands the usage of the other Macs to the tabs.
+    private func takeUsage() {
+        container.usageHistory.setOtherMacs(link.usageElsewhere.macs.map { id, days in
+            OtherMacUsage(id: id, name: link.macNames[id] ?? "Other Mac", days: days)
+        }.sorted { ($0.name, $0.id) < ($1.name, $1.id) })
     }
 
     static func costs(_ report: UsageReport) -> [String: [LinkCost]] {

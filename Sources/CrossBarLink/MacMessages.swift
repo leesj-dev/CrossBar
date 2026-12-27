@@ -48,7 +48,7 @@ extension LinkMac: Decodable {
 }
 
 /// Something of a list that this version may not know.
-private struct Known<Value: Decodable>: Decodable {
+struct Known<Value: Decodable>: Decodable {
     let value: Value?
     init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
 }
@@ -127,9 +127,11 @@ struct MainMacNews: Decodable {
     let wantsState: Bool
     let macs: LinkMacs
     let requests: [LinkWaiting]
+    /// The revision of what the other Macs used.
+    let usage: String
 
     private enum CodingKeys: String, CodingKey {
-        case version, requests
+        case version, requests, usage
         case wantsState = "wants_state"
     }
 
@@ -137,6 +139,7 @@ struct MainMacNews: Decodable {
         let news = try decoder.container(keyedBy: CodingKeys.self)
         version = try news.decode(String.self, forKey: .version)
         wantsState = try news.decode(Bool.self, forKey: .wantsState)
+        usage = try news.decode(String.self, forKey: .usage)
         macs = try LinkMacs(from: decoder)
         requests = try news.decode([Known<LinkWaiting>].self, forKey: .requests).compactMap(\.value)
     }

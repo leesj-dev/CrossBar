@@ -10,11 +10,32 @@ protocol UsageCollecting: Sendable {
 extension UsageCollector: UsageCollecting {}
 
 /// The local Claude Code and Codex history, collected off the main actor and shared by the Cost card
-/// and the Models tab.
+/// and the Models tab, with the usage that the other Macs told.
 @MainActor
 @Observable
 final class UsageHistoryStore {
+    /// The usage of the Macs in `scope`.
     private(set) var report = UsageReport.empty
+    /// The usage on this Mac.
+    @ObservationIgnored private(set) var ownReport = UsageReport.empty
+    /// The usage of all Macs, for the sessions of this one: a session can go on elsewhere.
+    @ObservationIgnored private var allReport = UsageReport.empty
+    private(set) var otherMacs: [OtherMacUsage] = []
+    /// All Macs when the chosen one isn't there any more.
+    var scope: UsageScope {
+        get {
+            switch chosenScope {
+            case .mac(let id) where !otherMacs.contains { $0.id == id }: .allMacs
+            default: otherMacs.isEmpty ? .allMacs : chosenScope
+            }
+        }
+        set {
+            chosenScope = newValue
+            defaults?.set(newValue.saved, forKey: UsageScope.key)
+            combine()
+        }
+    }
+    private var chosenScope: UsageScope
     /// The zone the current `report` was aggregated in. Day filters must use this same zone.
     private(set) var reportTimeZone = TimeZone.current
     private(set) var isRefreshing = false
@@ -26,6 +47,7 @@ final class UsageHistoryStore {
 
     /// Called when a refresh brought a new report.
     @ObservationIgnored var didChange: (@MainActor () -> Void)?
+    @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let collector: any UsageCollecting
     @ObservationIgnored private let timeZone: @Sendable () -> TimeZone
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -46,8 +68,8 @@ final class UsageHistoryStore {
             sessionUsageMemo.removeAll(keepingCapacity: true)
         }
         if let cached = sessionUsageMemo[key] { return cached }
-        let usage = childKeys().compactMap { report.sessions[$0] }
-            .reduce(report.sessions[key] ?? SessionUsage()) { $0.merging($1) }
+        let usage = childKeys().compactMap { allReport.sessions[$0] }
+            .reduce(allReport.sessions[key] ?? SessionUsage()) { $0.merging($1) }
         let summary = usage.requests > 0 ? SessionUsageSummary(usage) : nil
         sessionUsageMemo[key] = summary
         return summary
@@ -61,10 +83,13 @@ final class UsageHistoryStore {
 
     init(
         collector: any UsageCollecting,
+        defaults: UserDefaults? = nil,
         timeZone: @escaping @Sendable () -> TimeZone = { .current },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.collector = collector
+        self.defaults = defaults
+        chosenScope = UsageScope(saved: defaults?.string(forKey: UsageScope.key))
         self.timeZone = timeZone
         self.now = now
         self.referenceDate = now()
@@ -92,14 +117,37 @@ final class UsageHistoryStore {
         defer { isRefreshing = false }
         let zone = timeZone()
         do {
-            report = try await collector.collect(timeZone: zone, includeEvents: false)
+            ownReport = try await collector.collect(timeZone: zone, includeEvents: false)
             reportTimeZone = zone
             lastRefreshedAt = now()
+            combine()
             referenceDate = lastRefreshedAt ?? referenceDate
             didChange?()
         } catch {
             AppLog.debug(.lifecycle, "usage history refresh did not finish: \(error.localizedDescription)")
         }
+    }
+
+    func setOtherMacs(_ macs: [OtherMacUsage]) {
+        guard macs != otherMacs else { return }
+        otherMacs = macs
+        combine()
+    }
+
+    /// Adds up the Macs in `scope`, once this one has been read.
+    private func combine() {
+        guard lastRefreshedAt != nil else { return }
+        allReport = otherMacs.isEmpty ? ownReport : ownReport.adding(otherMacs.map(\.days))
+        report = switch scope {
+        case .allMacs: allReport
+        case .thisMac: ownReport
+        case .mac(let id):
+            UsageReport(rows: [], events: [], skipped: 0, timeZone: ownReport.timeZone, updatedAt: ownReport.updatedAt)
+                .adding(otherMacs.filter { $0.id == id }.map(\.days))
+        }
+        summaries.removeAll()
+        modelsMemo.removeAll()
+        sessionUsageMemoKey = nil
     }
 
     /// Skips when the last completed refresh is younger than `minimumInterval`: a collection that finds

@@ -91,8 +91,8 @@ final class FakeServers: Sendable {
 
     @MainActor
     func store(
-        _ defaults: UserDefaults, tailscaleApp: URL? = nil, storage: MainMacStorage? = nil, transport: (any MacTransport)? = nil,
-        changeEnds: Duration = .seconds(220)
+        _ defaults: UserDefaults, tailscaleApp: URL? = nil, storage: MainMacStorage? = nil, usageFile: OtherMacsUsageFile? = nil,
+        transport: (any MacTransport)? = nil, changeEnds: Duration = .seconds(220)
     ) -> LinkStore {
         let program = ServerProgram(locate: { URL(fileURLWithPath: "/fake") }, dataFolder: URL(fileURLWithPath: "/fake-data"))
         let server = LinkServer(program: program, start: { [started] _ in
@@ -102,7 +102,7 @@ final class FakeServers: Sendable {
         })
         return LinkStore(
             defaults: defaults, server: server, publisher: PhonePublisher(commands: tailscale), tailscaleApp: { tailscaleApp },
-            storage: storage, transport: transport, changeEnds: changeEnds)
+            storage: storage, usageFile: usageFile, transport: transport, changeEnds: changeEnds)
     }
 }
 
@@ -138,11 +138,15 @@ final class FakeMainMac: MacTransport {
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.token)" else {
             return answer(401, #"{"code":"not_paired","error":"This Mac isn't connected."}"#)
         }
+        if path.hasSuffix("/usage"), method == "GET" {
+            let part = #"[1798383600,"codex","m","codex:a",1,7,0,0,0,0.5,1,7]"#
+            return answer(200, #"{"revision":"s.1","is_all":true,"is_last":true,"days":[{"mac":"5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10","day":20814,"parts":[\#(part)]}]}"#)
+        }
         guard path.hasSuffix("/updates") else { return answer(200, "{}") }
         if request.url!.query() == "after=v1" {
             try await Task.sleep(for: .milliseconds(50))
             return answer(204, "")
         }
-        return answer(200, #"{"version":"v1","wants_state":true,"macs":\#(now.macs),"changes":[],"requests":[]}"#)
+        return answer(200, #"{"version":"v1","wants_state":true,"macs":\#(now.macs),"changes":[],"requests":[],"usage":"s.1"}"#)
     }
 }

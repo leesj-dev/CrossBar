@@ -1,5 +1,6 @@
 import CrossBarSeats
 import CrossBarUsage
+import os
 import XCTest
 @testable import CrossBarKit
 @testable import CrossBarLink
@@ -13,8 +14,9 @@ final class LinkBridgeTests: XCTestCase {
 
     private struct CostCollector: UsageCollecting {
         let costs: [Harness: [Int: Double]]
+        var parts: @Sendable () -> [Int: [UsagePart]] = { [:] }
         func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
-            UsageReport(rows: [], events: [], tenMinuteCosts: costs, skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
+            UsageReport(rows: [], events: [], tenMinuteCosts: costs, parts: parts(), skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
         }
     }
 
@@ -26,7 +28,8 @@ final class LinkBridgeTests: XCTestCase {
         @MainActor var link: LinkStore { fixture.container.link }
     }
 
-    private func make(_ entries: [Entry]? = nil, costs: [Harness: [Int: Double]] = [:], gate: HeldResponse? = nil) async throws -> Running {
+    private func make(_ entries: [Entry]? = nil, costs: [Harness: [Int: Double]] = [:], parts: @escaping @Sendable () -> [Int: [UsagePart]] = { [:] },
+                      gate: HeldResponse? = nil) async throws -> Running {
         let servers = FakeServers()
         let both: Set = [work.key, home.key]
         let seats = [
@@ -34,7 +37,7 @@ final class LinkBridgeTests: XCTestCase {
             FakeSeat(.codex, current: codex.key, saved: [codex.key])
         ]
         let fixture = try await AccountsFixture.make(
-            entries ?? [work, home, codex], seats: seats, usageHistory: UsageHistoryStore(collector: CostCollector(costs: costs)),
+            entries ?? [work, home, codex], seats: seats, usageHistory: UsageHistoryStore(collector: CostCollector(costs: costs, parts: parts)),
             link: { servers.store($0) }, in: self)
         let link = fixture.container.link
         addTeardownBlock { @MainActor in link.stop() }
@@ -149,7 +152,43 @@ final class LinkBridgeTests: XCTestCase {
         // A server that starts over knows nothing.
         test.server.end(1)
         try await waitUntil(timeout: .seconds(5)) { test.servers.all.count == 2 && test.server.types.contains("costs") }
-        XCTAssertEqual(test.server.types.sorted(), ["costs", "hello", "limits", "seats"])
+        XCTAssertEqual(test.server.types.sorted(), ["costs", "hello", "limits", "seats", "usage"])
+    }
+
+    private nonisolated static func used(_ tokens: Int, _ session: String) -> [UsagePart] {
+        var part = UsagePart(start: Int(Date().timeIntervalSince1970) / 900 * 900, harness: .codex, model: "gpt-5.4", session: session)
+        part.amount.requests = 1
+        part.amount.tokens.input = tokens
+        return [part]
+    }
+
+    func testOnlyTheDaysThatChangedGoOut() async throws {
+        let days = OSAllocatedUnfairLock(initialState: [1: Self.used(1, "codex:a"), 2: Self.used(2, "codex:a"), 3: Self.used(3, "codex:a")])
+        let test = try await make(parts: { days.withLock { $0 } })
+        let history = test.fixture.container.usageHistory
+        func sent() -> [Int]? { (test.server.last("usage")?["days"] as? [[Any]])?.compactMap { $0.first as? Int } }
+        await history.refresh()
+        XCTAssertEqual(sent(), [1, 2, 3])
+        await history.refresh()
+        XCTAssertEqual(test.server.types.filter { $0 == "usage" }.count, 1)
+        days.withLock { $0 = [2: $0[2]!, 3: Self.used(4, "codex:a")] }
+        await history.refresh()
+        XCTAssertEqual(sent(), [3])
+        XCTAssertEqual(test.server.last("usage")?["all_days"] as? [Int], [2, 3])
+    }
+
+    func testTheUsageOfAnotherMacGetsItsName() async throws {
+        let test = try await make()
+        let history = test.fixture.container.usageHistory
+        await history.refresh()
+        test.link.servesMacs = true
+        try await waitUntil { test.servers.all.count == 2 && test.server.types.contains("seats") }
+        let now = Int(Date().timeIntervalSince1970) / 900 * 900
+        test.server.say(#"{"type":"usage","revision":"s.1","is_all":true,"is_last":true,"days":[{"mac":"m2","day":1,"parts":[[\#(now),"codex","m","codex:a",1,7,0,0,0,0.5,1,7]]}]}"#)
+        try await waitUntil { history.otherMacs.map(\.name) == ["Other Mac"] }
+        test.server.say(#"{"type":"macs","macs":[{"id":"m2","name":"Mac mini","online":true,"apps":[],"names":{}}],"changes":[]}"#)
+        try await waitUntil { history.otherMacs.map(\.name) == ["Mac mini"] }
+        XCTAssertEqual(history.report.rows.map(\.tokens.total), [7])
     }
 
     // MARK: Requests

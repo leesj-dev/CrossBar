@@ -1,4 +1,5 @@
 import CrossBarSeats
+import CrossBarUsage
 import XCTest
 @testable import CrossBarKit
 @testable import CrossBarLink
@@ -157,6 +158,22 @@ final class LinkIntegrationTests: XCTestCase {
         }
     }
 
+    /// One request in each session, all at the same time.
+    private struct SessionsCollector: UsageCollecting {
+        let sessions: [String: Int]
+        func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
+            let day = [20_814: sessions.sorted { $0.key < $1.key }.map { session, tokens in
+                var part = UsagePart(start: 1_798_383_600, harness: .codex, model: "gpt-5.4", session: session)
+                part.amount.requests = 1
+                part.amount.tokens.input = tokens
+                return part
+            }]
+            var report = UsageReport(rows: [], events: [], skipped: 0, timeZone: timeZone.identifier, updatedAt: Date()).adding([day])
+            report.parts = day
+            return report
+        }
+    }
+
     func testTwoMacsSeeAndChangeEachOther() async throws {
         guard let path = ProcessInfo.processInfo.environment["CROSSBAR_SERVER"] else {
             throw XCTSkip("CROSSBAR_SERVER names no server")
@@ -170,13 +187,16 @@ final class LinkIntegrationTests: XCTestCase {
         let team = AccountsFixture.Entry(kind: .codex, label: "Team", used: (10, 20))
 
         let miniCode = FakeSeat(.claudeCode, current: work.key, saved: [work.key, home.key])
-        let mini = try await AccountsFixture.make([work, home], seats: [miniCode], link: { defaults in
+        func usage(_ sessions: [String: Int]) -> UsageHistoryStore {
+            UsageHistoryStore(collector: SessionsCollector(sessions: sessions))
+        }
+        let mini = try await AccountsFixture.make([work, home], seats: [miniCode], usageHistory: usage(["codex:a": 1, "codex:b": 1_010]), link: { defaults in
             LinkStore(defaults: defaults, server: LinkServer(program: program, log: { _ in }), publisher: PhonePublisher(commands: tailscale))
         }, in: self).container
         let bookApp = FakeSeat(.claudeApp, current: work.key, saved: [work.key, home.key])
         bookApp.set { $0.runningSessions = 2 }
         let bookCodex = FakeSeat(.codex, current: team.key, saved: [team.key])
-        let book = try await AccountsFixture.make([work, team], seats: [bookApp, bookCodex], link: { defaults in
+        let book = try await AccountsFixture.make([work, team], seats: [bookApp, bookCodex], usageHistory: usage(["codex:a": 1, "codex:c": 100]), link: { defaults in
             LinkStore(defaults: defaults, transport: Tunnel(tailscale: tailscale))
         }, in: self).container
         addTeardownBlock { @MainActor in
@@ -202,6 +222,17 @@ final class LinkIntegrationTests: XCTestCase {
         XCTAssertEqual(mini.link.otherMacs.map(\.id), [bookID])
         XCTAssertEqual(mini.link.otherMacs.first?.isOnline, true)
         XCTAssertEqual(mini.link.otherMacs.first?.names[team.key], "Team")
+
+        // Usage: a session that both have counts once.
+        func tokens(_ container: AppContainer) -> [Int] { container.usageHistory.report.rows.map(\.tokens.total) }
+        await mini.usageHistory.refresh()
+        await book.usageHistory.refresh()
+        try await waitUntil { tokens(mini) == [1_111] && tokens(book) == [1_111] }
+        XCTAssertEqual(book.usageHistory.otherMacs.map(\.id), [miniID])
+        XCTAssertEqual(mini.usageHistory.otherMacs.map(\.id), [bookID])
+        XCTAssertFalse(mini.usageHistory.otherMacs[0].name.isEmpty)
+        mini.usageHistory.scope = .mac(bookID)
+        XCTAssertEqual(tokens(mini), [101])
 
         // From the other Mac to the main one
         let code = OtherMacSeat(mac: miniID, app: .claudeCode)
@@ -235,7 +266,9 @@ final class LinkIntegrationTests: XCTestCase {
         mini.link.remove(try XCTUnwrap(mini.link.connectedMacs.first))
         try await waitUntil(timeout: .seconds(10)) { book.link.mainMacStatus == .removed }
         XCTAssertTrue(mini.link.otherMacs.isEmpty)
+        try await waitUntil { tokens(mini) == [1_011] }
         book.link.disconnect()
+        XCTAssertEqual(tokens(book), [101])
         XCTAssertNil(book.link.mainMacName)
     }
 }

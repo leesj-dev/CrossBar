@@ -21,6 +21,7 @@ public actor UsageCollector {
             var sessionKeyCache: [SessionKeyCacheKey: String?] = [:]
             var events: [UsageEvent] = []
             var costs: [Harness: [Int: Double]] = [:]
+            var parts: [PartKey: UsagePart] = [:]
             let firstCost = Date().addingTimeInterval(-31 * 86_400)
 
             let skipped = try UsageEngine.Output.stream(data, includeID: includeEvents) { raw, makeID in
@@ -48,6 +49,9 @@ public actor UsageCollector {
                 let quarter = Int((timestamp.timeIntervalSince1970 / 900).rounded(.down))
                 let hour = hours[quarter] ?? calendar.dateInterval(of: .hour, for: timestamp)?.start ?? timestamp
                 hours[quarter] = hour
+                parts[PartKey(quarter: quarter, harness: harness, model: raw.modelIndex, session: raw.sessionIndex), default: UsagePart(
+                    start: quarter * 900, harness: harness, model: raw.model, session: key ?? "")
+                ].amount.add(tokens: tokens, cost: raw.cost)
                 let day = days[hour] ?? UsageDay(date: hour, timeZone: timeZone)
                 days[hour] = day
                 let rowKey = UsageRow.Key(harness: harness, model: raw.model, hourStart: hour)
@@ -74,13 +78,19 @@ public actor UsageCollector {
                 rows: sortedRows,
                 events: includeEvents ? events : [],
                 sessions: sessions.mapValues(\.usage),
-                tenMinuteCosts: costs, skipped: skipped, timeZone: timeZone.identifier, updatedAt: Date())
+                tenMinuteCosts: costs, parts: UsagePart.byDay(Array(parts.values)), skipped: skipped, timeZone: timeZone.identifier, updatedAt: Date())
         }
     }
 
     private struct SessionKeyCacheKey: Hashable {
         var harness: Harness
         var sessionIndex: UInt32
+    }
+
+    private struct PartKey: Hashable {
+        var quarter: Int
+        var harness: Harness
+        var model, session: UInt32
     }
 
     static func report(_ output: UsageEngine.Output, timeZone: TimeZone, includeEvents: Bool) -> UsageReport {
@@ -116,7 +126,7 @@ public actor UsageCollector {
 }
 
 extension UsageRow {
-    fileprivate struct Key: Hashable {
+    struct Key: Hashable {
         var harness: Harness
         var model: String
         var hourStart: Date

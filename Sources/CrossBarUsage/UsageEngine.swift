@@ -135,6 +135,7 @@ extension UsageEngine.Output {
     struct RawEvent {
         var harness: Harness?
         var model: String
+        var modelIndex: UInt32
         var sessionIndex: UInt32
         var session: String
         var timestamp: Int64
@@ -171,7 +172,8 @@ extension UsageEngine.Output {
             for _ in 0..<total {
                 let idBytes = try reader.take(32)
                 let harness = try harnesses[index(reader.integer())]
-                let model = try strings[index(reader.integer())]
+                let modelIdx = try reader.integer(UInt32.self)
+                let model = try strings[index(modelIdx)]
                 let sessionIdx = try reader.integer(UInt32.self)
                 let session = try strings[index(sessionIdx)]
                 let timestamp = try reader.integer(Int64.self)
@@ -181,6 +183,7 @@ extension UsageEngine.Output {
                 let event = RawEvent(
                     harness: harness,
                     model: model,
+                    modelIndex: modelIdx,
                     sessionIndex: sessionIdx,
                     session: session,
                     timestamp: timestamp,

@@ -104,6 +104,23 @@ final class UsageCollectorTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains("tenMinute"))
     }
 
+    func test_partsHoldTheSameUsageAsTheRows() async throws {
+        let rollout = "rollout-2026-11-24T10-30-06-\(sessionID)"
+        let script = try output(encode([
+            Event(id: 1, harness: "codex", timestamp: hour, session: rollout, cost: 0.5),
+            Event(id: 2, harness: "codex", timestamp: hour + 60_000, session: sessionID),
+            Event(id: 3, harness: "codex", timestamp: hour + 900_000, session: rollout, cost: 0.25),
+            Event(id: 4, harness: "claude", timestamp: hour, session: "agent", cost: 1)
+        ]))
+        let report = try await UsageCollector(engine: engine(script)).collect(timeZone: utc, includeEvents: false)
+        let parts = report.parts.values.flatMap { $0 }
+        XCTAssertEqual(parts.map(\.start), [hour / 1000, hour / 1000, hour / 1000 + 900])
+        XCTAssertEqual(parts.map(\.session), ["", "codex:\(sessionID.lowercased())", "codex:\(sessionID.lowercased())"])
+        XCTAssertEqual(parts.map(\.amount.requests), [1, 2, 1], "one session under two names")
+        let empty = UsageReport(rows: [], events: [], skipped: 0, timeZone: "UTC", updatedAt: Date())
+        XCTAssertEqual(empty.adding([report.parts]).rows, report.rows)
+    }
+
     func test_sessionKeys() {
         XCTAssertEqual(UsageCollector.sessionKey(.claude, session: sessionID), "claude:\(sessionID.lowercased())")
         XCTAssertNil(UsageCollector.sessionKey(.claude, session: "agent"))

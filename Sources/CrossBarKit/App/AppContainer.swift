@@ -116,7 +116,7 @@ final class AppContainer {
     /// The app's history store: the engine reads the real home's history and keeps its caches in Application
     /// Support. Nothing is read or created until the first refresh. Only the app calls this; tests pass their own store.
     static func makeStandardUsageHistory() -> UsageHistoryStore {
-        UsageHistoryStore(collector: UsageCollector(engine: .standard()))
+        UsageHistoryStore(collector: UsageCollector(engine: .standard()), defaults: .standard)
     }
 
     /// Moves the saved sign-ins of earlier versions into the Keychain. Only the app calls this, once it holds

@@ -28,6 +28,8 @@ pub struct State {
     pub others: BTreeMap<String, Other>,
     /// What the app was last told about them.
     pub told: Value,
+    /// The revision of the other Macs' usage that the app knows.
+    pub told_usage: Option<String>,
     /// Wakes the Macs that wait for news.
     pub news: Rc<Notify>,
     pub codes: Codes,
@@ -54,6 +56,7 @@ impl State {
             costs: Costs::new(),
             others: BTreeMap::new(),
             told: Value::Null,
+            told_usage: None,
             news: Rc::default(),
             codes: Codes::default(),
             requests: Requests::default(),
@@ -118,6 +121,7 @@ impl State {
             }
             Incoming::Seats(seats) => self.seats = Some(seats),
             Incoming::Costs { costs } => self.costs = costs,
+            Incoming::Usage(usage) => self.db.store_usage(&self.mac.id, &usage)?,
             Incoming::Publish { origin } => {
                 self.published = origin.as_deref().and_then(crate::http::published_host);
                 crate::log(format_args!(

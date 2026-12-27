@@ -46,6 +46,7 @@ struct CostCard: View {
                 .foregroundStyle(.secondary)
                 .hoverTooltip(Self.infoTooltip)
             Spacer(minLength: 0)
+            UsageScopeMenu(history: history)
         }
         .padding(.horizontal, DashboardGrid.cardPadding)
         .frame(height: DashboardGrid.headerHeight)

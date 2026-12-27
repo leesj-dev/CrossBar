@@ -109,8 +109,11 @@ public final class MainMacLink {
     public private(set) var status = Status.connecting
     /// The other Macs as last heard of, with the changes this Mac asked for.
     public private(set) var macs = LinkMacs()
+    /// What they used, as last heard of.
+    public private(set) var usage: OtherMacsUsage
     /// Called when `status` or `macs` changed.
     public var didChange: () -> Void = {}
+    public var usageDidChange: () -> Void = {}
     /// The main Mac wants to know everything. Whoever is called sends it at once.
     public var onWantsState: () -> Void = {}
     /// A request that the main Mac has approved. It is due now.
@@ -125,6 +128,11 @@ public final class MainMacLink {
     private var listening: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var report = MacReport()
+    /// What this Mac used and the main Mac doesn't know yet.
+    private var used: LinkUsage?
+    private var asking: Task<Void, Never>?
+    /// The revision of the others' usage that the news spoke of.
+    private var wanted = ""
     private var results: [(id: String, result: LinkResult, until: ContinuousClock.Instant)] = []
     /// The requests carried out here, whose results go to the main Mac.
     private var approved: Set<String> = []
@@ -137,11 +145,12 @@ public final class MainMacLink {
     private var naps: [Task<Void, Never>] = []
 
     public init(
-        main: MainMac, macName: String, transport: any MacTransport = MacURLSession(), timing: Timing = Timing(),
+        main: MainMac, macName: String, usage: OtherMacsUsage = OtherMacsUsage(), transport: any MacTransport = MacURLSession(), timing: Timing = Timing(),
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.main = main
         self.macName = macName
+        self.usage = usage
         self.transport = transport
         self.timing = timing
         self.log = log
@@ -186,6 +195,7 @@ public final class MainMacLink {
     public func stop() {
         listening?.cancel()
         sending?.cancel()
+        asking?.cancel()
         naps.forEach { $0.cancel() }
     }
 
@@ -209,6 +219,7 @@ public final class MainMacLink {
         case .limits(let accounts): report.accounts = accounts
         case .seats(let apps, let busy): report.seats = .init(apps: apps, busy: busy)
         case .costs(let costs): report.costs = costs
+        case .usage(let usage): put(usage)
         case .result(let id, let result):
             guard approved.remove(id) != nil else { return }
             results.append((id, result, .now + timing.result))
@@ -228,6 +239,10 @@ public final class MainMacLink {
         }
     }
 
+    private func put(_ usage: LinkUsage) {
+        used = LinkUsage(days: (used?.days ?? [:]).merging(usage.days) { $1 }, allDays: usage.allDays)
+    }
+
     /// Reports go before results, so everyone has the new state when they read that a request is done.
     private func empty() async {
         var failures = 0
@@ -242,6 +257,12 @@ public final class MainMacLink {
             } else if let next = results.first {
                 isDelivered = await deliver(next.result, of: next.id)
                 if isDelivered { results.removeFirst() }
+            } else if let piece = used?.pieces().first {
+                used = piece.days.count < used?.days.count ?? 0 ? used.map { rest in
+                    LinkUsage(days: rest.days.filter { piece.days[$0.key] == nil }, allDays: rest.allDays)
+                } : nil
+                isDelivered = await deliver(piece)
+                if !isDelivered { put(LinkUsage(days: piece.days.merging(used?.days ?? [:]) { $1 }, allDays: used?.allDays ?? piece.allDays)) }
             } else {
                 return
             }
@@ -276,8 +297,17 @@ public final class MainMacLink {
             if status == .otherVersion { update(.connected) }
             return true
         }
+        return isRefusedForGood(answer)
+    }
+
+    private func deliver(_ usage: LinkUsage) async -> Bool {
+        guard let answer = try? await send("PUT", "/usage", body: usage, timeout: timing.report) else { return false }
+        return answer.status == 200 || isRefusedForGood(answer)
+    }
+
+    /// Whether sending the same again would not help. The next change is another try.
+    private func isRefusedForGood(_ answer: (status: Int, body: Data)) -> Bool {
         refused(answer)
-        // Sending the same again would not help. The next change is another try.
         return answer.status == 400 || answer.status == 413
     }
 
@@ -357,8 +387,43 @@ public final class MainMacLink {
             onWantsState()
             deliver()
         }
+        wanted = news.usage
+        if wanted != usage.revision { askForUsage() }
         for waiting in news.requests where !approved.contains(waiting.id) && !beginning.contains(waiting.id) {
             Task { await begin(waiting) }
+        }
+    }
+
+    private func askForUsage() {
+        guard asking == nil else { return }
+        asking = Task { [weak self] in
+            await self?.followUsage()
+            self?.asking = nil
+        }
+    }
+
+    /// Asks until the main Mac has nothing more, and again if there was other news meanwhile.
+    private func followUsage() async {
+        var next = usage
+        var failures = 0
+        var known = ""
+        while !Task.isCancelled, status != .removed {
+            if known.isEmpty { known = wanted }
+            let answer = try? await send("GET", "/usage?after=\(next.revision)", timeout: timing.report)
+            guard !Task.isCancelled else { return }
+            guard answer?.status == 200, let news = (answer?.body).flatMap({ try? JSONDecoder().decode(LinkUsageNews.self, from: $0) })
+            else {
+                failures += 1
+                await nap(timing.retry(failures))
+                continue
+            }
+            failures = 0
+            next.take(news)
+            guard news.isLast else { continue }
+            usage = next
+            usageDidChange()
+            if known == wanted { return }
+            known = ""
         }
     }
 

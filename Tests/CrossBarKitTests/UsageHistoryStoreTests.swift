@@ -101,6 +101,54 @@ final class UsageHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.report.timeZone, "America/Los_Angeles")
     }
 
+    func test_aMacCanBeChosenAndTheSessionsAlwaysCountAll() async throws {
+        let now = Date(timeIntervalSince1970: 1_798_387_200)
+        func part(_ session: String, _ tokens: Int) -> UsagePart {
+            var part = UsagePart(start: 1_798_383_600, harness: .codex, model: "gpt-5.4", session: session)
+            part.amount.requests = 1
+            part.amount.tokens.input = tokens
+            return part
+        }
+        let own = [20_814: [part("codex:a", 10)]]
+        var report = UsageReport(rows: [], events: [], skipped: 0, timeZone: "UTC", updatedAt: now).adding([own])
+        report.parts = own
+        let defaults = isolatedDefaults()
+        let utc = TimeZone(identifier: "UTC")!
+        func make() -> UsageHistoryStore {
+            UsageHistoryStore(collector: StubCollector(report: report), defaults: defaults, timeZone: { utc }, now: { now })
+        }
+        let store = make()
+        let macs = [
+            OtherMacUsage(id: "m2", name: "Mac mini", days: [20_814: [part("codex:a", 15), part("codex:b", 100)]]),
+            OtherMacUsage(id: "m3", name: "Mac Studio", days: [20_814: [part("codex:c", 1_000)]])
+        ]
+        store.setOtherMacs(macs)
+        XCTAssertTrue(store.report.rows.isEmpty, "nothing before this Mac was read")
+        await store.refresh()
+        func tokens(_ scope: UsageScope) -> Double? {
+            store.scope = scope
+            XCTAssertEqual(store.cachedSessionUsage(forKey: "codex:a")?.tokens, 15)
+            XCTAssertEqual(store.modelsTab(metric: .total, range: .days7, hidden: []).total, store.costTotal(for: .today).slices.first?.tokenCount)
+            return store.costTotal(for: .today).slices.first?.tokenCount
+        }
+        XCTAssertEqual(tokens(.allMacs), 1_115)
+        XCTAssertEqual(tokens(.thisMac), 10)
+        XCTAssertEqual(tokens(.mac("m2")), 115)
+
+        let next = make()
+        XCTAssertEqual(next.scope, .allMacs, "it isn't known yet")
+        next.setOtherMacs(macs)
+        XCTAssertEqual(next.scope, .mac("m2"))
+        next.setOtherMacs([macs[1]])
+        await next.refresh()
+        XCTAssertEqual(next.scope, .allMacs)
+        XCTAssertEqual(next.report.rows.first?.tokens.total, 1_010)
+        next.scope = .thisMac
+        next.setOtherMacs([])
+        XCTAssertEqual(next.scope, .allMacs, "there is nothing to choose")
+        XCTAssertEqual(next.report.rows, report.rows)
+    }
+
     func test_concurrentRefreshRunsOnce() async {
         let collector = GatedCollector()
         let store = UsageHistoryStore(collector: collector)
@@ -168,4 +216,9 @@ private actor ThrowingAfterFirst: UsageCollecting {
         if calls > 1 { throw CancellationError() }
         return report
     }
+}
+
+private struct StubCollector: UsageCollecting {
+    let report: UsageReport
+    func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport { report }
 }

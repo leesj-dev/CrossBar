@@ -40,6 +40,7 @@ struct ModelsTabView: View {
                         setFocusDay(nil)
                     }
                     Spacer(minLength: 0)
+                    UsageScopeMenu(history: history)
                 }
                 if let focusDay {
                     hourlyHeader(focusDay, today: model.end)

@@ -650,6 +650,7 @@ fn another_mac_waits_for_news_and_gets_it_at_once() {
     assert_eq!(server.next("pairing")["ended"], "used");
     server.next("devices");
     assert_eq!(server.next("macs")["macs"][0]["online"], false);
+    assert_eq!(server.next("usage")["days"], json!([]));
 
     // A month of costs is much larger than what a phone may send.
     let costs: Vec<Value> = (0..13_000).map(|n| json!([n * 600, 1.234567])).collect();
@@ -660,6 +661,25 @@ fn another_mac_waits_for_news_and_gets_it_at_once() {
     let answer = as_mac(port, "PUT /api/v1/mac/state", &token, &report);
     assert_eq!(status(&answer), 200, "{answer}");
     server.next("macs");
+    let part = json!([
+        1798340400,
+        "claude",
+        "claude-opus-4-8",
+        "claude:a",
+        1,
+        2,
+        3,
+        4,
+        5,
+        0.25,
+        1,
+        14
+    ]);
+    let used = json!({"days":[[20814, vec![part; 4000]]],"all_days":[20814]}).to_string();
+    let answer = as_mac(port, "PUT /api/v1/mac/usage", &token, &used);
+    assert_eq!(status(&answer), 200, "{answer}");
+    let told = server.next("usage");
+    assert_eq!(told["days"][0]["parts"].as_array().unwrap().len(), 4000);
     let too_long = " ".repeat(2 * 1024 * 1024 + 1);
     let answer = as_mac(port, "PUT /api/v1/mac/state", &token, &too_long);
     assert_eq!(status(&answer), 413, "{answer}");

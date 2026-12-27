@@ -156,7 +156,7 @@ async fn news(head: &Parts, state: &RefCell<State>) -> Reply {
 
 async fn read(body: &mut Incoming, route: &Route) -> Result<Bytes, Failure> {
     let (longest, within) = match route {
-        Route::Mac(MacRoute::State) => (LONGEST_REPORT, REPORT_WITHIN),
+        Route::Mac(MacRoute::State | MacRoute::Usage) => (LONGEST_REPORT, REPORT_WITHIN),
         _ => (LONGEST_BODY, ARRIVE_WITHIN),
     };
     match timeout(within, Limited::new(body, longest).collect()).await {
@@ -413,6 +413,7 @@ fn mac_route(path: &str) -> Option<MacRoute> {
         "" => MacRoute::Leave,
         "/pair" => MacRoute::Pair,
         "/state" => MacRoute::State,
+        "/usage" => MacRoute::Usage,
         "/updates" => MacRoute::Updates,
         _ => match path.strip_prefix("/requests/") {
             Some(rest) => MacRoute::Request(id(rest)?),
@@ -446,6 +447,7 @@ fn route(method: &Method, path: &str) -> Result<Route, Failure> {
         Route::Mac(route) => match route {
             MacRoute::Pair | MacRoute::Request(_) => method == Method::POST,
             MacRoute::State | MacRoute::Change(_) => method == Method::PUT,
+            MacRoute::Usage => matches!(*method, Method::GET | Method::PUT),
             MacRoute::Updates => method == Method::GET,
             MacRoute::Leave => method == Method::DELETE,
         },
@@ -633,7 +635,7 @@ impl State {
             Route::Mac(MacRoute::Pair) => self.connect_mac(body, now),
             Route::Mac(route) => {
                 let (device, _) = access.from.ok_or(NOT_CONNECTED)?;
-                self.answer_mac(route, device, query, body, now)
+                self.answer_mac(route, device, head.method == Method::GET, query, body, now)
             }
             Route::Pair => self.pair(&access, &head.headers, body, now),
             Route::Limits => {
