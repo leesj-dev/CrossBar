@@ -50,11 +50,13 @@ final class SessionSyncStore {
 
     @ObservationIgnored private let engine: SessionSyncEngine
     @ObservationIgnored private let sessionsRoot: URL
+    @ObservationIgnored private let apiSessionsRoot: URL?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let interval: Duration
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var lastChange: Date?
     @ObservationIgnored private var watcher: DirectoryWatcher?
+    @ObservationIgnored private var apiWatcher: DirectoryWatcher?
     @ObservationIgnored private let localStorage: URL?
     @ObservationIgnored private var markWatcher: DirectoryWatcher?
     @ObservationIgnored private var markTask: Task<Void, Never>?
@@ -69,7 +71,8 @@ final class SessionSyncStore {
     @ObservationIgnored private var settleTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let minimumSyncingDisplay: Duration
 
-    init(engine: SessionSyncEngine, sessionsRoot: URL, localStorage: URL? = nil, defaults: UserDefaults = .standard,
+    init(engine: SessionSyncEngine, sessionsRoot: URL, apiSessionsRoot: URL? = nil, localStorage: URL? = nil,
+         defaults: UserDefaults = .standard,
          // The watcher reports changes as they happen; the periodic pass only covers what it cannot see
          // (a folder that did not exist when watching began), so it need not run often.
          interval: Duration = .seconds(60), debounce: Duration = .seconds(1),
@@ -77,6 +80,7 @@ final class SessionSyncStore {
          minimumSyncingDisplay: Duration = .milliseconds(800)) {
         self.engine = engine
         self.sessionsRoot = sessionsRoot
+        self.apiSessionsRoot = apiSessionsRoot
         self.localStorage = localStorage
         self.defaults = defaults
         self.interval = interval
@@ -91,11 +95,14 @@ final class SessionSyncStore {
     func start() {
         guard watcher == nil else { return }
         // The callback runs on the FSEvents queue.
-        let watcher = DirectoryWatcher(url: sessionsRoot, latency: 0.5) { [weak self] in
+        let onChange: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in self?.folderChanged() }
         }
+        let watcher = DirectoryWatcher(url: sessionsRoot, latency: 0.5, onChange: onChange)
         self.watcher = watcher
         watcher.start()
+        apiWatcher = apiSessionsRoot.map { DirectoryWatcher(url: $0, latency: 0.5, onChange: onChange) }
+        apiWatcher?.start()
         if let localStorage {
             // Claude empties this when the account changes, so a mark is read soon after it is made.
             let marks = DirectoryWatcher(url: localStorage, latency: 0.5) { [weak self] in
@@ -116,6 +123,8 @@ final class SessionSyncStore {
     func stop() {
         watcher?.stop()
         watcher = nil
+        apiWatcher?.stop()
+        apiWatcher = nil
         markWatcher?.stop()
         markWatcher = nil
         markTask?.cancel()

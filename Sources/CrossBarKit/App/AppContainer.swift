@@ -104,8 +104,8 @@ final class AppContainer {
         let engine = SessionSyncEngine(paths: paths, isClaudeRunning: {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").contains { !$0.isTerminated }
         })
-        return SessionSyncStore(engine: engine, sessionsRoot: paths.sessionsRoot, localStorage: paths.localStorage,
-                                defaults: defaults)
+        return SessionSyncStore(engine: engine, sessionsRoot: paths.sessionsRoot, apiSessionsRoot: paths.apiSessionsRoot,
+                                localStorage: paths.localStorage, defaults: defaults)
     }
 
     static func makeStandardSessionList() -> SessionListStore {

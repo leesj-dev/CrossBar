@@ -268,6 +268,7 @@ final class SessionCatalogTests: XCTestCase {
         let home = URL(fileURLWithPath: "/Users/u")
         let d = SessionCatalogSources.standard(environment: [:], home: home)
         XCTAssertEqual(d.desktopSessionsRoot.path, "/Users/u/Library/Application Support/Claude/claude-code-sessions")
+        XCTAssertEqual(d.apiDesktopSessionsRoot?.path, "/Users/u/Library/Application Support/Claude-3p/claude-code-sessions")
         XCTAssertEqual(d.claudeConfigDir.path, "/Users/u/.claude")
         XCTAssertEqual(d.codexHome.path, "/Users/u/.codex")
         let e = SessionCatalogSources.standard(environment: ["CLAUDE_CONFIG_DIR": "/c", "CODEX_HOME": "/x"], home: home)

@@ -100,6 +100,8 @@ public struct SessionPage: Equatable, Sendable {
 
 public struct SessionCatalogSources: Sendable {
     public var desktopSessionsRoot: URL
+    /// The sessions of Claude Desktop signed in with an API key.
+    public var apiDesktopSessionsRoot: URL?
     public var claudeConfigDir: URL
     public var codexHome: URL
     public var geminiHome: URL?
@@ -114,7 +116,8 @@ public struct SessionCatalogSources: Sendable {
         geminiHome: URL? = nil,
         copilotWorkspaceStorage: URL? = nil,
         opencodeDataDir: URL? = nil,
-        grokSessionsRoot: URL? = nil
+        grokSessionsRoot: URL? = nil,
+        apiDesktopSessionsRoot: URL? = nil
     ) {
         self.desktopSessionsRoot = desktopSessionsRoot
         self.claudeConfigDir = claudeConfigDir
@@ -123,6 +126,7 @@ public struct SessionCatalogSources: Sendable {
         self.copilotWorkspaceStorage = copilotWorkspaceStorage
         self.opencodeDataDir = opencodeDataDir
         self.grokSessionsRoot = grokSessionsRoot
+        self.apiDesktopSessionsRoot = apiDesktopSessionsRoot
     }
 
     public static func standard(environment: [String: String], home: URL) -> Self {
@@ -145,7 +149,8 @@ public struct SessionCatalogSources: Sendable {
             geminiHome: home.appendingPathComponent(".gemini", isDirectory: true),
             copilotWorkspaceStorage: home.appendingPathComponent("Library/Application Support/Code/User/workspaceStorage", isDirectory: true),
             opencodeDataDir: opencode,
-            grokSessionsRoot: dir("GROK_HOME", ".grok").appendingPathComponent("sessions", isDirectory: true))
+            grokSessionsRoot: dir("GROK_HOME", ".grok").appendingPathComponent("sessions", isDirectory: true),
+            apiDesktopSessionsRoot: home.appendingPathComponent("Library/Application Support/Claude-3p/claude-code-sessions", isDirectory: true))
     }
 }
 
@@ -329,7 +334,8 @@ public struct SessionCatalog: Sendable {
     private func desktopRecords(maxFiles: Int?) -> (records: [DesktopRecord], archivedIDs: Set<String>) {
         let fm = FileManager.default
         var files: [(url: URL, modified: Date)] = []
-        for account in subdirectories(of: sources.desktopSessionsRoot, fm) {
+        let roots = [sources.desktopSessionsRoot, sources.apiDesktopSessionsRoot].compactMap { $0 }
+        for account in roots.flatMap({ subdirectories(of: $0, fm) }) {
             for org in subdirectories(of: account, fm) {
                 let items = (try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
                 for file in items where file.lastPathComponent.hasPrefix("local_") && file.pathExtension == "json" {
