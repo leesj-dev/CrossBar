@@ -364,7 +364,7 @@ SOFTWARE.
 
 ## tokscale
 
-Source: https://github.com/junhoyeo/tokscale (commit fa4556a). `engine/` links its `tokscale-core` library.
+Source: https://github.com/junhoyeo/tokscale (commit 6bd07fb). `engine/` links its `tokscale-core` library.
 
 ```text
 MIT License
@@ -389,3 +389,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Phone page and crossbar-server
+
+The phone page (`web/`) and the server that contains it (`server/`) have a list of their own, `web/public/licenses.txt`, with the license texts. It covers agentsview, the marks from Synara and OpenUsage, the Geist and Gloock fonts, Lucide, Feather, Svelte, esm-env, and every Rust crate in the server. It is inside `crossbar-server`, which serves it at `/licenses.txt`.

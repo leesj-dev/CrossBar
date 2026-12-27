@@ -45,6 +45,10 @@ Code imported from other projects. Add a row each time files are brought in.
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `sync/src/state.js` | `Sources/CrossBarSessions/SyncState.swift` (b1e6115, f569af1) |
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `sync/src/json.js` | `Sources/CrossBarSessions/RecordJSON.swift` (5ea2aa8, 43061ba) |
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `app/Tests.swift`, `sync/test/*.test.js` | `Tests/CrossBarSessionsTests/{ClaudeLogTests,SessionScannerTests,SyncPlannerTests,SessionSyncEngineTests,ActiveFolderTests,RecordJSONTests}.swift` (same commits as the sources they cover) |
+| https://github.com/leesj-dev/agentsview (MIT), a fork of kenn-io/agentsview | 824f78eff | `frontend/src/lib/components/agentsmeter/**`, `frontend/src/vitest-setup.ts`, `frontend/src/assets/fonts/{geist,gloock}-latin.woff2`, `frontend/public/` (manifest and icons) | `web/` |
+| https://github.com/leesj-dev/agentsview (MIT), a fork of kenn-io/agentsview | 824f78eff | `internal/planlimits/{delta,burnrate,multipliers}.go` and their tests | `server/src/{limits,burn}.rs` |
+| https://github.com/Emanuele-web04/synara (MIT) | through agentsview 824f78eff | `packages/profile-ui` (marks of Claude, ChatGPT, Antigravity, Cursor, Devin, Grok and OpenCode) | `web/src/marks.ts` |
+| https://github.com/robinebers/openusage | 8aafda28dfb34077031b502059d4d01e550c63a8 (0.8) | the other providers' marks in `Sources/CrossBarKit/Resources/ProviderIcons/` | `web/src/marks.ts` |
 
 Identifiers, user-visible strings, module names, bundle identifiers and Keychain service names were renamed from OpenUsage to CrossBar during import. OpenUsage's own logo and icon are not carried over.
 
@@ -59,9 +63,10 @@ Removed for the first release (2026-12-02): account switching for Claude Desktop
 | Source repository | Commit or tag | Used for |
 |---|---|---|
 | https://github.com/facebook/zstd | 1.5.7 | SwiftPM product `libzstd`, linked into `CrossBarUsage`; streaming decompression (`ZSTD_createDStream` / `ZSTD_decompressStream`) of `.jsonl.zst` usage logs. License text in `THIRD_PARTY_NOTICES.md`. |
-| https://github.com/junhoyeo/tokscale (MIT) | fa4556a | Cargo dependency `tokscale-core` of `engine/`: history parsing, de-duplication and prices. License text in `THIRD_PARTY_NOTICES.md`. |
+| https://github.com/junhoyeo/tokscale (MIT) | 6bd07fb | Cargo dependency `tokscale-core` of `engine/`: history parsing, de-duplication and prices. License text in `THIRD_PARTY_NOTICES.md`. |
 | https://github.com/sindresorhus/KeyboardShortcuts | 3.1.0 (772133d9dbe800fdac0473226822994c5c162c58) | SwiftPM dependency carried over from OpenUsage 0.8; the global shortcut setting and its recorder. License text in `THIRD_PARTY_NOTICES.md`. |
 | https://github.com/sparkle-project/Sparkle | 2.10.1 (ab7d71291238df6e0492143b120c9b696a35f603) | SwiftPM dependency of `CrossBarApp` only; checks the appcast on GitHub Releases and installs signed updates. Embedded as `Contents/Frameworks/Sparkle.framework`. License text in `THIRD_PARTY_NOTICES.md`. |
+| https://crates.io, https://www.npmjs.com | `server/Cargo.lock`, `web/package-lock.json` | The crates linked into `crossbar-server`, and Svelte in the phone page. Listed with their licenses in `web/public/licenses.txt`. |
 
 ## Chronicles
 
