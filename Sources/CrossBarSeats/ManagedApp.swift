@@ -24,6 +24,8 @@ struct AppTiming: Sendable {
     /// How long a sign-in has to stay the same before it is taken for one that has finished loading.
     var settle: Duration = .seconds(3)
     var poll: Duration = .milliseconds(250)
+    /// How long the server gets to say whether a copy still works.
+    var check: Duration = .seconds(5)
 }
 
 extension ManagedApp {

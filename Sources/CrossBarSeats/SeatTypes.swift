@@ -94,7 +94,8 @@ public struct SeatState: Codable, Equatable, Sendable {
     public var presence: SeatPresence
     /// The accounts in use. Only the Claude app can ever have more than one.
     public var current: Set<AccountKey>
-    /// The accounts the app can use without signing in, the current ones included.
+    /// The accounts the app can use without signing in. That includes the current ones, except one whose
+    /// sign-in is known to have ended.
     public var ready: Set<AccountKey>
     public var effect: SeatEffect
     /// Why the state can't be read, or what a failed change left behind.
@@ -176,7 +177,8 @@ public protocol SeatAdapter: Sendable {
     /// What a change would do, and why it can't be done now. Only reads.
     func plan(_ account: AccountKey) async -> ChangePlan
     func change(to account: AccountKey) async throws -> SeatState
-    /// Starts signing in to an account this Mac has no copy for.
+    /// Starts signing in to an account, with the current sign-in saved and taken out of the app first: signing
+    /// in can end the one it finds on the server, and its copy with it.
     func beginSignIn(_ account: AccountKey) async throws -> SignInStep
 }
 
@@ -187,6 +189,11 @@ extension SeatApp {
 
     func noCopy() -> String {
         "CrossBar has no saved sign-in for this account in \(inSentence). Sign in to it there once."
+    }
+
+    /// A sign-in the server no longer accepts. Its copy is kept, but only signing in again helps.
+    func endedCopy() -> SeatError {
+        SeatError("The sign-in to this account in \(inSentence) has ended, for example by Log Out. Sign in to it again.")
     }
 
     /// What to do about a change that was cut short, when CrossBar can't settle it yet.

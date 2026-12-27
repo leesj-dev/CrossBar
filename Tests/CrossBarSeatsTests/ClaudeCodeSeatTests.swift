@@ -482,15 +482,86 @@ final class ClaudeCodeSeatTests: XCTestCase {
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
-    func test_signingInSavesTheAccountItReplacesAndNamesTheCommand() async throws {
+    /// Signing in can end the sign-in Claude Code finds, so there must be none.
+    func test_signingInTakesOutOnlyTheSavedSignIn() async throws {
+        try item.write(json(["mcpOAuth": ["server": ["accessToken": "mcp", "expiresAt": 1_900_000_000_000]], "other": 0.1]))
+        try write(json(["theme": "dark", "projects": ["/a/b": ["cost": 1.25]]]), to: configURL)
+        let (entries, settings) = (object(try item.read()), config)
         try signIn("acct-a", "org-a", refresh: "a1")
+        let journal = home.journal
+        let from = keyA
+        let watched = WatchedItem(wrapped: item) {
+            let entry = try? journal.entry(.claudeCode)
+            XCTAssertEqual(entry?.previous, from)
+            XCTAssertNil(entry?.target)
+        }
 
-        let step = try await seat().beginSignIn(keyB)
+        let controller = home.controller(seat(item: watched))
+        let step = try await controller.beginSignIn(.claudeCode, keyB)
 
         guard case .runCommand(_, let command) = step else { return XCTFail("expected a command") }
         XCTAssertEqual(command, "claude auth login")
-        XCTAssertNotNil(store.load(.claudeCode, keyA))
+        XCTAssertEqual(object(try item.read()) as NSDictionary, entries as NSDictionary)
+        XCTAssertEqual(config as NSDictionary, settings as NSDictionary)
+        XCTAssertNil(try home.journal.entry(.claudeCode))
+
+        // The user gives up.
+        await controller.capture()
+        let state = await controller.state(of: .claudeCode)
+        XCTAssertEqual(state?.current, [])
+        XCTAssertEqual(state?.ready, [keyA])
+        _ = try await seat().change(to: keyA)
         XCTAssertEqual(oauth["refreshToken"] as? String, "a1")
+        XCTAssertEqual(configEmail, "acct-a@example.com")
+    }
+
+    func test_signingInWhileSignedOutWritesNothing() async throws {
+        guard case .runCommand = try await seat(item: FaultyItem(item, [.refuses])).beginSignIn(keyB) else {
+            return XCTFail("expected a command")
+        }
+        XCTAssertNil(try item.read())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: configURL.path))
+    }
+
+    func test_aSignInThatCannotBeTakenOutIsPutBack() async throws {
+        try signIn("acct-a", "org-a", refresh: "a1")
+        let before = try item.read()
+        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).beginSignIn(keyB), "could not save")
+        await assertRefused(try await seat(item: FaultyItem(item, [.refuses])).beginSignIn(keyB), "put back")
+        XCTAssertEqual(try item.read(), before)
+
+        // The daemon renews the sign-in at that very moment.
+        let renewed = json(["claudeAiOauth": claudeOAuth(account: "acct-a", org: "org-a", refresh: "a2")])
+        let error = await assertRefused(try await seat(item: FaultyItem(item, [.stores(renewed)])).beginSignIn(keyB), "put back")
+        XCTAssertEqual(error?.leftChanged, false)
+        XCTAssertEqual(oauth["refreshToken"] as? String, "a2")
+        XCTAssertEqual(store.load(.claudeCode, keyA).flatMap { ClaudeCodeLogin.parts(of: $0.payload) }?.refreshToken, "a2")
+        XCTAssertEqual(configEmail, "acct-a@example.com")
+    }
+
+    func test_aSignInThatWasCutShortIsFinished() async throws {
+        try signIn("acct-a", "org-a", refresh: "a1")
+        try await seat().capture()
+        try item.write(json(["mcpOAuth": ["server": "x"]]))
+        try home.journal.begin(.claudeCode, from: keyA, to: nil, now: Date())
+
+        let problems = await home.controller(seat()).recover()
+
+        XCTAssertTrue(problems.isEmpty, "\(problems)")
+        XCTAssertNil(config["oauthAccount"])
+        XCTAssertNotNil(object(try item.read())["mcpOAuth"])
+        XCTAssertNotNil(store.load(.claudeCode, keyA))
+    }
+
+    /// Nothing says that Claude Code's own logout ended the copy, so it is still offered.
+    func test_anAccountLostWithoutCrossBarStaysReady() async throws {
+        try await signInBoth()
+        let controller = home.controller(seat())
+        await controller.capture()
+        try item.delete()
+        await controller.capture()
+        let state = await controller.state(of: .claudeCode)
+        XCTAssertEqual(state?.ready, [keyA, keyB])
     }
 
     func test_signingInIsRefusedWhileSessionsRun() async throws {

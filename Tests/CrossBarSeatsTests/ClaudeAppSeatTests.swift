@@ -451,6 +451,11 @@ final class ClaudeAppSeatTests: XCTestCase {
         XCTAssertEqual(plan.runningSessions, 2)
         XCTAssertEqual(plan.effect, .restartsApp)
         XCTAssertTrue(plan.canChange)
+
+        // Signing in again to the account in use quits the app too.
+        let current = await seat().plan(keyB)
+        XCTAssertTrue(current.isCurrent)
+        XCTAssertEqual(current.runningSessions, 2)
     }
 
     // MARK: A change that was cut short

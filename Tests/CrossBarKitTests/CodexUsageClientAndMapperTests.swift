@@ -30,6 +30,27 @@ final class CodexUsageClientAndMapperTests: XCTestCase {
         }
     }
 
+    func testOnlyADefiniteAnswerSaysASignInHasEnded() async throws {
+        let answers: [(String, Int, Bool)] = [
+            (#"{"error":{"message":"Encountered invalidated oauth token for user, failing request","code":"token_revoked"}}"#, 401, true),
+            ("", 401, true),
+            // This Mac's clock can be behind the server's.
+            (#"{"error":{"message":"Provided authentication token is expired.","code":"token_expired"}}"#, 401, false),
+            ("{}", 200, false), ("<html>", 403, false), ("", 429, false), ("", 503, false)
+        ]
+        for (body, status, expected) in answers {
+            let http = RoutingHTTPClient { _ in .json(body, status: status) }
+            let ended = await CodexUsageClient(http: http).hasEnded(accessToken: "access", accountID: "id")
+            XCTAssertEqual(ended, expected, "\(status) \(body)")
+            XCTAssertEqual(http.requests.map(\.url), [CodexUsageClient.usageURL])
+            XCTAssertEqual(http.requests.first?.method, "GET")
+            XCTAssertEqual(http.requests.first?.headers["ChatGPT-Account-Id"], "id")
+        }
+        let offline = RoutingHTTPClient { _ in throw URLError(.notConnectedToInternet) }
+        let ended = await CodexUsageClient(http: offline).hasEnded(accessToken: "access", accountID: nil)
+        XCTAssertFalse(ended)
+    }
+
     @MainActor
     func testExtraUsageCreditsHideWhileCreditsAreOffAndShowAtZeroWhileOn() throws {
         let account = Account(kind: .codex, label: "ChatGPT")

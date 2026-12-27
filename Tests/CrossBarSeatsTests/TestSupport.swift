@@ -172,7 +172,8 @@ struct RefusingStore: SavedSignInStore {
 
 extension AppTiming {
     static let test = AppTiming(
-        quit: .milliseconds(200), confirm: .milliseconds(200), settle: .milliseconds(20), poll: .milliseconds(10))
+        quit: .milliseconds(200), confirm: .milliseconds(200), settle: .milliseconds(20), poll: .milliseconds(10),
+        check: .milliseconds(200))
 }
 
 func json(_ object: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) }

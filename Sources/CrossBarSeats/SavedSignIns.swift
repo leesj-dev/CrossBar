@@ -36,6 +36,19 @@ struct SavedMarks: Codable, Equatable, Sendable {
     var surroundings: String?
     /// The app's own tag for the account.
     var scope: String?
+    /// Codex: the app was signed in with this copy when CrossBar last saved it, and CrossBar hasn't replaced it
+    /// since. An account that still has the mark while the app uses another one, or none, left without CrossBar.
+    var wasCurrent: Bool?
+    /// The server no longer accepts this very sign-in.
+    var isRefused: Bool?
+
+    /// Adds the session, and what the server said about this very payload: saving it again doesn't make it work.
+    fileprivate func completed(for payload: Data, of app: SeatApp, over existing: SavedNote?) -> SavedMarks {
+        var marks = self
+        marks.session = app.session(in: payload)
+        if existing?.digest == sha256Hex(payload) { marks.isRefused = existing?.marks.isRefused }
+        return marks
+    }
 }
 
 /// Where the copies of one or more apps are kept, one per account.
@@ -76,9 +89,8 @@ extension SavedSignInStore {
     /// Keeps the first time it was saved and the last time it was changed to.
     func save(_ app: SeatApp, identity: String, payload: Data, marks: SavedMarks = SavedMarks(), now: Date) throws {
         try requireOneAccount(app, identity: identity, payload: payload)
-        var marks = marks
-        marks.session = app.session(in: payload)
         let existing = try notes(app)[app.key(identity)]
+        let marks = marks.completed(for: payload, of: app, over: existing)
         guard existing?.digest != sha256Hex(payload) || existing?.marks != marks else { return }
         try write(
             SavedSignIn(
@@ -95,8 +107,7 @@ extension SavedSignInStore {
             try save(app, identity: identity, payload: payload, marks: marks, now: now)
             if (try? load(app, app.key(identity)))??.payload != payload {
                 // The note says it is there already, but the copy is damaged.
-                var marks = marks
-                marks.session = app.session(in: payload)
+                let marks = try marks.completed(for: payload, of: app, over: notes(app)[app.key(identity)])
                 try write(SavedSignIn(identity: identity, savedAt: now, capturedAt: now, payload: payload), app, marks: marks)
             }
             guard let copy = try load(app, app.key(identity)), copy.payload == payload,

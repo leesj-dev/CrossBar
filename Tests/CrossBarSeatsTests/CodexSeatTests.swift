@@ -1,14 +1,15 @@
 import Foundation
+import os
 import XCTest
 @testable import CrossBarSeats
 
-private func codexAuth(_ account: String, _ email: String, refresh: String) -> Data {
+private func codexAuth(_ account: String, _ email: String, refresh: String, access: String? = nil) -> Data {
     json([
         "auth_mode": "chatgpt",
         "OPENAI_API_KEY": NSNull(),
         "tokens": [
             "id_token": jwt(["email": email, "https://api.openai.com/auth": ["chatgpt_account_id": account]]),
-            "access_token": "access-\(account)", "refresh_token": refresh, "account_id": account
+            "access_token": access ?? "access-\(account)", "refresh_token": refresh, "account_id": account
         ]
     ])
 }
@@ -37,16 +38,15 @@ final class CodexSeatTests: XCTestCase {
 
     override func tearDown() { home.tearDown() }
 
-    private func seat(store: (any SavedSignInStore)? = nil) -> CodexSeat {
+    private func seat(store: (any SavedSignInStore)? = nil, check: @escaping SignInCheck = { _, _ in false }) -> CodexSeat {
         CodexSeat(
             folder: home.url.appendingPathComponent(".codex"), desktop: desktop, processes: processes,
-            store: store ?? self.store, journal: home.journal, timing: .test, now: { Date() })
+            store: store ?? self.store, journal: home.journal, check: check, timing: .test, now: { Date() })
     }
 
-    /// One has a copy and two is signed in.
+    /// Two is signed in, and one has a copy from when CrossBar took it out.
     private func signInBoth() async throws {
-        try write(one, to: authURL)
-        try await seat().capture()
+        try store.saveOutgoing(.codex, identity: "acc-1/one@example.com", payload: one, now: Date())
         try write(two, to: authURL)
     }
 
@@ -199,25 +199,312 @@ final class CodexSeatTests: XCTestCase {
         XCTAssertEqual(auth, one)
     }
 
-    func test_signingInSavesTheAccountItReplacesAndNamesTheCommand() async throws {
+    // MARK: Signing in
+
+    /// `codex login` ends the sign-in it finds in `auth.json` on the server, so there must be none.
+    func test_signingInTakesTheSavedSignInOutAndOpensTheAppThatRan() async throws {
+        try await signInBoth()
+        let bundle = URL(fileURLWithPath: "/Applications/ChatGPT.app")
+        desktop = FakeApp(running: [AppInstance(pid: 7, bundle: bundle)])
+        let (url, journal, two) = (authURL, home.journal, keyTwo)
+        desktop.onQuit { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "it is only removed once the app has quit") }
+        desktop.onOpen {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+            let entry = try? journal.entry(.codex)
+            XCTAssertEqual(entry?.previous, two)
+            XCTAssertNil(entry?.target)
+        }
+
+        let step = try await home.controller(seat()).beginSignIn(.codex, keyOne)
+
+        XCTAssertEqual(step, .appOpened)
+        XCTAssertNil(auth)
+        XCTAssertEqual(store.load(.codex, keyTwo)?.payload, self.two)
+        XCTAssertEqual(desktop.quits, [7])
+        XCTAssertEqual(desktop.opened, [bundle])
+        XCTAssertNil(try home.journal.entry(.codex))
+
+        // The user gives up. CrossBar took the sign-in out itself, so it still works.
+        desktop = FakeApp(running: true)
+        let controller = home.controller(seat())
+        await controller.capture()
+        let state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.current, [])
+        XCTAssertEqual(state?.ready, [keyOne, keyTwo])
+        try await controller.change(.codex, to: keyTwo)
+        XCTAssertEqual(auth, self.two)
+    }
+
+    func test_signingInWithoutTheAppNamesTheCommand() async throws {
         try write(one, to: authURL)
-        let step = try await seat().beginSignIn(keyTwo)
-        guard case .runCommand(_, let command) = step else { return XCTFail("expected a command") }
+        desktop = FakeApp(installed: false)
+        guard case .runCommand(_, let command) = try await seat().beginSignIn(keyTwo) else { return XCTFail("expected a command") }
         XCTAssertEqual(command, "codex login")
         XCTAssertEqual(store.load(.codex, keyOne)?.payload, one)
-        XCTAssertEqual(auth, one)
+        XCTAssertNil(auth)
+    }
+
+    func test_signingInWhileSignedOutOnlyOpensTheApp() async throws {
+        let step = try await seat().beginSignIn(keyTwo)
+        XCTAssertEqual(step, .appOpened)
+        XCTAssertTrue(desktop.quits.isEmpty)
+        XCTAssertEqual(desktop.opened, [nil])
     }
 
     func test_signingInIsRefusedWhileSessionsRun() async throws {
         try write(one, to: authURL)
+        desktop = FakeApp(installed: false)
         processes.set([.fake(10, "/usr/local/bin/codex")])
 
         await assertRefused(try await seat().beginSignIn(keyTwo), "Codex session")
         XCTAssertNil(store.load(.codex, keyOne))
+        XCTAssertEqual(auth, one)
 
         processes.set([])
         guard case .runCommand(let instruction, _) = try await seat().beginSignIn(keyTwo) else { return XCTFail("expected a command") }
         XCTAssertTrue(instruction.contains("Close every Codex session"), instruction)
+    }
+
+    func test_aSignInThatCannotBeSavedOrRemovedStays() async throws {
+        try write(one, to: authURL)
+        desktop = FakeApp(running: true)
+        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).beginSignIn(keyTwo), "could not save")
+        XCTAssertTrue(desktop.quits.isEmpty)
+
+        let folder = authURL.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        let error = await assertRefused(try await seat().beginSignIn(keyTwo), "put back")
+        XCTAssertEqual(error?.leftChanged, false)
+        XCTAssertEqual(auth, one)
+        XCTAssertEqual(desktop.opened.count, 1, "the app is opened again as it was")
+    }
+
+    func test_aSignInThatWasCutShortKeepsTheCopy() async throws {
+        try await signInBoth()
+        try store.saveOutgoing(.codex, identity: "acc-2/two@example.com", payload: two, now: Date())
+        try home.journal.begin(.codex, from: keyTwo, to: nil, now: Date())
+        try FileManager.default.removeItem(at: authURL)
+
+        let controller = home.controller(seat())
+        let problems = await controller.capture()
+        XCTAssertTrue(problems.isEmpty, "\(problems)")
+        let state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.ready, [keyOne, keyTwo])
+    }
+
+    // MARK: Copies that no longer work
+
+    /// Log Out and `codex login` both end the sign-in on the server.
+    func test_anAccountTheAppLostWithoutCrossBarIsNoLongerReady() async throws {
+        for next in [one, Data(#"{"OPENAI_API_KEY":"sk-test"}"#.utf8), nil] {
+            store = MemorySignInStore()
+            try await signInBoth()
+            _ = await home.controller(seat()).capture()
+            if let next { try write(next, to: authURL) } else { try FileManager.default.removeItem(at: authURL) }
+
+            // CrossBar was closed meanwhile.
+            let controller = home.controller(seat())
+            for _ in 1...2 {
+                let state = await controller.state(of: .codex)
+                XCTAssertEqual(state?.ready, [keyOne])
+                await controller.capture()
+            }
+            XCTAssertNotNil(store.load(.codex, keyTwo), "the copy is kept")
+            await assertRefused(try await controller.change(.codex, to: keyTwo), "has ended")
+
+            // Signing in to it again makes a new one.
+            let renewed = codexAuth("acc-2", "two@example.com", refresh: "r9")
+            try write(renewed, to: authURL)
+            await controller.capture()
+            let state = await controller.state(of: .codex)
+            XCTAssertEqual(state?.current, [keyTwo])
+            XCTAssertTrue(state?.ready.contains(keyTwo) == true)
+            XCTAssertNil(state?.problem)
+        }
+    }
+
+    func test_crossBarsOwnChangesEndNoAccount() async throws {
+        try await signInBoth()
+        let controller = home.controller(seat())
+        for key in [keyOne, keyTwo, keyOne] {
+            await controller.capture()
+            try await controller.change(.codex, to: key)
+            let state = await controller.state(of: .codex)
+            XCTAssertEqual(state?.ready, [keyOne, keyTwo])
+        }
+        // Lost right after a change, before the next save.
+        try FileManager.default.removeItem(at: authURL)
+        let state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.ready, [keyTwo])
+    }
+
+    /// The account is still the app's own after a change that failed, so losing it later means it was logged out.
+    func test_anAccountLostRightAfterAFailedChangeIsNoLongerReady() async throws {
+        let folder = authURL.deletingLastPathComponent()
+        let (one, two) = (keyOne, keyTwo)
+        for signsIn in [false, true] {
+            for (name, message) in [("stays open", "stayed open"), ("session starts", "Codex session"), ("put back", "put back")] {
+                store = MemorySignInStore()
+                processes = FakeProcesses()
+                desktop = FakeApp(running: true)
+                try await signInBoth()
+                let controller = home.controller(seat())
+                await controller.capture()
+                switch name {
+                case "stays open": desktop.stayOpen()
+                case "session starts":
+                    let processes = processes!
+                    desktop.onQuit { processes.set([.fake(10, "/usr/local/bin/codex")]) }
+                default: try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+                }
+
+                if signsIn {
+                    await assertRefused(try await controller.beginSignIn(.codex, one), message)
+                } else {
+                    await assertRefused(try await controller.change(.codex, to: one), message)
+                }
+
+                try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+                var state = await controller.state(of: .codex)
+                XCTAssertEqual(state?.current, [two], name)
+                XCTAssertEqual(state?.ready, [one, two], name)
+                try FileManager.default.removeItem(at: authURL)
+                await controller.capture()
+                state = await controller.state(of: .codex)
+                XCTAssertEqual(state?.ready, [one], name)
+            }
+        }
+    }
+
+    func test_aChangeThatWasCutShortEndsNoAccount() async throws {
+        try await signInBoth()
+        _ = await home.controller(seat()).capture()
+        // Everything a change does up to the moment the new sign-in is in place.
+        try store.saveOutgoing(.codex, identity: "acc-2/two@example.com", payload: two, now: Date())
+        try home.journal.begin(.codex, from: keyTwo, to: keyOne, now: Date())
+        try write(one, to: authURL)
+
+        let controller = home.controller(seat())
+        await controller.capture()
+        let state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.current, [keyOne])
+        XCTAssertEqual(state?.ready, [keyOne, keyTwo])
+    }
+
+    func test_aFileThatCannotBeReadEndsNoAccount() async throws {
+        try await signInBoth()
+        let controller = home.controller(seat())
+        await controller.capture()
+        let folder = authURL.deletingLastPathComponent()
+
+        try write(Data(), to: authURL)
+        var problems = await controller.capture()
+        XCTAssertNotNil(problems[.codex])
+        var state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.ready, [keyOne, keyTwo])
+
+        try write(two, to: authURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+        problems = await controller.capture()
+        state = await controller.state(of: .codex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        XCTAssertNotNil(problems[.codex])
+        XCTAssertEqual(state?.ready, [keyOne, keyTwo])
+
+        // Codex moves the sign-in from the file to the Keychain with this setting.
+        try write(Data("cli_auth_credentials_store = \"keyring\"\n".utf8), to: folder.appendingPathComponent("config.toml"))
+        try FileManager.default.removeItem(at: authURL)
+        state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.ready, [keyOne, keyTwo])
+    }
+
+    func test_aCopyTheServerRefusesIsMarkedBeforeAnythingQuits() async throws {
+        try await signInBoth()
+        desktop = FakeApp(running: true)
+        let asked = OSAllocatedUnfairLock<[String]>(initialState: [])
+        let access = jwt(["exp": Date().addingTimeInterval(3_600).timeIntervalSince1970])
+        let ended = codexAuth("acc-1", "one@example.com", refresh: "r1", access: access)
+        try store.save(.codex, identity: "acc-1/one@example.com", payload: ended, now: Date())
+        let seat = seat { token, account in
+            asked.withLock { $0 += [token, account ?? ""] }
+            return true
+        }
+
+        let error = await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "has ended")
+
+        XCTAssertEqual(asked.withLock { $0 }, [access, "acc-1"])
+        XCTAssertFalse(error?.message.contains(access) == true)
+        XCTAssertTrue(desktop.quits.isEmpty)
+        XCTAssertEqual(auth, two)
+        XCTAssertEqual(store.load(.codex, keyOne)?.payload, ended, "the copy is kept")
+        // CrossBar is opened again, and nothing asks twice.
+        var state = await home.controller(seat).state(of: .codex)
+        XCTAssertEqual(state?.ready, [keyTwo])
+        let plan = await home.controller(seat).plan(.codex, to: keyOne)
+        XCTAssertTrue(plan.refusal?.contains("has ended") == true, plan.refusal ?? "")
+        await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "has ended")
+        XCTAssertEqual(asked.withLock { $0.count }, 2)
+
+        // The same sign-in back in the app has still ended, and doesn't keep the user from leaving it.
+        try write(ended, to: authURL)
+        await home.controller(seat).capture()
+        state = await home.controller(seat).state(of: .codex)
+        XCTAssertEqual(state?.current, [keyOne])
+        XCTAssertFalse(state?.ready.contains(keyOne) == true)
+        XCTAssertTrue(state?.problem?.contains("has ended") == true, state?.problem ?? "")
+        await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "has ended")
+
+        // A new sign-in to the account is a new copy.
+        try write(codexAuth("acc-1", "one@example.com", refresh: "r8"), to: authURL)
+        await home.controller(seat).capture()
+        state = await home.controller(seat).state(of: .codex)
+        XCTAssertEqual(state?.ready.contains(keyOne), true)
+        XCTAssertNil(state?.problem)
+    }
+
+    func test_anEndedCurrentAccountCanBeLeft() async throws {
+        try await signInBoth()
+        try await seat().capture()
+        let copy = try XCTUnwrap(store.load(.codex, keyTwo))
+        store.write(copy, .codex, marks: SavedMarks(session: SeatApp.codex.session(in: two), isRefused: true))
+        let controller = home.controller(seat())
+        var state = await controller.state(of: .codex)
+        XCTAssertTrue(state?.problem?.contains("has ended") == true)
+
+        try await controller.change(.codex, to: keyOne)
+
+        XCTAssertEqual(auth, one)
+        state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.ready, [keyOne], "saving it on the way out doesn't make it work again")
+        XCTAssertNil(state?.problem)
+    }
+
+    func test_noClearAnswerDoesNotBlockTheChange() async throws {
+        let soon = Date().addingTimeInterval(3_600).timeIntervalSince1970
+        let answers: [(String, Any?, SignInCheck)] = [
+            ("works", soon, { _, _ in false }),
+            ("expired", Date().timeIntervalSince1970 - 5, { _, _ in XCTFail("an expired token proves nothing"); return true }),
+            ("no date", nil, { _, _ in XCTFail("it may have expired"); return true }),
+            // It doesn't even notice being cancelled.
+            ("slow", soon, { _, _ in
+                await withCheckedContinuation { done in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 3) { done.resume() }
+                }
+                return true
+            })
+        ]
+        for (name, expiry, check) in answers {
+            store = MemorySignInStore()
+            try await signInBoth()
+            let access = jwt(expiry.map { ["exp": $0] } ?? [:])
+            let saved = codexAuth("acc-1", "one@example.com", refresh: "r1", access: access)
+            try store.save(.codex, identity: "acc-1/one@example.com", payload: saved, now: Date())
+            let start = ContinuousClock.now
+            _ = try await seat(check: check).change(to: keyOne)
+            XCTAssertEqual(auth, saved, name)
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(2), name)
+        }
     }
 
     func test_aRefreshTokenSavedForAnotherAccountIsNotSavedAgain() async throws {

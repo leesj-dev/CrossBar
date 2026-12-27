@@ -13,7 +13,7 @@ final class SeatStore {
         let account: AccountKey
         let step: SignInStep
         /// Who the app was signed in to when it started: anyone else there means it is over.
-        fileprivate let before: Set<AccountKey>
+        fileprivate var before: Set<AccountKey>
     }
 
     /// In a fixed order. Empty until the first read.
@@ -160,13 +160,12 @@ final class SeatStore {
         return nil
     }
 
-    /// Starts signing an app in to an account it has no saved sign-in for, keeping the sign-in it has.
+    /// Starts signing an app in to an account, keeping the sign-in it has.
     func beginSignIn(_ app: SeatApp, _ account: AccountKey) async throws -> SignInStep {
         let controller = controller
         do {
             let before = state(of: app)?.current ?? []
             let step = try await whileBusy(app, account) { try await controller.beginSignIn(app, account) }
-            // The app is signed out by now, so whoever it shows next has signed in since.
             pendingSignIns[app] = PendingSignIn(account: account, step: step, before: step == .appOpened ? [] : before)
             AppLog.info(.auth, "\(app.displayName) sign-in started for \(logName(account))")
             await refresh()
@@ -249,7 +248,7 @@ final class SeatStore {
     private func use(_ app: SeatApp, _ account: AccountKey, endsSessions: Bool) async -> SeatsReply {
         guard !isBusy else { return reply(error: Self.otherChange) }
         let plan = await plan(app, to: account)
-        if plan.isCurrent {
+        if plan.isCurrent, plan.refusal == nil {
             await refresh()
             return reply(.alreadyActive)
         }
@@ -304,8 +303,13 @@ final class SeatStore {
     private func show(_ next: [SeatState]) {
         if next != states { states = next }
         for state in next {
-            guard let pending = pendingSignIns[state.app], !state.current.isEmpty, state.current != pending.before else { continue }
-            pendingSignIns[state.app] = nil
+            guard let pending = pendingSignIns[state.app], state.current != pending.before else { continue }
+            if !state.current.isEmpty {
+                pendingSignIns[state.app] = nil
+            } else if state.problem == nil {
+                // Signed out now, so whoever it shows next has signed in since, even the same account.
+                pendingSignIns[state.app]?.before = []
+            }
         }
         SeatsReport(savedAt: Date(), states: next).publish(in: defaults)
     }

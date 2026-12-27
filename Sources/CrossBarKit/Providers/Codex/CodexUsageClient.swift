@@ -39,6 +39,14 @@ struct CodexUsageClient: Sendable {
         ))
     }
 
+    /// Whether the server has ended the sign-in `accessToken` belongs to, as Log Out in Codex does. Anything but
+    /// a clear refusal is a no, and so is an expired token: this Mac's clock can be behind.
+    func hasEnded(accessToken: String, accountID: String?) async -> Bool {
+        guard let response = try? await fetchUsage(accessToken: accessToken, accountID: accountID),
+              response.statusCode == 401 else { return false }
+        return !String(decoding: response.body, as: UTF8.self).localizedCaseInsensitiveContains("expired")
+    }
+
     /// On-demand rate-limit reset credits, including each credit's expiry. A separate endpoint from
     /// `usage`, whose `rate_limit_reset_credits` carries only the count. The extra headers mirror the Codex
     /// desktop client, which the endpoint expects.

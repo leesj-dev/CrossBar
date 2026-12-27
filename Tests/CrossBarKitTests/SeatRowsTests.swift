@@ -46,6 +46,17 @@ final class SeatRowsTests: XCTestCase {
         XCTAssertEqual(row.choices.last?.detail, "Session 42% left · Sign in…")
     }
 
+    /// Its sign-in has ended, so the app is on it but can't use it.
+    func testAnEndedCurrentAccountIsOfferedAsASignIn() throws {
+        var ended = state(current: [a], problem: "It has ended.")
+        ended.ready = []
+        let row = try XCTUnwrap(rows([ended], providers: [providerA]).rows.first)
+        XCTAssertEqual(row.currentText, "a@example.com")
+        XCTAssertEqual(row.choices.map(\.action), [.signIn])
+        XCTAssertTrue(row.hasMenu)
+        XCTAssertEqual(row.problem, "It has ended.")
+    }
+
     func testOneAccountAlreadyInUseLeavesNothingToChoose() throws {
         let row = try XCTUnwrap(rows([state(current: [a])], providers: [providerA]).rows.first)
         XCTAssertFalse(row.hasMenu)

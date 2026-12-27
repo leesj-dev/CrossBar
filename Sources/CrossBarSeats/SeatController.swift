@@ -116,7 +116,8 @@ public final class SeatController: Sendable {
         return state
     }
 
-    /// Starts signing `app` in to an account it has no copy for.
+    /// Starts signing `app` in to an account it has no working copy for. It is signed out on this Mac only, so
+    /// changing to the previous account puts that one back.
     public func beginSignIn(_ app: SeatApp, _ account: AccountKey) async throws -> SignInStep {
         try await write(app, account) { try await $0.beginSignIn(account) }
     }

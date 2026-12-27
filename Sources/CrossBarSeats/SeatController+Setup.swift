@@ -3,8 +3,8 @@ import Foundation
 extension SeatController {
     /// The controller of this Mac's real sign-ins. Only the app makes one: macOS lets no other program open
     /// the saved copies. It stops a test that reaches it, because a test must never see a real sign-in; use
-    /// `isolated` there.
-    public static func live() -> SeatController {
+    /// `isolated` there. `codexCheck` is the only thing here that uses the network.
+    public static func live(codexCheck: @escaping SignInCheck) -> SeatController {
         requireRealUse()
         let home = FileManager.default.homeDirectoryForCurrentUser
         let environment = ProcessInfo.processInfo.environment
@@ -18,7 +18,8 @@ extension SeatController {
                 claudeApp: RunningAppControl.claude, codexApp: RunningAppControl.codex,
                 antigravityApp: RunningAppControl.antigravity, processes: LiveProcessList(),
                 files: FileSignInStore(root: savedFolder(home)),
-                keychain: KeychainSignInStore(items: KeychainItems(service: KeychainSignInStore.service))))
+                keychain: KeychainSignInStore(items: KeychainItems(service: KeychainSignInStore.service)),
+                codexCheck: codexCheck))
     }
 
     /// A controller that lives in `home`, a temporary folder, and holds its copies in memory. It reads no
@@ -32,7 +33,8 @@ extension SeatController {
             home: home, claude: ClaudeCodePaths(home: home, environment: [:], userName: "isolated"),
             parts: Parts(
                 claudeItem: MemoryLoginItem(), antigravityItem: MemoryLoginItem(), claudeApp: NoApp(),
-                codexApp: NoApp(), antigravityApp: NoApp(), processes: NoProcesses(), files: store, keychain: store))
+                codexApp: NoApp(), antigravityApp: NoApp(), processes: NoProcesses(), files: store, keychain: store,
+                codexCheck: { _, _ in false }))
     }
 
     private struct Parts {
@@ -44,6 +46,7 @@ extension SeatController {
         var processes: any ProcessList
         var files: any SavedSignInStore
         var keychain: any SavedSignInStore
+        var codexCheck: SignInCheck
     }
 
     private static func make(home: URL, claude: ClaudeCodePaths, parts: Parts) -> SeatController {
@@ -62,7 +65,8 @@ extension SeatController {
                     store: parts.keychain, journal: journal, now: now),
                 CodexSeat(
                     folder: home.appendingPathComponent(".codex", isDirectory: true), desktop: parts.codexApp,
-                    processes: parts.processes, store: parts.keychain, journal: journal, timing: AppTiming(), now: now),
+                    processes: parts.processes, store: parts.keychain, journal: journal, check: parts.codexCheck,
+                    timing: AppTiming(), now: now),
                 AntigravitySeat(
                     paths: .init(home: home), item: parts.antigravityItem, desktop: parts.antigravityApp,
                     processes: parts.processes, store: parts.keychain, journal: journal, timing: AppTiming(), now: now)

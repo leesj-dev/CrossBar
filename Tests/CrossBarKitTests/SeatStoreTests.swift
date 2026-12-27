@@ -79,12 +79,10 @@ final class FakeSeat: SeatAdapter {
         try state.withLock {
             if let failure = $0.failure { throw SeatError(failure) }
             $0.signIns.append(account)
-            // An app is signed out as it opens on its sign-in screen; a terminal program's sign-in can only be described.
-            guard app == .claudeCode || app == .codex else {
-                $0.saved.formUnion($0.current)
-                $0.current = []
-                return .appOpened
-            }
+            // Every app is signed out first; a terminal program's sign-in can only be described.
+            $0.saved.formUnion($0.current)
+            $0.current = []
+            guard app == .claudeCode || app == .codex else { return .appOpened }
             return .runCommand(instruction: "Run this command in Terminal.", command: "sign-in")
         }
     }
@@ -327,6 +325,15 @@ final class SeatStoreTests: XCTestCase {
         XCTAssertNil(reply.outcome)
         XCTAssertEqual(reply.error, "Close it first.")
         XCTAssertEqual(app.now.changes, [])
+    }
+
+    /// Its sign-in has ended, so being on it already is no success.
+    func testUseSaysThatTheCurrentSignInHasEnded() async {
+        let codex = FakeSeat(.codex, current: c)
+        codex.set { $0.refusal = "The sign-in has ended." }
+        let reply = await makeStore([codex]).answer(.use(.codex, c, endsSessions: false))
+        XCTAssertNil(reply.outcome)
+        XCTAssertEqual(reply.error, "The sign-in has ended.")
     }
 
     func testEndingSessionsHasToBeAskedFor() async {

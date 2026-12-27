@@ -194,13 +194,14 @@ CrossBar는 이 Mac의 Claude 앱, Claude Code, Codex, Antigravity가 로그인�
 
 - 맨 위의 카드는 사용 중인 Mac이며, 앱마다 한 줄씩 지금 쓰는 계정을 보여 줍니다. 계정을 누르면 다른 계정을 고를 수 있습니다. 메뉴에는 계정마다 남은 한도와 선택하면 일어나는 일이 표시되고, 지금 바꿀 수 없으면 그 이유가 표시됩니다.
 - 앱을 종료했다가 다시 열어야 할 때만 먼저 확인을 받습니다. 이때 Claude 앱에서 실행 중이어서 멈추게 될 Code 세션의 수도 알려 줍니다.
-- **Sign in…** 은 이 Mac에서 그 앱에 로그인한 적이 없는 계정이라는 뜻입니다. Claude 앱과 Antigravity는 로그인 화면으로 열리고, Claude Code와 Codex는 실행 중인 세션이 없을 때 터미널에서 실행할 명령을 보여 줍니다. 앱이 지금 쓰는 로그인은 CrossBar가 보관합니다.
+- **Sign in…** 은 이 Mac에서 그 앱에 로그인한 적이 없거나, 보관한 로그인이 끝난 계정이라는 뜻입니다. 나머지 계정도 로그인이 더 이상 듣지 않으면 메뉴 끝의 **Sign In Again**에서 같은 방법으로 다시 로그인할 수 있습니다. 앱이 지금 쓰는 로그인은 CrossBar가 보관하고, 앱은 이 Mac에서만 로그아웃합니다. 그다음 Claude 앱, Codex, Antigravity는 로그인 화면으로 열립니다. Claude Code와, 데스크톱 앱이 없는 Codex는 터미널에서 실행할 명령을 보여 줍니다. Claude Code와 Codex는 세션이 실행 중이면 거부합니다. 도중에 그만두려면 메뉴에서 이전 계정을 고르세요.
+- **앱 자체의 Log Out은 쓰지 마세요.** 계정을 바꾸려고 `codex login`이나 `/login`을 직접 실행하지도 마세요. 지금의 로그인이 서버에서 끝나서 CrossBar가 보관한 사본까지 쓸 수 없게 될 수 있습니다. 대신 **Sign in…** 이나 **Sign In Again**을 쓰세요.
 - **Show unused apps**를 누르면 최근에 쓰지 않았거나 로그인하지 않은 앱도 보입니다. CrossBar에 추가하지 않은 계정으로 로그인된 앱에는 `Account`와 키의 앞부분이 표시됩니다.
 - 아래의 **All Accounts**는 CrossBar에 있는 모든 계정입니다. 끌어서 순서를 바꾸고, 오른쪽 클릭으로 이름을 바꾸고, 계정을 열어 표시할 항목을 고르거나 다시 로그인하거나 삭제합니다. **Add New Account**로 계정을 추가합니다.
 
 터미널에서는 `crossbar accounts`가 앱과 계정의 목록을 보여 주고, `crossbar accounts use claudeCode claude@1a2b3c4d`가 앱 하나의 계정을 바꿉니다. 동작 방식은 다음과 같습니다.
 
-- CrossBar는 실행 중에 확인한 로그인과, 계정을 바꿀 때 교체되는 로그인의 사본을 보관합니다. 앱마다 이 Mac에서 한 번 로그인한 계정(Claude Code의 `/login`, Claude 앱이나 Antigravity의 로그인, `codex login`)으로만 바꿀 수 있습니다. CrossBar가 직접 로그인하지는 않습니다.
+- CrossBar는 실행 중에 확인한 로그인과, 계정을 바꿀 때 교체되는 로그인의 사본을 보관합니다. 앱마다 이 Mac에서 한 번 로그인한 계정(**Sign in…** 이나 앱에서 직접 한 로그인)으로만 바꿀 수 있습니다. CrossBar가 직접 로그인하지는 않습니다.
 - Claude Code, Codex, Antigravity의 사본은 macOS 키체인에 보관합니다. Claude 앱의 사본은 앱 자체의 키로 암호화된 상태 그대로 `~/Library/Application Support/CrossBar/SignIns`에 본인만 읽을 수 있는 파일로 두므로, 이 Mac에서만 쓸 수 있습니다. 이전 버전이 이 폴더에 둔 Claude Code와 Codex의 사본은 CrossBar를 열 때 키체인으로 옮기며, 다시 로그인할 필요는 없습니다.
 - 바꾸다가 실패하면 이전 로그인을 되돌려 놓고, 되돌리지 못하면 그 사실을 알립니다. 바꾸는 중에 CrossBar를 종료하면 끝날 때까지 기다렸다가 종료합니다. 정전 등으로 중간에 끊긴 변경은 CrossBar를 다시 열 때 마무리하거나 되돌리며, 그 앱이 실행 중이면 먼저 종료해 달라고 Accounts 탭에 표시합니다.
 - Claude Code는 키체인 항목 안의 Claude 로그인과 `~/.claude.json`의 `oauthAccount` 항목만 바뀌고, MCP 서버 토큰과 다른 설정은 그대로 남습니다. 터미널이나 VS Code에서 Claude Code 세션이 실행 중이면 이전 계정의 사본을 쓸 수 없게 될 수 있으므로 바꾸지 않습니다. 기본 설정 폴더만 지원하고 `CLAUDE_CONFIG_DIR`은 지원하지 않습니다.
@@ -208,6 +209,7 @@ CrossBar는 이 Mac의 Claude 앱, Claude Code, Codex, Antigravity가 로그인�
 - Claude 앱에서 Log Out을 누르면 그 계정의 세션이 서버에서 끝나므로, CrossBar가 보관한 사본도 더 이상 쓸 수 없습니다. CrossBar는 앱 로그에서 로그아웃을 알아채고 그 계정으로 바꾸는 선택지를 더 이상 보여 주지 않습니다. 그 계정을 앱에서 다시 쓰려면 앱에서 한 번 더 로그인하세요.
 - **Add New Account**로 Claude 계정을 추가했는데 Claude 앱에 그 계정으로 로그인한 적이 없으면, CrossBar가 앱에도 로그인할지 묻습니다. 브라우저에서 한 로그인은 앱에 전달되지 않기 때문입니다. **Open Claude**를 누르면 앱의 현재 계정을 보관하고 이 Mac에서만 로그인을 지운 뒤 앱을 로그인 화면으로 다시 엽니다. **Not Now**를 누르면 사용량 조회용으로만 추가됩니다.
 - Codex는 `auth.json`을 바이트 그대로 교체하고, Codex 데스크톱 앱은 종료했다가 다시 엽니다. Codex CLI, `codex exec`, 편집기 확장이 실행 중이면 이전 계정을 다시 써 넣을 수 있으므로 바꾸지 않습니다. `~/.codex`만 지원하고 `CODEX_HOME`은 지원하지 않습니다.
+- Codex의 Log Out과 `codex login`은 지금의 로그인을 서버에서 끝냅니다. CrossBar를 거치지 않고 Codex의 계정이 바뀌거나 없어지면, 이전 계정의 사본은 더 이상 선택지로 보여 주지 않습니다. 계정을 바꿀 때는 앱을 종료하기 전에 사본이 아직 유효한지도 ChatGPT에 확인합니다. 사용 한도를 읽을 때와 같은 요청을 쓰며, 사본의 토큰은 갱신하지 않습니다. 유효하지 않다는 답이 분명하면 바꾸지 않고, 5초 안에 답이 없으면 그대로 진행합니다. 끝난 사본도 지우지는 않지만, 그 계정을 쓰려면 다시 로그인해야 합니다.
 - Antigravity 앱과 `agy`는 로그인 하나를 함께 씁니다. 앱은 종료했다가 다시 열고, `agy`나 Antigravity 편집기가 실행 중이면 바꾸지 않습니다.
 
 ## 명령줄 도구

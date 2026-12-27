@@ -109,10 +109,15 @@ final class AccountsTabTests: QuietWindowTestCase {
             ],
             refusal: "Close it first.", problem: nil)
         let items = try menuItems(SeatMenuItems(row: row) { _ in }).filter { !$0.title.isEmpty }
-        XCTAssertEqual(items.map(\.title), ["Close it first.", "Work", "Personal", "Other"])
-        XCTAssertEqual(items.map { $0.subtitle ?? "" }, ["", "Session 42% left", "Can’t change now", "Sign in…"])
-        XCTAssertEqual(items.map(\.state), [.off, .on, .off, .off])
-        XCTAssertEqual(items.map(\.isEnabled), [false, true, false, true])
+        XCTAssertEqual(items.map(\.title), ["Close it first.", "Work", "Personal", "Other", "Sign In Again"])
+        XCTAssertEqual(items.map { $0.subtitle ?? "" }, ["", "Session 42% left", "Can’t change now", "Sign in…", ""])
+        XCTAssertEqual(items.map(\.state), [.off, .on, .off, .off, .off])
+        XCTAssertEqual(items.map(\.isEnabled), [false, true, false, true, true])
+        XCTAssertEqual(items.map(\.hasSubmenu), [false, false, false, false, true])
+        // Those that offer "Sign in…" already are left out.
+        XCTAssertEqual(row.signInAgain.map(\.title), ["Work", "Personal"])
+        XCTAssertEqual(row.signInAgain.map(\.action), [.signIn, .signIn])
+        XCTAssertEqual(row.signInAgain.map(\.isRefused), [false, false], "the reason can be that it has to be signed in to")
     }
 
     // MARK: Choosing
@@ -203,6 +208,29 @@ final class AccountsTabTests: QuietWindowTestCase {
         code.set { $0.current = [key] }
         await seats.refresh()
         XCTAssertNil(seats.pendingSignIns[.claudeCode])
+    }
+
+    func testSigningInAgainToTheAccountInUseGoesTheSameWay() async throws {
+        let app = FakeSeat(.claudeApp, current: personal.key), code = FakeSeat(.claudeCode, current: personal.key)
+        app.set { $0.runningSessions = 2 }
+        let seats = try await AccountsFixture.make([personal, work], seats: [app, code], in: self).container.seats
+        let flow = SeatChangeFlow()
+
+        await flow.choose(choice(personal, .signIn), for: .claudeApp, in: seats)
+        let question = try XCTUnwrap(flow.question)
+        XCTAssertTrue(question.isSignIn)
+        XCTAssertTrue(question.message.contains("2 Code sessions running in it will stop."), question.message)
+        await flow.confirm(question, in: seats)
+        XCTAssertEqual(app.now.signIns, [personal.key])
+
+        await flow.choose(choice(personal, .signIn), for: .claudeCode, in: seats)
+        XCTAssertEqual(code.now.signIns, [personal.key])
+        await seats.refresh()
+        XCTAssertNotNil(seats.pendingSignIns[.claudeCode])
+        let key = personal.key
+        code.set { $0.current = [key] }
+        await seats.refresh()
+        XCTAssertNil(seats.pendingSignIns[.claudeCode], "the same account signed in is the end of it")
     }
 
     // MARK: Usage

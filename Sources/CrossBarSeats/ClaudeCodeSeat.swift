@@ -168,8 +168,12 @@ struct ClaudeCodeSeat: SeatAdapter {
     /// are, so it is left alone.
     func recover(_ change: UnfinishedChange) async throws {
         let found = try stored()
-        guard let login = found.login else { return }
         let configured = ClaudeCodeLogin(oauth: [:], account: found.configAccount).identity.map(app.key)
+        guard let login = found.login else {
+            // Signed out for a sign-in, with only the settings left to do.
+            if change.target == nil, configured != nil, configured == change.previous { try finish(nil) }
+            return
+        }
         let sides = [change.previous, change.target].compactMap { $0 }
         let owner: AccountKey?
         if nonEmpty(login.oauth["accountUuid"]) != nil {
@@ -192,6 +196,11 @@ struct ClaudeCodeSeat: SeatAdapter {
             guard copy != nil, let configured, sides.contains(configured) else { throw app.unfinishedAndUnknown() }
         }
         guard ClaudeCodeLogin(oauth: login.oauth, account: account).namesOneAccount else { throw app.unfinishedAndUnknown() }
+        try finish(account)
+    }
+
+    /// Writes the half of a change that was cut short that is still missing.
+    private func finish(_ account: [String: Any]?) throws {
         guard refusal() == nil else {
             throw app.unfinished("Close every Claude Code session, then open CrossBar's panel to finish.")
         }
@@ -200,7 +209,7 @@ struct ClaudeCodeSeat: SeatAdapter {
     }
 
     func change(to account: AccountKey) async throws -> SeatState {
-        var previous = try stored()
+        let previous = try stored()
         if let identity = previous.login?.identity, app.key(identity) == account {
             try await capture()
             return await inspect()
@@ -208,6 +217,14 @@ struct ClaudeCodeSeat: SeatAdapter {
         guard let copy = try store.load(app, account) else { throw SeatError(app.noCopy()) }
         guard let target = ClaudeCodeLogin.parts(of: copy.payload), target.identity == copy.identity,
               target.namesOneAccount, target.refreshToken != nil else { throw app.damagedCopy() }
+        try replaceSignIn(previous, to: account, with: target)
+        store.markUsed(copy, app, now: now())
+        return await inspect()
+    }
+
+    /// Saves the current sign-in and puts `target` in its place, or nothing when nil.
+    private func replaceSignIn(_ found: Stored, to account: AccountKey?, with target: ClaudeCodeLogin?) throws {
+        var previous = found
         try saveOutgoing(previous)
         // Again right before writing: a session may have started, and the daemon may have renewed the
         // sign-in, since the user chose the account.
@@ -220,17 +237,17 @@ struct ClaudeCodeSeat: SeatAdapter {
         }
         try journal.begin(app, from: previous.login?.identity.map(app.key), to: account, now: now())
         try write(target, over: previous)
-        store.markUsed(copy, app, now: now())
-        return await inspect()
     }
 
+    /// Signs Claude Code out on this Mac only. Signing in can end the sign-in it finds on the server, and the
+    /// saved copy with it, so it has to find none.
     func beginSignIn(_ account: AccountKey) async throws -> SignInStep {
         // A running session would spend the token saved here and drop the new one, as in a change.
         try refuseWhileRunning()
-        // Signing in replaces the current sign-in, so it has to be saved now.
-        try saveOutgoing(stored())
+        let found = try stored()
+        if found.login != nil { try replaceSignIn(found, to: nil, with: nil) }
         return .runCommand(
-            instruction: "Close every Claude Code session first. Then run this command in Terminal and sign in to the account. Don't log out: the current account's saved sign-in could stop working.",
+            instruction: "Close every Claude Code session first. Then run this command in Terminal and sign in to the account.",
             command: "claude auth login")
     }
 
@@ -246,18 +263,19 @@ struct ClaudeCodeSeat: SeatAdapter {
     }
 
     /// Writes the Keychain item, then the config, and reads both back. Anything that goes wrong puts the
-    /// previous sign-in back.
-    private func write(_ target: ClaudeCodeLogin, over previous: Stored) throws {
+    /// previous sign-in back. Without a target only the two parts of the sign-in are taken out.
+    private func write(_ target: ClaudeCodeLogin?, over previous: Stored) throws {
         do {
             var entries = previous.item
-            entries["claudeAiOauth"] = target.oauth
+            entries["claudeAiOauth"] = target?.oauth
             try item.write(JSONSerialization.data(withJSONObject: entries))
             // A copy can have no settings, when it was saved between Claude Code's own two writes. The previous
             // account's go all the same, or the two halves would name different accounts.
-            if target.account != nil || previous.configAccount != nil { try writeConfigAccount(target.account) }
-            guard let written = try stored().login, written.identity == target.identity,
-                  written.refreshToken == target.refreshToken else {
-                throw SeatError("Claude Code's Keychain item did not take the new sign-in.")
+            if target?.account != nil || previous.configAccount != nil { try writeConfigAccount(target?.account) }
+            let written = try stored()
+            guard written.login?.identity == target?.identity, written.login?.refreshToken == target?.refreshToken,
+                  target != nil || written.login == nil && written.configAccount == nil else {
+                throw SeatError("Claude Code's sign-in did not take the change.")
             }
         } catch {
             let back = restore(previous)

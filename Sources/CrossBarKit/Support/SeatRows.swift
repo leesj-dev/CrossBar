@@ -24,6 +24,14 @@ struct SeatRow: Identifiable, Equatable {
     /// The one account there is and already in use leaves nothing to choose.
     var hasMenu: Bool { choices.contains { $0.action != .none || !$0.isRegistered } }
 
+    /// The accounts to sign in to again although nothing says they have to be: a copy can have stopped working
+    /// without a sign. The others have "Sign in…" already.
+    var signInAgain: [SeatChoice] {
+        choices.filter { $0.action != .signIn }.map {
+            SeatChoice(key: $0.key, title: $0.title, detail: $0.detail, action: .signIn, isRegistered: $0.isRegistered)
+        }
+    }
+
     /// An account that is only in the app has to be added before its limits can show.
     var offersAdding: Bool { choices.contains { !$0.isRegistered } }
 }
@@ -104,7 +112,8 @@ struct SeatRows {
     private func choice(_ key: AccountKey, in state: SeatState) -> SeatChoice {
         let provider = provider(for: key)
         let plan = plans[state.app]?[key]
-        let action: SeatChoice.Action = state.current.contains(key) ? .none : state.ready.contains(key) ? .change : .signIn
+        // The account in use isn't ready once its sign-in is known to have ended.
+        let action: SeatChoice.Action = !state.ready.contains(key) ? .signIn : state.current.contains(key) ? .none : .change
         let isRefused = action == .change && plan?.refusal != nil
         let effect: String? = switch action {
         case .none: nil

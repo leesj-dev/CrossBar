@@ -236,8 +236,14 @@ struct SeatMenuItems: View {
             if toSignIn.count < row.choices.count { Divider() }
             ForEach(toSignIn, content: item)
         }
+        let again = row.signInAgain
+        if !again.isEmpty || row.offersAdding { Divider() }
+        if !again.isEmpty {
+            Menu("Sign In Again") {
+                ForEach(again) { choice in Button(choice.title) { choose(choice) } }
+            }
+        }
         if row.offersAdding {
-            Divider()
             Button("Add New Account…") { popover?.isAddingAccount = true }
         }
     }

@@ -62,6 +62,8 @@ struct ClaudeAppSeat: SeatAdapter {
         let state = await inspect()
         var plan = ChangePlan(app: app, account: account, effect: state.effect)
         plan.isCurrent = state.current.contains(account)
+        // Signing in again to the account in use quits the app as well.
+        if state.effect == .restartsApp { plan.runningSessions = (try? sessions.running().claudeApp) ?? 0 }
         guard !plan.isCurrent else { return plan }
         if let problem = state.problem {
             plan.refusal = problem
@@ -70,7 +72,6 @@ struct ClaudeAppSeat: SeatAdapter {
         } else {
             plan.refusal = await refusal()
         }
-        if state.effect == .restartsApp { plan.runningSessions = (try? sessions.running().claudeApp) ?? 0 }
         return plan
     }
 

@@ -38,7 +38,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if singleInstanceLock != nil { AntigravityCLI().recoverInterruptedSignIns(defaults: .standard) }
         let container = AppContainer(
             usageHistory: AppContainer.makeStandardUsageHistory(),
-            seats: .live(),
+            seats: .live(codexCheck: CodexUsageClient(http: URLSessionHTTPClient()).hasEnded),
             // The container waits for this before it first looks at the apps.
             prepareSeats: singleInstanceLock != nil ? AppContainer.migrateSavedSignIns : {},
             updater: Self.updater
