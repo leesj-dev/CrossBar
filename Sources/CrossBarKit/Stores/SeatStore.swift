@@ -56,6 +56,8 @@ final class SeatStore {
     @ObservationIgnored private var browserSignIn: (app: SeatApp, task: Task<Void, Never>)?
     @ObservationIgnored private var addressLookup: Task<Void, Never>?
     @ObservationIgnored private var lookedUp: Set<AddressSource> = []
+    /// Called when the apps were read again or the change under way began or ended.
+    @ObservationIgnored var didChange: (@MainActor () -> Void)?
     /// Set when CrossBar was asked to quit during a change, and called once that has ended.
     @ObservationIgnored private var quit: (@MainActor () -> Void)?
 
@@ -165,6 +167,48 @@ final class SeatStore {
             return error.localizedDescription
         }
         return nil
+    }
+
+    enum PhoneChange: Equatable, Sendable {
+        case done
+        case needsConfirmation(ChangePlan)
+        case failed(String)
+    }
+
+    /// Changes one app for a phone. An app that has to quit is confirmed there first, with the number of sessions
+    /// that would end; `confirmedSessions` is what the user agreed to.
+    func changeForPhone(_ app: SeatApp, to account: AccountKey, confirmedSessions: Int?) async -> PhoneChange {
+        func failed(_ message: String) -> PhoneChange { .failed(SeatsReport.withoutAddresses(message)) }
+        let signingIn = "Someone is signing in to \(app.displayName) on this Mac."
+        guard account.provider == app.provider else { return failed("\(app.displayName) can't use this account.") }
+        guard !isBusy else { return failed(Self.otherChange) }
+        // A change would give up that sign-in.
+        guard pendingSignIns[app] == nil else { return failed(signingIn) }
+        let plan = await plan(app, to: account)
+        if let refusal = plan.refusal { return failed(refusal) }
+        if plan.isCurrent {
+            await refresh()
+            return .done
+        }
+        if plan.effect == .restartsApp, confirmedSessions.map({ plan.runningSessions > $0 }) ?? true {
+            return .needsConfirmation(plan)
+        }
+        // One can have begun meanwhile.
+        guard pendingSignIns[app] == nil else { return failed(signingIn) }
+        do {
+            try await apply(app, account) { [controller] in
+                try await controller.change(app, to: account, endingAtMost: confirmedSessions ?? 0)
+            }
+            return .done
+        } catch let error as SessionsRunning {
+            // The phone asks again, so there is nothing to tell the user of this Mac.
+            failures[app] = nil
+            return .needsConfirmation(error.plan)
+        } catch {
+            AppLog.error(.auth, "\(app.displayName) could not be changed to \(logName(account)) from a phone: \(Self.logText(error))")
+            await refresh()
+            return failed(error.localizedDescription)
+        }
     }
 
     private func apply(_ app: SeatApp, _ account: AccountKey, _ body: @escaping @Sendable () async throws -> SeatState) async throws {
@@ -308,9 +352,11 @@ final class SeatStore {
         failures[app] = nil
         let pending = pendingSignIns[app]
         pendingSignIns[app] = nil
+        didChange?()
         defer {
             busy = nil
             busyAccount = nil
+            didChange?()
             quitIfIdle()
         }
         await prepared()
@@ -402,6 +448,7 @@ final class SeatStore {
             pendingSignIns[state.app] = nil
         }
         SeatsReport(savedAt: Date(), states: next).publish(in: defaults)
+        didChange?()
         lookUpAddresses()
     }
 

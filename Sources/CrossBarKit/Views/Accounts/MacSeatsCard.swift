@@ -1,15 +1,5 @@
 import CrossBarSeats
 import SwiftUI
-import SystemConfiguration
-
-extension EnvironmentValues {
-    /// The computer's name as System Settings has it.
-    @Entry var macName = MacName.current
-}
-
-private enum MacName {
-    static let current = (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
-}
 
 /// This Mac and its apps, each with the account it is signed in to.
 struct MacSeatsCard: View {

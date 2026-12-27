@@ -21,6 +21,8 @@ final class AccountKeyStore {
     /// sign-in was replaced.
     @ObservationIgnored private var read: Set<UUID> = []
     @ObservationIgnored private var added: Set<String> = []
+    /// Called when an account's key was found or changed.
+    @ObservationIgnored var didChange: (@MainActor () -> Void)?
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -74,8 +76,9 @@ final class AccountKeyStore {
         return .local(provider: account.kind.rawValue, mac: macID, account: account.id)
     }
 
-    /// Made once and kept, so the keys of accounts without an identity stay the same.
-    private var macID: UUID {
+    /// Made once and kept, so the keys of accounts without an identity stay the same. The phone page tells Macs
+    /// apart by it.
+    var macID: UUID {
         if let saved = defaults.string(forKey: Self.macIDKey).flatMap(UUID.init(uuidString:)) { return saved }
         let made = UUID()
         defaults.set(made.uuidString, forKey: Self.macIDKey)
@@ -86,5 +89,6 @@ final class AccountKeyStore {
         guard next != keys else { return }
         keys = next
         defaults.set(next.mapValues(\.rawValue), forKey: Self.storageKey)
+        didChange?()
     }
 }

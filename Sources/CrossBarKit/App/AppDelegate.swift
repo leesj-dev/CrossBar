@@ -41,6 +41,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             seats: .live(codexCheck: CodexUsageClient(http: URLSessionHTTPClient()).hasEnded),
             // The container waits for this before it first looks at the apps.
             prepareSeats: singleInstanceLock != nil ? AppContainer.migrateSavedSignIns : {},
+            // One copy of CrossBar runs the server, because its data has one owner.
+            link: singleInstanceLock != nil ? .live() : nil,
             updater: Self.updater
         )
         self.container = container
@@ -71,6 +73,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationWillTerminate(_ notification: Notification) {
         limitsRefreshListener?.stop()
         seatsListener?.stop()
+        container?.link.stop()
         container?.seats.stop()
         container?.sessionSync.stop()
     }

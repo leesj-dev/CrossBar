@@ -15,6 +15,8 @@ struct AccountsFixture {
         /// What is used of the two main limits; nil for an account with no reading.
         var used: (Double, Double)? = (30, 60)
         var problem: String?
+        /// How long the two limits' windows are, in seconds; nil when the reading doesn't say.
+        var windows: (Int, Int)?
 
         var identity: String { kind == .antigravity ? label : "id-\(label)/org" }
         var key: AccountKey { AccountKey(provider: kind.rawValue, identity: identity) }
@@ -24,7 +26,10 @@ struct AccountsFixture {
     let defaults: UserDefaults
     let cardIDs: [String]
 
-    static func make(_ entries: [Entry], seats: [FakeSeat], browser: FakeBrowser = FakeBrowser(), in testCase: XCTestCase) async throws -> AccountsFixture {
+    static func make(
+        _ entries: [Entry], seats: [FakeSeat], browser: FakeBrowser = FakeBrowser(), usageHistory: UsageHistoryStore? = nil,
+        link: ((UserDefaults) -> LinkStore)? = nil, in testCase: XCTestCase
+    ) async throws -> AccountsFixture {
         let defaults = testCase.isolatedDefaults()
         defaults.set(false, forKey: CostSetting.visibleKey)
         let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
@@ -37,7 +42,9 @@ struct AccountsFixture {
         testCase.addTeardownBlock { withExtendedLifetime(home) {} }
         let controller = SeatController(
             adapters: seats, browser: browser, lockFile: home.url.appendingPathComponent("SignIns/.lock"), lockWait: .milliseconds(200))
-        let container = AppContainer.forTesting(accounts: store, defaults: defaults, seats: controller) { accounts, _ in
+        let container = AppContainer.forTesting(
+            accounts: store, defaults: defaults, usageHistory: usageHistory, seats: controller, link: link?(defaults)
+        ) { accounts, _ in
             accounts.map { account in
                 let provider = AccountProviderRuntime.provider(for: account)
                 let descriptors = AccountProviderRuntime.widgetDescriptors(for: account)
@@ -47,9 +54,12 @@ struct AccountsFixture {
                                        failure: RefreshFailure(message: entry?.problem ?? "No reading.", kind: .refused))
                 }
                 let keys = account.kind == .antigravity ? ["geminiPro", "geminiWeekly"] : ["session", "weekly"]
-                let lines = zip(keys, [used.0, used.1]).compactMap { key, used in
+                let windows = [entry?.windows?.0, entry?.windows?.1]
+                let lines = zip(keys, zip([used.0, used.1], windows)).compactMap { key, reading in
                     descriptors.first { $0.key == key }.map {
-                        MetricLine.percent($0.metricLabel, used, resetsAt: Date().addingTimeInterval(key == keys[0] ? 7_500 : 300_000))
+                        MetricLine.percent(
+                            $0.metricLabel, reading.0, resetsAt: Date().addingTimeInterval(key == keys[0] ? 7_500 : 300_000),
+                            periodMs: reading.1.map { $0 * 1_000 })
                     }
                 }
                 let snapshot = ProviderSnapshot(provider: provider, plan: entry?.plan, lines: lines, notice: entry?.problem)

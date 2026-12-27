@@ -17,10 +17,10 @@ enum AccountsCommand {
     // MARK: Listing
 
     static func list(
-        json: Bool, accounts: [AccountEntry], lastReport: () -> SeatsReport?, clock: any RefreshClock,
+        json: Bool, accounts: [AccountEntry], macID: String?, lastReport: () -> SeatsReport?, clock: any RefreshClock,
         channel: any SeatsChannel
     ) async -> Output {
-        let print = { (report: SeatsReport?) in json ? encode(accounts, report) : summary(accounts, report) }
+        let print = { (report: SeatsReport?) in json ? encode(accounts, macID, report) : summary(accounts, report) }
         guard case .answered(let reply) = await SeatsWait.read.run(.state, clock: clock, channel: channel) else {
             return Output(text: print(lastReport()), code: ExitCode.appNotRunning,
                           message: "CrossBar is not running or did not answer; printed the last state it saved")
@@ -28,7 +28,7 @@ enum AccountsCommand {
         return Output(text: print(reply.report), code: ExitCode.printed)
     }
 
-    private static func encode(_ accounts: [AccountEntry], _ report: SeatsReport?) -> String {
+    private static func encode(_ accounts: [AccountEntry], _ macID: String?, _ report: SeatsReport?) -> String {
         var entries: [String: Any] = [:]
         for account in accounts {
             var entry: [String: Any] = ["provider": account.provider, "name": account.name]
@@ -44,6 +44,7 @@ enum AccountsCommand {
             return entry
         }
         var root: [String: Any] = ["schema": schema, "accounts": entries, "apps": apps]
+        root["mac"] = macID
         root["savedAt"] = (report?.savedAt).map { $0.formatted(.iso8601) }
         let data = try? JSONSerialization.data(
             withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])

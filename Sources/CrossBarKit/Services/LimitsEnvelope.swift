@@ -1,3 +1,4 @@
+import CrossBarLink
 import CrossBarSeats
 import Foundation
 
@@ -49,7 +50,7 @@ enum LimitsEnvelope {
         let fetchedAt: String
         let expiresAt: String
         let stale: Bool
-        let resources: [String: WireResource]
+        let resources: [String: LimitResource]
 
         init(
             provider: Provider, snapshot: ProviderSnapshot, accountKey: String?, descriptors: [WidgetDescriptor],
@@ -62,77 +63,68 @@ enum LimitsEnvelope {
             expiresAt = CrossBarISO8601.string(from: snapshot.staleAt)
             stale = snapshot.isStale(at: generatedAt)
 
-            var resources: [String: WireResource] = [:]
-            for descriptor in descriptors {
-                guard let line = snapshot.line(label: descriptor.metricLabel) else { continue }
-                for resource in descriptor.limitResources {
-                    if let value = WireResource(resource: resource, line: line) {
-                        resources[resource.key] = value
-                    }
-                }
-            }
-            self.resources = resources
+            resources = LimitsEnvelope.resources(of: snapshot, descriptors: descriptors)
         }
     }
 
-    private struct WireResource: Encodable {
-        let kind: LimitResourceDescriptor.Kind
-        var unit: String
-        var used: Double?
-        var available: Double?
-        var limit: Double?
-        var remaining: Double?
-        var utilization: Double?
-        var resetsAt: String?
-        var windowSeconds: Double?
-        var expiresAt: [String]?
-
-        init?(resource: LimitResourceDescriptor, line: MetricLine) {
-            kind = resource.kind
-            unit = Self.progressUnit(line) ?? resource.unit
-
-            switch (resource.source, line) {
-            case (.progress, .progress(_, let rawUsed, let rawLimit, _, let reset, let periodMs)),
-                 (.progressOrValue, .progress(_, let rawUsed, let rawLimit, _, let reset, let periodMs)):
-                let boundedLimit = max(0, rawLimit)
-                let boundedUsed = max(0, rawUsed)
-                used = resource.kind == .consumption ? boundedUsed : nil
-                available = resource.kind == .balance ? boundedUsed : nil
-                limit = boundedLimit
-                remaining = max(0, boundedLimit - boundedUsed)
-                utilization = boundedLimit > 0 ? boundedUsed / boundedLimit : nil
-                resetsAt = reset.map(CrossBarISO8601.string(from:))
-                windowSeconds = periodMs.map { Double($0) / 1_000 }
-
-            case (.value, .values(_, let values, let expiries)),
-                 (.progressOrValue, .values(_, let values, let expiries)):
-                guard let metric = resource.value(in: values) else { return nil }
-                unit = metric.currencyCode?.lowercased() ?? unit
-                if resource.kind == .balance {
-                    available = metric.number
-                } else {
-                    used = metric.number
-                }
-                expiresAt = expiries.isEmpty ? nil : expiries.sorted().map(CrossBarISO8601.string(from:))
-
-            default:
-                return nil
+    /// The limits and balances of one reading by name, which the phone page shows too.
+    static func resources(of snapshot: ProviderSnapshot, descriptors: [WidgetDescriptor]) -> [String: LimitResource] {
+        var resources: [String: LimitResource] = [:]
+        for descriptor in descriptors {
+            guard let line = snapshot.line(label: descriptor.metricLabel) else { continue }
+            for resource in descriptor.limitResources {
+                if let value = LimitResource(resource: resource, line: line) { resources[resource.key] = value }
             }
         }
+        return resources
+    }
+}
 
-        private static func progressUnit(_ line: MetricLine) -> String? {
-            guard case .progress(_, _, _, let format, _, _) = line else { return nil }
-            switch format {
-            case .percent:
-                return "percent"
-            case .dollars:
-                return "usd"
-            case .currency(let code):
-                return code.lowercased()
-            case .count(let suffix):
-                let unit = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
-                return unit.isEmpty ? nil : unit
+extension LimitResource {
+    init?(resource: LimitResourceDescriptor, line: MetricLine) {
+        self.init(kind: resource.kind.rawValue, unit: Self.progressUnit(line) ?? resource.unit)
+
+        switch (resource.source, line) {
+        case (.progress, .progress(_, let rawUsed, let rawLimit, _, let reset, let periodMs)),
+             (.progressOrValue, .progress(_, let rawUsed, let rawLimit, _, let reset, let periodMs)):
+            let boundedLimit = max(0, rawLimit)
+            let boundedUsed = max(0, rawUsed)
+            used = resource.kind == .consumption ? boundedUsed : nil
+            available = resource.kind == .balance ? boundedUsed : nil
+            limit = boundedLimit
+            remaining = max(0, boundedLimit - boundedUsed)
+            utilization = boundedLimit > 0 ? boundedUsed / boundedLimit : nil
+            resetsAt = reset.map(CrossBarISO8601.string(from:))
+            windowSeconds = periodMs.map { Double($0) / 1_000 }
+
+        case (.value, .values(_, let values, let expiries)),
+             (.progressOrValue, .values(_, let values, let expiries)):
+            guard let metric = resource.value(in: values) else { return nil }
+            unit = metric.currencyCode?.lowercased() ?? unit
+            if resource.kind == .balance {
+                available = metric.number
+            } else {
+                used = metric.number
             }
+            expiresAt = expiries.isEmpty ? nil : expiries.sorted().map(CrossBarISO8601.string(from:))
+
+        default:
+            return nil
+        }
+    }
+
+    private static func progressUnit(_ line: MetricLine) -> String? {
+        guard case .progress(_, _, _, let format, _, _) = line else { return nil }
+        switch format {
+        case .percent:
+            return "percent"
+        case .dollars:
+            return "usd"
+        case .currency(let code):
+            return code.lowercased()
+        case .count(let suffix):
+            let unit = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
+            return unit.isEmpty ? nil : unit
         }
     }
 }

@@ -33,6 +33,7 @@ struct SettingsScreen: View {
             case .general: generalTab
             case .display: displayTab
             case .alerts: alertsTab
+            case .devices: DevicesSettings(openURL: openURL)
             case .advanced: advancedTab
             }
         }
@@ -101,16 +102,16 @@ struct SettingsScreen: View {
                 .toggleStyle(.checkbox)
             }
             Toggle(isOn: $dataStore.menuBarMergesSameKind) {
-                titled("Merge Same Provider", info: "Accounts of one provider share a single icon, with their limits side by side")
+                SettingsTitle("Merge Same Provider", info: "Accounts of one provider share a single icon, with their limits side by side")
             }
         } header: {
-            titled("Menu Bar Icons", info: "Each checked account shows its Session and Weekly limits")
+            SettingsTitle("Menu Bar Icons", info: "Each checked account shows its Session and Weekly limits")
         }
         Section("Usage") {
             picker("Show Usage As", selection: $dataStore.meterStyle, options: WidgetDisplayMode.allCases.map { ($0, $0.label) })
             picker("Reset Times", selection: $dataStore.resetDisplayMode, options: ResetDisplayMode.allCases.map { ($0, $0.label) })
             Toggle(isOn: $dataStore.showsPaceMarks) {
-                titled("Pace Marks", info: "Where usage would be at an even pace")
+                SettingsTitle("Pace Marks", info: "Where usage would be at an even pace")
             }
         }
         Section {
@@ -126,7 +127,7 @@ struct SettingsScreen: View {
                 }
             }
         } header: {
-            titled("Unify Accounts", info: "Show usage limits as if all accounts were one")
+            SettingsTitle("Unify Accounts", info: "Show usage limits as if all accounts were one")
         }
     }
 
@@ -202,7 +203,7 @@ struct SettingsScreen: View {
         }
         Section {
             Toggle(isOn: $hideFromScreenShare.isEnabled) {
-                titled("Privacy Mode", info: "Hide usage and account names from screenshots and recordings")
+                SettingsTitle("Privacy Mode", info: "Hide usage and account names from screenshots and recordings")
             }
         } header: {
             Text("Privacy")
@@ -219,7 +220,7 @@ struct SettingsScreen: View {
                         .foregroundStyle(.secondary)
                 }
             } label: {
-                titled("Terminal Helper", info: "Adds a global crossbar command that prints the usage the app last fetched.")
+                SettingsTitle("Terminal Helper", info: "Adds a global crossbar command that prints the usage the app last fetched.")
             }
         } header: {
             Text("Command Line")
@@ -236,7 +237,7 @@ struct SettingsScreen: View {
             Picker(selection: $logLevel) {
                 ForEach(LogLevelSetting.allCases, id: \.self) { Text($0.label).tag($0) }
             } label: {
-                titled("Log Level", info: "How much detail CrossBar writes to the macOS log. Choose Debug while you reproduce a problem.")
+                SettingsTitle("Log Level", info: "How much detail CrossBar writes to the macOS log. Choose Debug while you reproduce a problem.")
             }
         } header: {
             Text("Debug")
@@ -272,7 +273,7 @@ struct SettingsScreen: View {
         HStack {
             HStack(spacing: 8) {
                 mark().frame(width: 8)
-                titled(title, info: info)
+                SettingsTitle(title, info: info)
             }
             Spacer()
             Toggle("Notify About \(title)", isOn: notify)
@@ -283,17 +284,6 @@ struct SettingsScreen: View {
         }
         .toggleStyle(.switch)
         .labelsHidden()
-    }
-
-    /// A row's title followed by an info icon that shows what the row does on hover.
-    private func titled(_ title: String, info: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-            Image(systemName: "info.circle")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .hoverTooltip(info)
-        }
     }
 
     private func checkNotificationPermission() {
@@ -314,20 +304,5 @@ private struct GlobalShortcutRecorder: NSViewRepresentable {
 
     func updateNSView(_ recorder: KeyboardShortcuts.RecorderCocoa, context: Context) {
         recorder.isEnabled = context.environment.isEnabled
-    }
-}
-
-private struct SettingsNote: View {
-    let text: LocalizedStringKey
-
-    init(_ text: String) {
-        self.text = LocalizedStringKey(text)
-    }
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.notice)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }

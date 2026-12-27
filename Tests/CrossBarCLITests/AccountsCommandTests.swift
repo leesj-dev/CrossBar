@@ -49,11 +49,12 @@ final class AccountsCommandTests: XCTestCase {
 
     func testJSONMapsCardsToKeysAndListsTheApps() async throws {
         let output = await AccountsCommand.list(
-            json: true, accounts: accounts, lastReport: { nil }, clock: FakeClock(),
+            json: true, accounts: accounts, macID: "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10", lastReport: { nil }, clock: FakeClock(),
             channel: FakeSeatsChannel { _ in .finished(SeatsReply(report: self.report)) })
         XCTAssertEqual(output.code, 0)
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(output.text.utf8)) as? [String: Any])
         XCTAssertEqual(root["schema"] as? String, "crossbar.accounts.v1")
+        XCTAssertEqual(root["mac"] as? String, "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10")
         XCTAssertEqual(root["savedAt"] as? String, "1970-01-01T00:00:00Z")
         let entries = try XCTUnwrap(root["accounts"] as? [String: [String: String]])
         XCTAssertEqual(entries["claude@aaaa1111"], ["provider": "claude", "name": "Work", "key": a.rawValue])
@@ -67,11 +68,24 @@ final class AccountsCommandTests: XCTestCase {
         XCTAssertNil(apps[0]["problem"])
     }
 
+    func testTheMacIsTheOneTheAppNamedAndLeftOutBefore() async {
+        let suite = "AccountsCommandTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertNil(AccountDirectory.macID(defaults))
+        defaults.set("5F0C0B52-3C1E-4A0E-9D57-0D5C1C1F2A10", forKey: "crossbar.macID.v1")
+        XCTAssertEqual(AccountDirectory.macID(defaults), "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10")
+        let output = await AccountsCommand.list(
+            json: true, accounts: [], macID: nil, lastReport: { nil }, clock: FakeClock(),
+            channel: FakeSeatsChannel { _ in .finished(SeatsReply(report: self.report)) })
+        XCTAssertFalse(output.text.contains("\"mac\""))
+    }
+
     func testTextNamesAccountsAndTheClosedAppPrintsItsLastState() async {
         let channel = FakeSeatsChannel { _ in nil }
         channel.isAppRunning = false
         let output = await AccountsCommand.list(
-            json: false, accounts: accounts, lastReport: { self.report }, clock: FakeClock(), channel: channel)
+            json: false, accounts: accounts, macID: nil, lastReport: { self.report }, clock: FakeClock(), channel: channel)
         XCTAssertEqual(output.code, 5)
         XCTAssertNotNil(output.message)
         XCTAssertEqual(output.text, """

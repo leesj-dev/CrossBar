@@ -1,0 +1,214 @@
+import CrossBarSeats
+import CrossBarUsage
+import XCTest
+@testable import CrossBarKit
+@testable import CrossBarLink
+
+@MainActor
+final class LinkBridgeTests: XCTestCase {
+    private typealias Entry = AccountsFixture.Entry
+    private let work = Entry(kind: .claude, label: "Work", plan: "Max 5x", used: (42, 31))
+    private let home = Entry(kind: .claude, label: "Personal", used: nil, problem: "Sign in as someone@example.com again.")
+    private let codex = Entry(kind: .codex, label: "Team", used: (10, 20))
+
+    private struct CostCollector: UsageCollecting {
+        let costs: [Harness: [Int: Double]]
+        func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
+            UsageReport(rows: [], events: [], tenMinuteCosts: costs, skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
+        }
+    }
+
+    private struct Running {
+        let fixture: AccountsFixture
+        let servers: FakeServers
+        let seats: [FakeSeat]
+        var server: FakeServer { servers.current! }
+        @MainActor var link: LinkStore { fixture.container.link }
+    }
+
+    private func make(_ entries: [Entry]? = nil, costs: [Harness: [Int: Double]] = [:], gate: HeldResponse? = nil) async throws -> Running {
+        let servers = FakeServers()
+        let both: Set = [work.key, home.key]
+        let seats = [
+            FakeSeat(.claudeApp, current: work.key, saved: both), FakeSeat(.claudeCode, current: work.key, saved: both, gate: gate),
+            FakeSeat(.codex, current: codex.key, saved: [codex.key])
+        ]
+        let fixture = try await AccountsFixture.make(
+            entries ?? [work, home, codex], seats: seats, usageHistory: UsageHistoryStore(collector: CostCollector(costs: costs)),
+            link: { servers.store($0) }, in: self)
+        let link = fixture.container.link
+        addTeardownBlock { @MainActor in link.stop() }
+        link.recordsHistory = true
+        link.start(macID: fixture.container.accountKeys.macID)
+        try await waitUntil { servers.current?.types.contains("seats") == true }
+        return Running(fixture: fixture, servers: servers, seats: seats)
+    }
+
+    private func accounts(_ message: [String: Any]?) -> [[String: Any]] { message?["accounts"] as? [[String: Any]] ?? [] }
+
+    private func request(_ id: String, _ rest: String, expiresIn seconds: Int = 30) -> String {
+        #"{"type":"request","id":"\#(id)","expires_at":\#(Int(Date().timeIntervalSince1970) + seconds),\#(rest)}"#
+    }
+
+    private func change(_ app: String, _ account: AccountKey, confirmed: Int? = nil) -> String {
+        #""kind":"change","app":"\#(app)","account":"\#(account.rawValue)""# + (confirmed.map { #","confirmed_sessions":\#($0)"# } ?? "")
+    }
+
+    // MARK: Sending
+
+    func testAReadyServerIsToldEverything() async throws {
+        let test = try await make()
+        XCTAssertEqual(test.server.types, ["hello", "limits", "seats"], "costs go out once the history was read")
+        let accounts = accounts(test.server.last("limits"))
+        XCTAssertEqual(accounts.map { $0["name"] as? String }, ["Work", "Personal", "Team"])
+        XCTAssertEqual(accounts.map { $0["provider_name"] as? String }, ["Claude", "Claude", "ChatGPT"])
+        XCTAssertEqual(accounts[0]["key"] as? String, work.key.rawValue)
+        XCTAssertEqual(accounts[0]["plan"] as? String, "Max 5x")
+        let snapshot = try XCTUnwrap(test.fixture.container.dataStore.snapshots[test.fixture.cardIDs[0]])
+        XCTAssertEqual(accounts[0]["fetched_at"] as? Int, Int(snapshot.refreshedAt.timeIntervalSince1970))
+        XCTAssertEqual(accounts[0]["expires_at"] as? Int, Int(snapshot.staleAt.timeIntervalSince1970))
+        let resources = try XCTUnwrap(accounts[0]["resources"] as? [String: [String: Any]])
+        XCTAssertEqual(resources["session"]?["used"] as? Double, 42)
+        XCTAssertEqual(resources["weekly"]?["limit"] as? Double, 100)
+
+        XCTAssertNil(accounts[1]["fetched_at"], "it was never read")
+        XCTAssertEqual(accounts[1]["problem"] as? String, "Sign in as an account again.")
+        XCTAssertEqual((accounts[1]["resources"] as? [String: Any])?.count, 0)
+
+        let apps = try XCTUnwrap(test.server.last("seats")?["apps"] as? [[String: Any]])
+        XCTAssertEqual(apps.map { $0["app"] as? String }, ["claudeApp", "claudeCode", "codex"])
+        XCTAssertEqual(apps[0]["current"] as? [String], [work.key.rawValue])
+        XCTAssertNil(test.server.last("seats")?["busy"])
+    }
+
+    func testNoMessageNamesAnAddress() async throws {
+        let stranger = AccountKey(provider: "claude", identity: "stranger/org")
+        let test = try await make()
+        for seat in test.seats {
+            seat.set {
+                $0.current = [stranger]
+                $0.addresses = [stranger: "stranger@example.com"]
+                $0.problem = "stranger@example.com has to sign in."
+                $0.failure = "stranger@example.com is still there."
+            }
+        }
+        await test.fixture.container.seats.refresh()
+        try await waitUntil { test.fixture.container.seats.addresses[stranger] != nil }
+        test.server.say(request("1", change("claudeCode", work.key)))
+        test.server.say(request("2", change("claudeApp", stranger, confirmed: 0)))
+        test.server.say(request("3", #""kind":"refresh""#))
+        try await waitUntil { test.server.types.filter { $0 == "result" }.count == 3 }
+        XCTAssertFalse(test.server.lines.contains { $0.contains("@") }, "\(test.server.lines.filter { $0.contains("@") })")
+    }
+
+    func testABurstOfChangesIsOneMessage() async throws {
+        let test = try await make()
+        test.server.forget()
+        let store = test.fixture.container.dataStore
+        for id in test.fixture.cardIDs { _ = await store.refresh(providerID: id, force: true) }
+        try await waitUntil { !test.server.types.isEmpty }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(test.server.types, ["limits"])
+
+        test.server.forget()
+        test.fixture.container.accounts.rename(test.fixture.container.accounts.accounts[0].id, to: "Office")
+        try await waitUntil { self.accounts(test.server.last("limits")).first?["name"] as? String == "Office" }
+    }
+
+    func testAnAccountWithoutAKeyIsLeftOutAndOneAddedTwiceCountsOnce() async throws {
+        // Two cards of one identity share a key.
+        let test = try await make([work, codex, work])
+        XCTAssertEqual(accounts(test.server.last("limits")).map { $0["key"] as? String }, [work.key.rawValue, codex.key.rawValue])
+        let store = test.fixture.container.dataStore
+        let cards = [test.fixture.cardIDs[0], test.fixture.cardIDs[2]]
+        for newest in cards {
+            for card in cards {
+                store.snapshots[card]?.plan = card
+                store.snapshots[card]?.refreshedAt = Date().addingTimeInterval(card == newest ? 0 : -60)
+            }
+            test.server.forget()
+            store.didChange?()
+            try await waitUntil { test.server.last("limits") != nil }
+            XCTAssertEqual(accounts(test.server.last("limits")).map { $0["plan"] as? String }, [newest, nil], "the one read last")
+        }
+
+        test.server.forget()
+        await test.fixture.container.accountKeys.update([], vault: InMemoryCredentialVault(), identities: [:])
+        try await waitUntil { test.server.last("limits") != nil }
+        XCTAssertEqual(accounts(test.server.last("limits")).count, 0)
+    }
+
+    func testCostsGoOutWhenTheyChanged() async throws {
+        let test = try await make(costs: [.claude: [1_798_340_400: 1.02, 1_798_339_800: 0.4125], .grok: [1_798_339_800: 9]])
+        await test.fixture.container.usageHistory.refresh()
+        let costs = try XCTUnwrap(test.server.last("costs")?["costs"] as? [String: [[Double]]])
+        XCTAssertEqual(costs, ["claude": [[1_798_339_800, 0.4125], [1_798_340_400, 1.02]], "codex": [], "antigravity": []])
+        await test.fixture.container.usageHistory.refresh()
+        XCTAssertEqual(test.server.types.filter { $0 == "costs" }.count, 1)
+
+        // A server that starts over knows nothing.
+        test.server.end(1)
+        try await waitUntil(timeout: .seconds(5)) { test.servers.all.count == 2 && test.server.types.contains("costs") }
+        XCTAssertEqual(test.server.types.sorted(), ["costs", "hello", "limits", "seats"])
+    }
+
+    // MARK: Requests
+
+    func testARefreshReadsEveryAccountAndSaysSoLast() async throws {
+        let test = try await make()
+        test.server.forget()
+        let before = test.seats[0].now.inspections
+        test.server.say(request("r", #""kind":"refresh""#))
+        try await waitUntil { test.server.last("result") != nil }
+        XCTAssertEqual(test.server.types.first, "started")
+        XCTAssertEqual(test.server.types.suffix(3), ["limits", "seats", "result"])
+        XCTAssertEqual(test.server.last("result")?["status"] as? String, "done")
+        XCTAssertGreaterThan(test.seats[0].now.inspections, before)
+    }
+
+    func testAChangeEndsWithTheNewStateBeforeTheResult() async throws {
+        let gate = HeldResponse()
+        let test = try await make(gate: gate)
+        test.server.forget()
+        test.server.say(request("c", change("claudeCode", home.key)))
+        await gate.waitUntilHeld()
+        try await waitUntil { (test.server.last("seats")?["busy"] as? [String: String]) == ["app": "claudeCode", "account": self.home.key.rawValue] }
+        XCTAssertEqual(test.server.types.first, "started")
+        await gate.release()
+        try await waitUntil { test.server.last("result") != nil }
+        XCTAssertEqual(test.server.last("result")?["status"] as? String, "done")
+        let types = test.server.types
+        XCTAssertEqual(types[types.count - 2], "seats")
+        let apps = try XCTUnwrap(test.server.last("seats")?["apps"] as? [[String: Any]])
+        XCTAssertEqual(apps[1]["current"] as? [String], [home.key.rawValue])
+        XCTAssertNil(test.server.last("seats")?["busy"])
+    }
+
+    func testAnAppThatQuitsIsConfirmedInTheWordsOfThePanel() async throws {
+        let test = try await make()
+        test.seats[0].set { $0.runningSessions = 2 }
+        test.server.say(request("c", change("claudeApp", home.key)))
+        try await waitUntil { test.server.last("result") != nil }
+        XCTAssertEqual(test.server.last("result") as NSDictionary?, [
+            "type": "result", "id": "c", "status": "needs_confirmation", "sessions": 2, "title": "Change Claude to Personal?",
+            "message": "Claude will quit and reopen. 2 Code sessions in it will stop.", "confirm": "Quit and Reopen"
+        ])
+        test.server.say(request("d", change("claudeApp", home.key, confirmed: 2)))
+        try await waitUntil { test.server.last("result")?["id"] as? String == "d" }
+        XCTAssertEqual(test.server.last("result")?["status"] as? String, "done")
+        XCTAssertEqual(test.seats[0].now.changes, [home.key])
+    }
+
+    func testARequestRunsOnceAndNotAfterItsTime() async throws {
+        let test = try await make()
+        test.server.forget()
+        test.server.say(request("late", change("claudeCode", home.key), expiresIn: 0))
+        test.server.say(request("once", change("claudeCode", home.key)))
+        try await waitUntil { test.server.last("result") != nil }
+        test.server.say(request("once", change("claudeCode", work.key)))
+        try await waitUntil { test.server.types.filter { $0 == "result" }.count == 2 }
+        XCTAssertEqual(test.seats[1].now.changes, [home.key])
+        XCTAssertEqual(test.server.types.filter { $0 == "started" }.count, 1)
+        XCTAssertFalse(test.server.lines.contains { $0.contains("late") })
+    }
+}

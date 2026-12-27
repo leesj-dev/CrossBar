@@ -1,0 +1,93 @@
+:root {
+  color-scheme: light dark;
+  --text-primary: #262626;
+  --ring: #171717;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text-primary: #f5f5f5;
+    --ring: #fafafa;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* On the page itself, so that it shows before the script runs. */
+html {
+  min-height: 100lvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background-color: #eceef2;
+  background-image: radial-gradient(130% 55% at 50% -12%, #c9dcff 0%, #e3eaf6 45%, #eceef2 75%);
+}
+
+@media (prefers-color-scheme: dark) {
+  html {
+    background-color: #000000;
+    background-image: radial-gradient(130% 55% at 50% -12%, #4a1e08 0%, #160904 45%, #000 75%);
+  }
+}
+
+body {
+  font-size: 0.8125rem;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  body {
+    font-size: 1rem;
+  }
+}
+
+body,
+#app {
+  min-height: 100lvh;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+}
+
+::selection {
+  background: var(--ring);
+  color: light-dark(#fff, #07111f);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}

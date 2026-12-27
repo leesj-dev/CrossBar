@@ -24,6 +24,8 @@ final class UsageHistoryStore {
     /// left on screen across midnight shows the new day on the next open.
     private(set) var referenceDate: Date
 
+    /// Called when a refresh brought a new report.
+    @ObservationIgnored var didChange: (@MainActor () -> Void)?
     @ObservationIgnored private let collector: any UsageCollecting
     @ObservationIgnored private let timeZone: @Sendable () -> TimeZone
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -94,6 +96,7 @@ final class UsageHistoryStore {
             reportTimeZone = zone
             lastRefreshedAt = now()
             referenceDate = lastRefreshedAt ?? referenceDate
+            didChange?()
         } catch {
             AppLog.debug(.lifecycle, "usage history refresh did not finish: \(error.localizedDescription)")
         }

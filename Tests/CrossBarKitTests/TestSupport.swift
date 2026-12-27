@@ -167,6 +167,7 @@ extension AppContainer {
         http: any HTTPClient = URLSessionHTTPClient(),
         usageHistory: UsageHistoryStore? = nil,
         seats: SeatController? = nil,
+        link: LinkStore? = nil,
         runtimeFactory: RuntimeFactory? = nil
     ) -> AppContainer {
         let home = TemporaryHome()
@@ -182,7 +183,8 @@ extension AppContainer {
             // Under the same temporary home, so no test can sync or list the real Claude folders.
             sessionSync: Self.sessionSyncForTesting(defaults: defaults, home: home.url),
             sessionList: SessionListStore(catalog: SessionCatalog(
-                sources: .standard(environment: [:], home: home.url), isProcessAlive: { _ in false }, openPaths: { [] }))
+                sources: .standard(environment: [:], home: home.url), isProcessAlive: { _ in false }, openPaths: { [] })),
+            link: link
         )
     }
 }

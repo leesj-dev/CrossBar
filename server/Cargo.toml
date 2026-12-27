@@ -1,0 +1,31 @@
+[package]
+name = "crossbar-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+description = "Keeps CrossBar's limit history and serves its phone page"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+getrandom = "0.3"
+http-body-util = "0.1"
+hyper = { version = "1.8", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+# "bundled" keeps the version the same on every Mac.
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+# "float_roundtrip" passes the numbers of a limit through unchanged.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+tokio = { version = "1.49", features = ["net", "rt", "sync", "time"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = "s"
+codegen-units = 16
+strip = true

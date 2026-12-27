@@ -13,6 +13,8 @@ final class FakeSeat: SeatAdapter {
         var failure: String?
         var problem: String?
         var runningSessions = 0
+        /// Sessions that start right after somebody looked.
+        var sessionsAfterNextPlan: Int?
         var captureFailure: String?
         var changes: [AccountKey] = []
         var signIns: [AccountKey] = []
@@ -57,7 +59,13 @@ final class FakeSeat: SeatAdapter {
     }
 
     func plan(_ account: AccountKey) async -> ChangePlan {
-        let state = now
+        let state = state.withLock { state in
+            defer {
+                state.runningSessions = state.sessionsAfterNextPlan ?? state.runningSessions
+                state.sessionsAfterNextPlan = nil
+            }
+            return state
+        }
         return ChangePlan(app: app, account: account, effect: seen(state).effect,
                           isCurrent: state.current.contains(account), refusal: state.refusal,
                           runningSessions: state.runningSessions)
@@ -177,6 +185,90 @@ final class SeatStoreTests: XCTestCase {
     private func waitUntil(_ condition: () -> Bool) async throws {
         for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(condition())
+    }
+
+    // MARK: Phones
+
+    func testAPhoneChangesAnAppThatStaysOpenAtOnce() async {
+        let code = FakeSeat(.claudeCode, current: a, saved: [a, b])
+        let store = makeStore([code])
+        var changes = 0
+        store.didChange = { changes += 1 }
+
+        let result = await store.changeForPhone(.claudeCode, to: b, confirmedSessions: nil)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(store.state(of: .claudeCode)?.current, [b])
+        XCTAssertGreaterThanOrEqual(changes, 3, "when it begins, when it ends and with the new state")
+
+        let again = await store.changeForPhone(.claudeCode, to: b, confirmedSessions: nil)
+        XCTAssertEqual(again, .done)
+        XCTAssertEqual(code.now.changes, [b], "the account is in use already")
+    }
+
+    func testAPhoneConfirmsBeforeAnAppIsReopened() async {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+        app.set { $0.runningSessions = 2 }
+        let store = makeStore([app])
+        let plan = ChangePlan(app: .claudeApp, account: b, effect: .restartsApp, runningSessions: 2)
+        for confirmed in [nil, 0, 1] {
+            let result = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: confirmed)
+            XCTAssertEqual(result, .needsConfirmation(plan), "\(confirmed.map(String.init) ?? "nothing") confirmed")
+        }
+        XCTAssertEqual(app.now.changes, [])
+        let result = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 2)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(app.now.changes, [b])
+    }
+
+    func testAnAppWithoutSessionsIsStillConfirmed() async {
+        let app = FakeSeat(.codex, current: AccountKey(provider: "codex", identity: "id/d"), saved: [c])
+        let store = makeStore([app])
+        guard case .needsConfirmation(let plan) = await store.changeForPhone(.codex, to: c, confirmedSessions: nil) else {
+            return XCTFail("it quits the app")
+        }
+        XCTAssertEqual(plan.runningSessions, 0)
+        let result = await store.changeForPhone(.codex, to: c, confirmedSessions: 0)
+        XCTAssertEqual(result, .done)
+    }
+
+    func testASessionThatStartsAtTheLastMomentIsAskedAboutToo() async {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+        app.set { $0.sessionsAfterNextPlan = 1 }
+        let store = makeStore([app])
+        let result = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 0)
+        XCTAssertEqual(result, .needsConfirmation(
+            ChangePlan(app: .claudeApp, account: b, effect: .restartsApp, runningSessions: 1)))
+        XCTAssertEqual(app.now.changes, [])
+        XCTAssertEqual(store.failures, [:], "nothing failed on this Mac")
+        XCTAssertNil(store.busy)
+    }
+
+    func testWhatAPhoneCanNotChange() async throws {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b]), gate = HeldResponse()
+        let code = FakeSeat(.claudeCode, current: a, saved: [a, b], gate: gate)
+        let store = makeStore([app, code])
+        let wrong = await store.changeForPhone(.claudeApp, to: c, confirmedSessions: nil)
+        XCTAssertEqual(wrong, .failed("Claude can't use this account."))
+
+        app.set { $0.refusal = "Sign in as someone@example.com first." }
+        let refused = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 0)
+        XCTAssertEqual(refused, .failed("Sign in as an account first."))
+        app.set { $0.refusal = nil; $0.failure = "someone@example.com stayed." }
+        let failed = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 0)
+        XCTAssertEqual(failed, .failed("an account stayed."))
+
+        try await store.beginSignIn(.claudeCode, b)
+        let signingIn = await store.changeForPhone(.claudeCode, to: b, confirmedSessions: nil)
+        XCTAssertEqual(signingIn, .failed("Someone is signing in to Claude Code on this Mac."))
+        XCTAssertNotNil(store.pendingSignIns[.claudeCode], "the sign-in goes on")
+        await store.cancelSignIn(to: .claudeCode)
+
+        let running = Task { await store.change(.claudeCode, to: b) }
+        await gate.waitUntilHeld()
+        let busy = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 0)
+        XCTAssertEqual(busy, .failed("Another account is being changed. Wait a moment, then try again."))
+        await gate.release()
+        _ = await running.value
     }
 
     // MARK: Changing

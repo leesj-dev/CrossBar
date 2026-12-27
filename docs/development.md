@@ -6,7 +6,8 @@ This page is for working on CrossBar itself. To install or build the app for eve
 
 - macOS 15 or later
 - Xcode 26: its Swift 6.2 toolchain (the package uses `swift-tools-version: 6.2`), and `actool`, which compiles the Icon Composer document `assets/AppIcon.icon` into the app icon
-- Rust through rustup (`brew install rustup`). `script/build_engine.sh` builds the usage engine with the toolchain pinned in `engine/rust-toolchain.toml`.
+- Rust through rustup (`brew install rustup`). `script/build_engine.sh` builds the usage engine with the toolchain pinned in `engine/rust-toolchain.toml`, and `script/build_server.sh` the server with the one in `server/rust-toolchain.toml`.
+- Node.js (`brew install node`), for the phone page; `web/package.json` says which versions work. The built page isn't in Git.
 
 ## Layout
 
@@ -16,9 +17,12 @@ Sources/CrossBarKit/       Menu bar panel, tabs, settings, providers and stores
 Sources/CrossBarUsage/     Reads the engine's report and turns it into costs, models and sessions
 Sources/CrossBarSessions/  Claude desktop session list sync and the session catalog
 Sources/CrossBarSeats/     Which account each app on this Mac is signed in to, and changing it
+Sources/CrossBarLink/      Runs `crossbar-server`, talks to it, and publishes the phone page with Tailscale
 Sources/CrossBarFiles/     Private file helpers that CrossBarSeats and CrossBarSessions share
 Sources/CrossBarCLI/       The `crossbar` command line tool
 engine/                    Rust usage engine (`crossbar-engine`) built on tokscale-core
+server/                    Rust server (`crossbar-server`): the limit history and the phone's API
+web/                       The phone page (Svelte), built into the server
 script/                    Build, test, signing and release scripts
 ```
 
@@ -44,7 +48,19 @@ Running the development build next to an installed copy is not supported, becaus
 script/test_quiet.sh
 ```
 
-runs the whole suite without letting test windows take the keyboard. `swift test --filter CrossBarUsageTests` runs only the usage tests. The engine has its own tests: `(cd engine && cargo test --locked)`.
+runs the whole suite without letting test windows take the keyboard. `swift test --filter CrossBarUsageTests` runs only the usage tests. The engine, the server and the page have their own tests:
+
+```sh
+(cd engine && cargo test --locked)
+(cd server && cargo test --locked)
+(cd web && npm ci --ignore-scripts && npm run check && npm test)
+```
+
+`LinkIntegrationTests` runs the app's side against the real server, with made-up accounts, a temporary folder and no Tailscale. It is skipped unless `CROSSBAR_SERVER` names the program:
+
+```sh
+CROSSBAR_SERVER="$(script/build_server.sh)" script/test_quiet.sh --filter LinkIntegrationTests
+```
 
 `script/compare_chronicles.py` checks that CrossBar and a local checkout of [Chronicles](https://github.com/leesj-dev/Chronicles), a separate dashboard by the same author, count and price usage the same way. It is optional; neither app needs the other.
 
@@ -68,6 +84,33 @@ runs the whole suite without letting test windows take the keyboard. `swift test
 - macOS ties the saved copies to the app that made them, so the command line tool never opens them. `crossbar accounts` and `crossbar switch` ask the app through distributed notifications (`SeatsSignal`), as `crossbar refresh` does. Any process can see those, so they name accounts by key and never by address.
 - The app publishes two values in its settings for the tool: `crossbar.accountKeys.v1`, the key of each account id, and `crossbar.seats.v1`, the last state of the apps. Neither holds an email address or a credential.
 - An account key is the provider and the first 16 hex digits of the SHA-256 of the account's identity. An account without an identity, such as an API key's, gets a key made of this Mac's id and its own.
+
+## The phone page and the limit history
+
+`crossbar-server` keeps the history of the limits and answers the phone. It reads no sign-in and calls no provider: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History** or **Phone Page** is on in **Settings → Devices**; both are off by default. The messages, the phone's API and the rules behind them are in the [contract](superpowers/plans/2026-12-27-stage-5-6-server-contract.md).
+
+- The app and the server exchange one JSON object per line over the server's standard input and output. `LinkMessages` holds the messages. The server ends when its input does, so it can't outlive the app.
+- `LinkServer` starts the server again when it ends, after longer and longer waits. Exit codes 10, 11 and 13 are final: a newer database, unreadable data, a damaged program.
+- `LinkBridge` turns the stores into messages. It collects changes for 200 ms and sends whole states, and everything again once a server is ready. Never send it `SeatStore.addresses`, or a text that still has an address in it.
+- A phone's change goes through `SeatStore.changeForPhone`. It never quits an app, or ends more sessions, than the phone has confirmed.
+- The server listens on `127.0.0.1` only. `PhonePublisher` runs `tailscale serve` in the foreground on a free port from 8444 to 8453, so the address disappears with the app, and never touches another service's entry. A shell holds the command, and it is ended only by closing the shell's input.
+- `ServerProgram.live()` and `Tailscale.live()` stop a test that calls them. `AppContainer` gets a `LinkStore` that does nothing unless it is given another; tests use `FakeServers`.
+- The development build has its own history, in `~/Library/Application Support/io.github.leesj-dev.crossbar.dev/Server/`.
+
+To work on the page, `(cd web && npm run dev:mock)` serves it with invented answers. `python3 -I script/fake_app.py` plays the app for the real server and prints a local address and a code.
+
+`web/public/licenses.txt` lists the work of others in the page and the server, with every crate and its version. Update it when `server/Cargo.lock`, a font or an icon changes.
+
+To bring in the history agentsview recorded on a Mac, quit CrossBar there after the first command:
+
+```sh
+crossbar accounts --json > accounts.json
+/Applications/CrossBar.app/Contents/Helpers/crossbar-server import \
+  --data-dir ~/Library/Application\ Support/io.github.leesj-dev.crossbar/Server \
+  --from ~/.agentsview/sessions.db --accounts accounts.json --dry-run
+```
+
+Without `--dry-run` it saves what it found. Running it twice adds nothing.
 
 ## Releasing
 

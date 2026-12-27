@@ -20,6 +20,8 @@ public actor UsageCollector {
             var sessions: [String: (usage: SessionUsage, latest: Date?)] = [:]
             var sessionKeyCache: [SessionKeyCacheKey: String?] = [:]
             var events: [UsageEvent] = []
+            var costs: [Harness: [Int: Double]] = [:]
+            let firstCost = Date().addingTimeInterval(-31 * 86_400)
 
             let skipped = try UsageEngine.Output.stream(data, includeID: includeEvents) { raw, makeID in
                 guard let harness = raw.harness else { return }
@@ -54,6 +56,11 @@ public actor UsageCollector {
                     date: day, requests: 0, tokens: .zero)
                 ].add(tokens: tokens, cost: raw.cost, sessionKey: key)
 
+                if let cost = raw.cost, cost > 0, timestamp >= firstCost {
+                    let second = Int(timestamp.timeIntervalSince1970)
+                    costs[harness, default: [:]][second - second % 600, default: 0] += cost
+                }
+
                 if let key {
                     var entry = sessions[key] ?? (usage: SessionUsage(), latest: nil)
                     entry.usage.add(tokens: tokens, cost: raw.cost, model: raw.model, timestamp: timestamp, latest: &entry.latest)
@@ -67,7 +74,7 @@ public actor UsageCollector {
                 rows: sortedRows,
                 events: includeEvents ? events : [],
                 sessions: sessions.mapValues(\.usage),
-                skipped: skipped, timeZone: timeZone.identifier, updatedAt: Date())
+                tenMinuteCosts: costs, skipped: skipped, timeZone: timeZone.identifier, updatedAt: Date())
         }
     }
 

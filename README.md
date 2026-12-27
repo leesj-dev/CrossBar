@@ -77,6 +77,7 @@ You need:
 
 - Xcode 26, for its Swift 6.2 toolchain and `actool`, which compiles the app icon
 - Rust through [rustup](https://rustup.rs) (`brew install rustup`); the build picks the toolchain pinned in `engine/rust-toolchain.toml`
+- [Node.js](https://nodejs.org) 22, 24 or 26, in a recent release (`brew install node`), which builds the phone page
 
 ```sh
 git clone https://github.com/leesj-dev/CrossBar.git
@@ -89,7 +90,7 @@ open dist/release/CrossBar-*.dmg
 - `make_signing_identity.sh` creates a self-signed code signing certificate, "CrossBar Self-Signed", in your login keychain. It is created only once; later builds reuse it, so macOS keeps CrossBar's Keychain access across rebuilds.
 - `build_dmg.sh --local` builds a universal app, signs it with that certificate, and packs it into a DMG.
 
-The first build downloads tokscale-core and the Swift packages, and takes several minutes. A copy built with `--local` never checks for updates; pull and run the same commands to update it.
+The first build downloads tokscale-core and the Swift, Rust and npm packages, and takes several minutes. A copy built with `--local` never checks for updates; pull and run the same commands to update it.
 
 ### First steps
 
@@ -123,7 +124,7 @@ When a provider has more than one account, the names of the apps signed in to an
 
 ### Settings
 
-General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts (Warning, Critical, Burning Fast, Use It or Lose It), and Advanced (Privacy Mode, updates, the command line tool, log level).
+General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts (Warning, Critical, Burning Fast, Use It or Lose It), Devices (the [phone page](#phone-page) and the limit history), and Advanced (Privacy Mode, updates, the command line tool, log level).
 
 ## Supported tools
 
@@ -215,6 +216,22 @@ In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossba
 - Log Out in Codex and `codex login` end the current sign-in on the server. When Codex has left an account without CrossBar, its copy is no longer offered. Before a change quits anything, CrossBar also asks ChatGPT whether the copy still works, with the request it reads usage limits with; it never renews the copy's tokens. A clear no stops the change, and no answer within 5 seconds doesn't. A copy that has ended is kept, but only signing in to the account again helps.
 - Antigravity: the app and `agy` share one sign-in. The app is quit and reopened, and a change is refused while `agy` or the Antigravity editor runs.
 
+## Phone page
+
+A page for your phone shows every account's limits, how they went over the last weeks and how fast you are using them up. A phone you allow to can also change the account an app on this Mac uses. The page is off until you turn it on, and it needs [Tailscale](https://tailscale.com) on this Mac and on the phone, with MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
+
+1. Turn on **Settings → Devices → Phone Page**. Once Tailscale has published it, the page's address shows there.
+2. Click **Add Phone…**, choose whether the phone can change accounts, and click **Create Code**.
+3. Scan the QR code with the phone and press Connect. To keep the page on the Home Screen, add it there first and enter the code in it, because Safari and the Home Screen don't share the sign-in.
+
+- Only devices that reach this Mac through Tailscale can open the address, and only phones connected with a code get to see your limits. A code works once, for 10 minutes, and ends after five wrong tries.
+- The page works while CrossBar is open and the Mac is awake. It goes away when you turn it off or quit CrossBar.
+- **Phones** lists the connected phones. The menu beside one changes whether it can change accounts, or removes it.
+- Changing an account follows the rules of [the Accounts tab](#changing-the-account-an-app-uses). When an app has to quit and reopen, the phone asks first. Signing in happens only on the Mac.
+- How fast you are using a limit up is worked out from this Mac's costs only, so it is too low while you also work on another Mac.
+
+**Record Limit History** in the same place keeps the readings of your limits without the page. The page needs them, so it always records. They are saved in `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`.
+
 ## Command line
 
 **Settings → Advanced → Terminal Helper → Install…** adds the command line tool as `crossbar`:
@@ -243,6 +260,7 @@ crossbar switch [account]
 - Your coding tools' history is read on your Mac and never uploaded.
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
+- The phone page is off by default. When it is on, your phone reads the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address you gave an account as its name.
 - Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. So do the sign-ins CrossBar keeps to change the account in Claude Code, Codex and Antigravity. The Claude app's are private files, still encrypted with the app's own key.
 - Privacy Mode hides usage and account names while the screen is being captured.
 

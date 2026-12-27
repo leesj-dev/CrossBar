@@ -89,6 +89,21 @@ final class UsageCollectorTests: XCTestCase {
         XCTAssertEqual(rowsOnly.rows, report.rows)
     }
 
+    func test_costsOfTheLastMonthAreAddedUpInTenMinuteSteps() async throws {
+        let step = Int(Date().timeIntervalSince1970) / 600 * 600 - 86_400
+        let script = try output(encode([
+            Event(id: 1, harness: "claude", timestamp: step * 1000, session: "s", cost: 0.25),
+            Event(id: 2, harness: "claude", timestamp: (step + 599) * 1000, session: "s", cost: 0.5),
+            Event(id: 3, harness: "claude", timestamp: (step + 600) * 1000, session: "s", cost: 1),
+            Event(id: 4, harness: "claude", timestamp: (step + 1_200) * 1000, session: "s", cost: 0),
+            Event(id: 5, harness: "codex", timestamp: step * 1000, session: "s"),
+            Event(id: 6, harness: "codex", timestamp: (step - 32 * 86_400) * 1000, session: "s", cost: 2),
+        ]))
+        let report = try await UsageCollector(engine: engine(script)).collect(timeZone: utc, includeEvents: false)
+        XCTAssertEqual(report.tenMinuteCosts, [.claude: [step: 0.75, step + 600: 1]])
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains("tenMinute"))
+    }
+
     func test_sessionKeys() {
         XCTAssertEqual(UsageCollector.sessionKey(.claude, session: sessionID), "claude:\(sessionID.lowercased())")
         XCTAssertNil(UsageCollector.sessionKey(.claude, session: "agent"))

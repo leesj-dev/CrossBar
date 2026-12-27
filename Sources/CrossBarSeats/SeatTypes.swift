@@ -164,6 +164,11 @@ public struct SeatError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? { message }
 }
 
+/// More sessions are running in the app than the user agreed to end. Nothing was changed.
+public struct SessionsRunning: Error, Equatable {
+    public let plan: ChangePlan
+}
+
 /// Reads and changes the account of one app. `SeatController` is the only caller: it holds the change lock
 /// around everything that writes.
 public protocol SeatAdapter: Sendable {

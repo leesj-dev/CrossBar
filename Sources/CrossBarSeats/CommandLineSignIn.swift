@@ -206,7 +206,7 @@ struct ProgramFinder: Sendable {
 /// Runs a program without a terminal and returns its exit status, or nil when it took longer than `limit`. A
 /// program that is given up on, also because the task was cancelled, has ended when this returns. What it prints
 /// is thrown away unless `output` takes it.
-func runProgram(
+package func runProgram(
     _ program: URL, _ arguments: [String], environment: [String: String], folder: URL? = nil,
     output: FileHandle = .nullDevice, limit: Duration, grace: Duration, started: (Int32) -> Void = { _ in }
 ) async throws -> Int32? {

@@ -115,11 +115,15 @@ public final class SeatController: Sendable {
 
     /// Signs one app in as `account`, saving the sign-in it replaces first. A failure puts the previous one
     /// back; when that fails too, the app's `problem` says so.
+    ///
+    /// With `endingAtMost`, an app that has to quit is left alone when more sessions than that are running in it
+    /// by now, and `SessionsRunning` is thrown.
     @discardableResult
-    public func change(_ app: SeatApp, to account: AccountKey) async throws -> SeatState {
+    public func change(_ app: SeatApp, to account: AccountKey, endingAtMost sessions: Int? = nil) async throws -> SeatState {
         let state = try await write(app, account) { adapter in
             let plan = await adapter.plan(account)
             if let refusal = plan.refusal { throw SeatError(refusal) }
+            if let sessions, plan.effect == .restartsApp, plan.runningSessions > sessions { throw SessionsRunning(plan: plan) }
             return try await adapter.change(to: account)
         }
         failures.withLock { $0[app] = nil }

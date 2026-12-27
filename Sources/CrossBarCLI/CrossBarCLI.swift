@@ -74,8 +74,8 @@ struct CrossBarCLI {
                         clock: SystemRefreshClock(), channel: channel)
                 } else {
                     await AccountsCommand.list(
-                        json: arguments.json, accounts: accounts, lastReport: { lastReport(defaults, app) },
-                        clock: SystemRefreshClock(), channel: channel)
+                        json: arguments.json, accounts: accounts, macID: AccountDirectory.macID(defaults),
+                        lastReport: { lastReport(defaults, app) }, clock: SystemRefreshClock(), channel: channel)
                 }
                 if !output.text.isEmpty { print(output.text) }
                 if let message = output.message { FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8)) }

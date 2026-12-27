@@ -162,15 +162,22 @@ public struct UsageReport: Codable, Sendable {
     public var events: [UsageEvent]
     /// Usage by session, keyed `claude:<session id>` or `codex:<session id>` (lowercased).
     public var sessions: [String: SessionUsage]
+    /// USD of the priced requests by tool, keyed by the start of a 10-minute step in epoch seconds. The last 31 days
+    /// only, and not part of what `crossbar usage --json` prints.
+    public var tenMinuteCosts: [Harness: [Int: Double]] = [:]
     public var skipped: Int
     public var timeZone: String
     public var updatedAt: Date
 
-    public init(rows: [UsageRow], events: [UsageEvent], sessions: [String: SessionUsage] = [:], skipped: Int,
+    private enum CodingKeys: String, CodingKey { case rows, events, sessions, skipped, timeZone, updatedAt }
+
+    public init(rows: [UsageRow], events: [UsageEvent], sessions: [String: SessionUsage] = [:],
+                tenMinuteCosts: [Harness: [Int: Double]] = [:], skipped: Int,
                 timeZone: String, updatedAt: Date) {
         self.rows = rows
         self.events = events
         self.sessions = sessions
+        self.tenMinuteCosts = tenMinuteCosts
         self.skipped = skipped
         self.timeZone = timeZone
         self.updatedAt = updatedAt

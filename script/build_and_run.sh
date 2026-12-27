@@ -55,6 +55,7 @@ APP_FRAMEWORKS="$APP_CONTENTS/Frameworks"
 APP_BINARY="$APP_MACOS/$TARGET_NAME"
 CLI_BINARY="$APP_HELPERS/crossbar"
 ENGINE_BINARY="$APP_HELPERS/crossbar-engine"
+SERVER_BINARY="$APP_HELPERS/crossbar-server"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 SIGN_ENTITLEMENTS="$ROOT_DIR/script/CrossBar.local.entitlements.plist"
 
@@ -70,6 +71,9 @@ fi
 
 echo "==> building the usage engine"
 BUILT_ENGINE="$("$ROOT_DIR/script/build_engine.sh")"
+
+echo "==> building the phone page and its server"
+BUILT_SERVER="$("$ROOT_DIR/script/build_server.sh")"
 
 echo "==> swift build ($CONFIG${RELEASE_VERSION:+, universal})"
 swift build "${BUILD_ARGS[@]}"
@@ -94,6 +98,7 @@ cp "$BUILD_CLI_BINARY" "$CLI_BINARY"
 chmod +x "$APP_BINARY"
 chmod +x "$CLI_BINARY"
 cp "$BUILT_ENGINE" "$ENGINE_BINARY"
+cp "$BUILT_SERVER" "$SERVER_BINARY"
 # Sparkle is linked by the app only; ditto keeps the framework's symlinks.
 ditto "$BUILD_DIR/Sparkle.framework" "$APP_FRAMEWORKS/Sparkle.framework"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_BINARY"
@@ -214,6 +219,7 @@ SPARKLE="$APP_FRAMEWORKS/Sparkle.framework/Versions/B"
 "${SIGN[@]}" "$SPARKLE/Updater.app" >/dev/null
 "${SIGN[@]}" "$APP_FRAMEWORKS/Sparkle.framework" >/dev/null
 "${SIGN[@]}" "$ENGINE_BINARY" >/dev/null
+"${SIGN[@]}" "$SERVER_BINARY" >/dev/null
 "${SIGN[@]}" "$CLI_BINARY" >/dev/null
 "${APP_SIGN[@]}" "$APP_BUNDLE" >/dev/null
 /usr/bin/codesign --verify --strict --deep "$APP_BUNDLE"

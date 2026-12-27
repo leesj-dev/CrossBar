@@ -28,6 +28,8 @@ final class WidgetDataStore {
     var lastRefreshAt: Date?
 
     private(set) var backoffs: [String: RefreshBackoff] = [:]
+    /// Called when a reading, a failure or the list of accounts changed.
+    @ObservationIgnored var didChange: (@MainActor () -> Void)?
 
     var meterStyle: WidgetDisplayMode {
         didSet { defaults.set(meterStyle.rawValue, forKey: Self.meterStyleKey) }
@@ -109,6 +111,7 @@ final class WidgetDataStore {
         snapshots = next
         if removed { cache.save(next) }
         backoffs = backoffs.filter { ids.contains($0.key) }
+        didChange?()
     }
 
     /// `maxAge` replaces the Refresh Every interval as the age below which a shown snapshot is kept.
@@ -261,12 +264,14 @@ final class WidgetDataStore {
             guard let updated = read, providersByID[id] === provider, snapshots[id] == snapshot else { continue }
             snapshots[id] = updated
             cache.save(snapshots)
+            didChange?()
         }
     }
 
     private func recordFailure(_ failure: RefreshFailure, providerID: String) -> RefreshOutcome {
         let backoff = RefreshBackoff.after(failure, previous: backoffs[providerID], now: now())
         backoffs[providerID] = backoff
+        didChange?()
         let wait = Int(backoff.retryAt.timeIntervalSince(now()))
         let retry = providersByID[providerID]?.provider.kind.refreshesAutomatically == true ? " Next try in \(wait)s." : ""
         AppLog.warn(.refresh, "\(providerID) failed: \(failure.message)\(retry)")
@@ -290,6 +295,7 @@ final class WidgetDataStore {
         backoffs[providerID] = nil
         snapshots[providerID] = snapshot
         cache.save(snapshots)
+        didChange?()
     }
 
     func errorMessage(for providerID: String) -> String? {

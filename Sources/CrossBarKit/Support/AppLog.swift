@@ -11,6 +11,8 @@ enum LogTag: String, Sendable {
     case statusItem = "statusitem"
     case lifecycle
     case notifications
+    /// The history service, the phone page and its Tailscale address.
+    case link
 
     static func plugin(_ id: String) -> String { "plugin:\(id)" }
     static func auth(_ id: String) -> String { "auth:\(id)" }

@@ -62,10 +62,19 @@ let package = Package(
             ]
         ),
         .target(
+            name: "CrossBarLink",
+            dependencies: ["CrossBarSeats"],
+            path: "Sources/CrossBarLink",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .target(
             name: "CrossBarKit",
             dependencies: [
                 "CrossBarUsage",
                 "CrossBarSeats",
+                "CrossBarLink",
                 "CrossBarSessions",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts")
             ],
@@ -130,8 +139,16 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "CrossBarLinkTests",
+            dependencies: ["CrossBarLink", "CrossBarSeats"],
+            path: "Tests/CrossBarLinkTests",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
             name: "CrossBarKitTests",
-            dependencies: ["CrossBarKit", "CrossBarSeats", "CrossBarSessions"],
+            dependencies: ["CrossBarKit", "CrossBarSeats", "CrossBarSessions", "CrossBarLink"],
             path: "Tests/CrossBarKitTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6)

@@ -77,6 +77,7 @@ CrossBar는 하루에 한 번 업데이트를 확인하고, 설치하기 전에 
 
 - Xcode 26 (Swift 6.2 툴체인과, 앱 아이콘을 컴파일하는 `actool`이 필요합니다)
 - [rustup](https://rustup.rs)으로 설치한 Rust (`brew install rustup`). 빌드할 때 `engine/rust-toolchain.toml`에 지정된 툴체인을 사용합니다.
+- [Node.js](https://nodejs.org) 22, 24, 26 중 하나의 최근 버전 (`brew install node`). 휴대폰용 페이지를 빌드할 때 사용합니다.
 
 ```sh
 git clone https://github.com/leesj-dev/CrossBar.git
@@ -123,7 +124,7 @@ open dist/release/CrossBar-*.dmg
 
 ### Settings
 
-General(Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, 화면 모드), Display, Alerts(Warning, Critical, Burning Fast, Use It or Lose It), Advanced(Privacy Mode, 업데이트, 명령줄 도구, 로그 수준)로 구성되어 있습니다.
+General(Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, 화면 모드), Display, Alerts(Warning, Critical, Burning Fast, Use It or Lose It), Devices([휴대폰 페이지](#휴대폰-페이지)와 한도 기록), Advanced(Privacy Mode, 업데이트, 명령줄 도구, 로그 수준)로 구성되어 있습니다.
 
 ## 지원하는 도구
 
@@ -213,6 +214,22 @@ CrossBar는 이 Mac의 Claude 앱, Claude Code, Codex, Antigravity가 로그인�
 - Codex의 Log Out과 `codex login`은 지금의 로그인을 서버에서 끝냅니다. CrossBar를 거치지 않고 Codex의 계정이 바뀌거나 없어지면, 이전 계정의 사본은 더 이상 선택지로 보여 주지 않습니다. 계정을 바꿀 때는 앱을 종료하기 전에 사본이 아직 유효한지도 ChatGPT에 확인합니다. 사용 한도를 읽을 때와 같은 요청을 쓰며, 사본의 토큰은 갱신하지 않습니다. 유효하지 않다는 답이 분명하면 바꾸지 않고, 5초 안에 답이 없으면 그대로 진행합니다. 끝난 사본도 지우지는 않지만, 그 계정을 쓰려면 다시 로그인해야 합니다.
 - Antigravity 앱과 `agy`는 로그인 하나를 함께 씁니다. 앱은 종료했다가 다시 열고, `agy`나 Antigravity 편집기가 실행 중이면 바꾸지 않습니다.
 
+## 휴대폰 페이지
+
+휴대폰에서 모든 계정의 사용 한도와 최근 몇 주간의 변화, 한도를 쓰는 속도를 볼 수 있는 페이지입니다. 허용한 휴대폰에서는 이 Mac의 앱이 쓰는 계정도 바꿀 수 있습니다. 기본으로 꺼져 있으며, 쓰려면 Mac과 휴대폰 모두에 [Tailscale](https://tailscale.com)이 있어야 합니다. Tailscale의 DNS 설정에서 MagicDNS와 HTTPS Certificates도 켜야 합니다.
+
+1. **Settings → Devices → Phone Page**를 켭니다. Tailscale로 페이지가 열리면 그 자리에 주소가 나타납니다.
+2. **Add Phone…** 을 누르고, 이 휴대폰에서 계정을 바꿀 수 있게 할지 정한 다음 **Create Code**를 누릅니다.
+3. 휴대폰으로 QR 코드를 찍고 Connect를 누릅니다. 홈 화면에 두고 쓰려면 먼저 홈 화면에 추가한 뒤 거기에서 코드를 입력하세요. Safari와 홈 화면의 페이지는 연결 정보를 공유하지 않습니다.
+
+- 주소는 Tailscale로 이 Mac에 접속할 수 있는 기기에서만 열리고, 코드로 연결한 휴대폰에서만 한도를 볼 수 있습니다. 코드는 10분 동안 한 번만 쓸 수 있으며, 다섯 번 틀리면 무효가 됩니다.
+- 페이지는 CrossBar가 실행 중이고 Mac이 깨어 있는 동안 열립니다. 기능을 끄거나 CrossBar를 종료하면 닫힙니다.
+- **Phones**에는 연결된 휴대폰이 나옵니다. 옆의 메뉴에서 계정을 바꿀 수 있는지를 정하거나 휴대폰을 제거합니다.
+- 계정을 바꿀 때는 [Accounts 탭](#앱이-쓰는-계정-바꾸기)과 같은 규칙을 따릅니다. 앱을 종료했다가 다시 열어야 하면 휴대폰에서 먼저 묻습니다. 로그인은 Mac에서만 할 수 있습니다.
+- 한도를 쓰는 속도는 이 Mac의 비용만으로 계산하므로, 다른 Mac에서도 작업하는 동안에는 실제보다 낮게 나옵니다.
+
+같은 곳의 **Record Limit History**는 페이지 없이 한도 기록만 남깁니다. 페이지에는 이 기록이 필요하므로, 페이지를 켜 두면 항상 함께 기록합니다. 기록은 `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`에 저장됩니다.
+
 ## 명령줄 도구
 
 **Settings → Advanced → Terminal Helper → Install…** 을 누르면 명령줄 도구가 `crossbar`로 설치됩니다.
@@ -241,6 +258,7 @@ crossbar switch [account]
 - 코딩 도구의 기록은 Mac 안에서만 읽으며, 업로드하지 않습니다.
 - 단가를 가져올 때는 공개된 가격표만 내려받으며, 사용자에 대한 정보는 보내지 않습니다.
 - 업데이트를 확인할 때는 GitHub에서 appcast를 내려받습니다. Sparkle의 시스템 프로필은 보내지 않습니다.
+- 휴대폰 페이지는 기본으로 꺼져 있습니다. 켜면 휴대폰이 Tailscale을 통해 이 Mac에서 한도, 계정 이름, 요금제를 암호화된 연결로 직접 읽습니다. 로그인 정보와 이메일 주소는 보내지 않습니다. 단, 계정 이름을 이메일 주소로 지었다면 그 이름은 그대로 보입니다.
 - 계정 로그인 정보는 macOS 키체인에 보관합니다. 단, Antigravity 계정의 로그인 정보는 Antigravity CLI가 보관합니다. 계정을 바꾸기 위해 보관하는 Claude Code·Codex·Antigravity 로그인도 키체인에 둡니다. Claude 앱의 것은 앱 자체의 키로 암호화된 상태 그대로, 본인만 읽을 수 있는 파일에 둡니다.
 - Privacy Mode를 켜면 화면이 캡처되는 동안 사용량과 계정 이름을 가립니다.
 

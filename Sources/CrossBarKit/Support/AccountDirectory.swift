@@ -20,6 +20,11 @@ public struct AccountEntry: Equatable, Sendable {
 
 /// CrossBar's accounts and their keys, read from the app's settings.
 public enum AccountDirectory {
+    /// What names this Mac in the limit history. Nil until the app has run once.
+    public static func macID(_ defaults: UserDefaults) -> String? {
+        defaults.string(forKey: AccountKeyStore.macIDKey)?.lowercased()
+    }
+
     /// In the app's order.
     @MainActor
     public static func read(_ defaults: UserDefaults) -> [AccountEntry] {

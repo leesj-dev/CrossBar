@@ -25,9 +25,12 @@ final class AppContainer {
     let accountKeys: AccountKeyStore
     /// Which account each app on this Mac is signed in to, and the changes between them.
     let seats: SeatStore
+    /// The limit history and the phone page.
+    let link: LinkStore
     /// Nil in a development build, which has no appcast.
     let updater: (any AppUpdating)?
     private(set) var isRefreshingNow = false
+    @ObservationIgnored private var bridge: LinkBridge?
     @ObservationIgnored private var providers: [ProviderRuntime]
     @ObservationIgnored private let makeRuntimes: RuntimeFactory
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -38,7 +41,8 @@ final class AppContainer {
     @ObservationIgnored private let claudeSessions: ClaudeSessions
     @ObservationIgnored private let quotaNotifications = QuotaNotificationEvaluator()
 
-    /// `seats` has no default, so a container made without one can't reach this Mac's sign-ins by accident.
+    /// `seats` has no default, so a container made without one can't reach this Mac's sign-ins by accident. Without a
+    /// `link` no server is started.
     init(
         accounts: AccountStore = AccountStore(),
         defaults: UserDefaults = .standard,
@@ -49,6 +53,7 @@ final class AppContainer {
         runtimeFactory: RuntimeFactory? = nil,
         sessionSync: SessionSyncStore? = nil,
         sessionList: SessionListStore? = nil,
+        link: LinkStore? = nil,
         updater: (any AppUpdating)? = nil
     ) {
         self.accounts = accounts
@@ -86,7 +91,9 @@ final class AppContainer {
         let accountKeys = AccountKeyStore(defaults: defaults)
         self.accountKeys = accountKeys
         self.seats = SeatStore(controller: seats, keys: accountKeys, defaults: defaults, prepare: prepareSeats)
+        self.link = link ?? LinkStore(defaults: defaults)
         self.updater = updater
+        bridge = LinkBridge(container: self)
         accounts.didChange = { [weak self] in self?.syncAccounts() }
     }
 
@@ -276,6 +283,7 @@ final class AppContainer {
         Task { await sessionList.reload() }
         seats.start()
         updateAccountKeys()
+        link.start(macID: accountKeys.macID)
         runRefreshLoop(from: .launch)
     }
 
@@ -359,5 +367,6 @@ final class AppContainer {
             Task { await dataStore.refresh(providerID: runtime.provider.id, force: true) }
         }
         updateAccountKeys()
+        bridge?.accountsChanged()
     }
 }

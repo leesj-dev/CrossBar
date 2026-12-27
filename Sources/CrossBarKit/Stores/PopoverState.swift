@@ -15,13 +15,14 @@ enum PopoverScreen: Hashable, Sendable {
 }
 
 enum SettingsTab: Hashable, Sendable, CaseIterable {
-    case general, display, alerts, advanced
+    case general, display, alerts, devices, advanced
 
     var title: String {
         switch self {
         case .general: "General"
         case .display: "Display"
         case .alerts: "Alerts"
+        case .devices: "Devices"
         case .advanced: "Advanced"
         }
     }
@@ -31,6 +32,7 @@ enum SettingsTab: Hashable, Sendable, CaseIterable {
         case .general: "gearshape"
         case .display: "macwindow"
         case .alerts: "bell"
+        case .devices: "iphone"
         case .advanced: "terminal"
         }
     }
