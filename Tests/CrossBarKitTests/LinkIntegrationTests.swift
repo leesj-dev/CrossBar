@@ -55,7 +55,7 @@ final class LinkIntegrationTests: XCTestCase {
         let program = ServerProgram(locate: { URL(fileURLWithPath: path) }, dataFolder: folder)
         let tailscale = FakeTailscale()
 
-        let work = AccountsFixture.Entry(kind: .claude, label: "Work", plan: "Max 5x", used: (42, 31), windows: (18_000, 604_800))
+        let work = AccountsFixture.Entry(kind: .claude, label: "Work", plan: "Max", used: (42, 31), windows: (18_000, 604_800))
         let home = AccountsFixture.Entry(kind: .claude, label: "Personal", used: (5, 12))
         let app = FakeSeat(.claudeApp, current: work.key, saved: [work.key, home.key])
         app.set { $0.runningSessions = 2 }

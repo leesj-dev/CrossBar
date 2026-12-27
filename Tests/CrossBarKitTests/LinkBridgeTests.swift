@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class LinkBridgeTests: XCTestCase {
     private typealias Entry = AccountsFixture.Entry
-    private let work = Entry(kind: .claude, label: "Work", plan: "Max 5x", used: (42, 31))
+    private let work = Entry(kind: .claude, label: "Work", plan: "Max", used: (42, 31))
     private let home = Entry(kind: .claude, label: "Personal", used: nil, problem: "Sign in as someone@example.com again.")
     private let codex = Entry(kind: .codex, label: "Team", used: (10, 20))
 
@@ -63,7 +63,7 @@ final class LinkBridgeTests: XCTestCase {
         XCTAssertEqual(accounts.map { $0["name"] as? String }, ["Work", "Personal", "Team"])
         XCTAssertEqual(accounts.map { $0["provider_name"] as? String }, ["Claude", "Claude", "ChatGPT"])
         XCTAssertEqual(accounts[0]["key"] as? String, work.key.rawValue)
-        XCTAssertEqual(accounts[0]["plan"] as? String, "Max 5x")
+        XCTAssertEqual(accounts[0]["plan"] as? String, "Max")
         let snapshot = try XCTUnwrap(test.fixture.container.dataStore.snapshots[test.fixture.cardIDs[0]])
         XCTAssertEqual(accounts[0]["fetched_at"] as? Int, Int(snapshot.refreshedAt.timeIntervalSince1970))
         XCTAssertEqual(accounts[0]["expires_at"] as? Int, Int(snapshot.staleAt.timeIntervalSince1970))

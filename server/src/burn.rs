@@ -64,8 +64,8 @@ fn promotion_at(promotions: &[&Promotion], time: i64) -> Option<usize> {
 fn multiples(provider: &str, plan: &str) -> Option<(f64, f64)> {
     Some(match (provider, plan) {
         ("claude", "Pro") => (1.0, 1.0),
-        ("claude", "Max" | "Max 5x") => (5.0, 5.0),
-        ("claude", "Max 20x" | "Ultra") => (0.0, 10.0),
+        ("claude", "Max") => (5.0, 5.0),
+        ("claude", "Ultra") => (0.0, 10.0),
         ("claude", "Team") => (1.25, 1.0),
         ("claude", "Team 5x") => (6.25, 5.0),
         ("codex", "Plus" | "Team" | "Standard") => (1.0, 1.0),

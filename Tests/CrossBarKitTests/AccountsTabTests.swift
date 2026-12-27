@@ -7,7 +7,7 @@ import XCTest
 
 @MainActor
 final class AccountsTabTests: QuietWindowTestCase {
-    private let personal = AccountsFixture.Entry(kind: .claude, label: "personal@example.com", plan: "Max 20x")
+    private let personal = AccountsFixture.Entry(kind: .claude, label: "personal@example.com", plan: "Ultra")
     private let work = AccountsFixture.Entry(kind: .claude, label: "Work", plan: "Pro", used: (58, 10))
     private let chat = AccountsFixture.Entry(kind: .codex, label: "chat@example.com", plan: "Plus")
 

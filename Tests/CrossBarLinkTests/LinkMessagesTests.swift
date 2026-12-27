@@ -36,7 +36,7 @@ final class LinkMessagesTests: XCTestCase {
         let router = AccountKey(rawValue: "openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001")
         try assertWritten(.limits([
             LinkAccount(
-                key: work, provider: "claude", providerName: "Claude", name: "Work", plan: "Max 5x", fetchedAt: 1_798_340_400,
+                key: work, provider: "claude", providerName: "Claude", name: "Work", plan: "Max", fetchedAt: 1_798_340_400,
                 expiresAt: 1_798_341_000, resources: ["session": session]),
             LinkAccount(
                 key: personal, provider: "claude", providerName: "Claude", name: "Personal", problem: "Sign in again to read usage."),
@@ -45,7 +45,7 @@ final class LinkMessagesTests: XCTestCase {
                 expiresAt: 1_798_341_000, resources: ["balance": balance])
         ]), """
             {"type":"limits","accounts":[
-              {"key":"claude:0123456789abcdef","provider":"claude","provider_name":"Claude","name":"Work","plan":"Max 5x",
+              {"key":"claude:0123456789abcdef","provider":"claude","provider_name":"Claude","name":"Work","plan":"Max",
                "fetched_at":1798340400,"expires_at":1798341000,
                "resources":{
                  "session":{"kind":"consumption","unit":"percent","used":42,"limit":100,"remaining":58,"utilization":0.42,"resetsAt":"2026-12-27T07:00:00.000Z","windowSeconds":18000}}},

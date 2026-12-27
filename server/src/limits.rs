@@ -594,7 +594,7 @@ mod tests {
                 limit: 100.0,
                 resets_at: Some(t("2026-12-30T00:00Z")),
                 window_seconds: Some(WEEK),
-                plan: Some("Max 5x".into())
+                plan: Some("Max".into())
             }]
         );
         let series: i64 = db
@@ -603,10 +603,10 @@ mod tests {
             .unwrap();
         assert_eq!(series, 2, "a balance is not stored");
 
-        accounts[0].plan = Some("Max 20x".into());
+        accounts[0].plan = Some("Ultra".into());
         record(&mut db, "m", &accounts).unwrap();
         assert_eq!(stored(&db, "weekly").len(), 1);
-        assert_eq!(stored(&db, "weekly")[0].plan.as_deref(), Some("Max 20x"));
+        assert_eq!(stored(&db, "weekly")[0].plan.as_deref(), Some("Ultra"));
     }
 
     #[test]

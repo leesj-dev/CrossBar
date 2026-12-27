@@ -185,7 +185,7 @@ class App:
                             'effect': 'immediate'}}
         start = int(time.time()) // STEP * STEP - 28 * 24 * HOUR
         self.limits = [
-            Limits(WORK, 'Claude', 'Work', 'Max 5x', ('session', 'weekly'), 9, 0.9, start),
+            Limits(WORK, 'Claude', 'Work', 'Max', ('session', 'weekly'), 9, 0.9, start),
             Limits(PERSONAL, 'Claude', 'Personal', 'Pro', ('session', 'weekly'), 5, 0.18, start),
             Limits(CHATGPT, 'ChatGPT', 'ChatGPT', 'Plus', ('session', 'weekly'), 7, 0.25, start),
             Limits(ANTIGRAVITY, 'Antigravity', 'Antigravity', 'Pro', ('geminiSession', 'geminiWeekly'), 4, 0,

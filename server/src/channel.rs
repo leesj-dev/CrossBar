@@ -265,7 +265,7 @@ pub mod tests {
     }
 
     pub const LIMITS: &str = r#"{"type":"limits","accounts":[
-  {"key":"claude:0123456789abcdef","provider":"claude","provider_name":"Claude","name":"Work","plan":"Max 5x",
+  {"key":"claude:0123456789abcdef","provider":"claude","provider_name":"Claude","name":"Work","plan":"Max",
    "fetched_at":1798340400,"expires_at":1798341000,
    "resources":{
      "session":{"kind":"consumption","unit":"percent","used":42,"limit":100,"remaining":58,"utilization":0.42,"resetsAt":"2026-12-27T07:00:00.000Z","windowSeconds":18000},

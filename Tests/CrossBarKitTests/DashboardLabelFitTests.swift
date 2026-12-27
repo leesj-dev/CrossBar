@@ -30,7 +30,7 @@ final class DashboardLabelFitTests: XCTestCase {
 
     func testLongAccountNameLeavesThePlanReadable() throws {
         let width = PanelMetrics.width - 2 * PanelMetrics.margin - 2 * DashboardGrid.cardPadding
-        let plan = "Max 20x"
+        let plan = "Team 5x"
         let planTextWidth = NSHostingView(rootView: Text(plan).font(DashboardGrid.planFont).fixedSize()).fittingSize.width
         func planInk(beside label: String) throws -> Int {
             let provider = Provider(id: "claude", kind: .claude, accountLabel: label)

@@ -96,7 +96,7 @@ export function mockLimits(refreshes: number): Limits {
           session: percent(Math.min(100, 42 + 3 * refreshes), FIVE_HOURS, 1.2 * HOUR),
           weekly: percent(76, WEEK, 3.3 * DAY, 6),
         },
-        { plan: "Max 5x" },
+        { plan: "Max" },
       ),
       account(
         CLAUDE_PERSONAL,

@@ -1783,7 +1783,7 @@ pub mod tests {
         assert_eq!(
             got,
             json!({"refreshing":false,"updated_at":"2026-12-27T03:00:01Z","accounts":[
-              {"account_id":"claude:0123456789abcdef","provider_kind":"claude","provider_name":"Claude","display_name":"Work","plan":"Max 5x",
+              {"account_id":"claude:0123456789abcdef","provider_kind":"claude","provider_name":"Claude","display_name":"Work","plan":"Max",
                "fetched_at":"2026-12-27T03:00:00Z","stale":false,
                "resources":{"session":resource(42, 58, 0.42, "2026-12-27T07:00:00.000Z", 18000),"weekly":weekly}},
               {"account_id":"claude:fedcba9876543210","provider_kind":"claude","provider_name":"Claude","display_name":"Personal","stale":false,"problem":"Sign in again to read usage.","resources":{}},

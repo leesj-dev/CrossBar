@@ -39,7 +39,7 @@ final class ClaudeResetGrantsTests: XCTestCase {
         ])
     }
 
-    /// A Max 20x login on Nov 10: one Weekly grant Anthropic spends
+    /// An Ultra login on Nov 10: one Weekly grant Anthropic spends
     /// next, then three Fable launch grants that say `type: "full"`.
     private nonisolated static let maxLogin = """
     { "cedar_ember": { "eligible": true, "at_limit": false, "exhausted": [], "next_grant_id": "free_reset_oct_2026",

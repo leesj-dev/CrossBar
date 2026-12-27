@@ -518,7 +518,7 @@ pub mod tests {
             changes,
             "the same reading is not written again"
         );
-        reading.plan = Some("Max 5x".into());
+        reading.plan = Some("Max".into());
         assert!(!store(&reading, OnConflict::Keep));
         assert_eq!(
             db.samples("claude:a", "weekly", 0, i64::MAX).unwrap()[0].plan,
