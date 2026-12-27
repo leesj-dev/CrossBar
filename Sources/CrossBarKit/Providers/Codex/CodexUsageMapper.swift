@@ -242,8 +242,11 @@ enum CodexUsageMapper {
             return "Pro 200"
         case "promax":
             return "Pro 500"
+        // ChatGPT Business seats. The API still calls a standard seat "team".
+        case "team":
+            return "Standard"
         case "self_serve_business_prolite":
-            return "Business Premium"
+            return "Premium"
         default:
             return raw.titleCased(separator: { $0 == "_" })
         }
