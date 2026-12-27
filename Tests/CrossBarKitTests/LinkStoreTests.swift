@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class LinkStoreTests: XCTestCase {
-    private let origin = "https://test-mac.example.ts.net:8444"
+    private let origin = "https://test-mac.example.ts.net:8443"
     private let iPhone = #"{"id":"d1","name":"iPhone","can_change":false,"created_at":1798340000,"last_seen_at":1798340400}"#
 
     private func make() -> (store: LinkStore, servers: FakeServers, defaults: UserDefaults) {
@@ -53,7 +53,7 @@ final class LinkStoreTests: XCTestCase {
         XCTAssertEqual(servers.all.count, 2)
         XCTAssertTrue(servers.all[0].hasEnded)
         XCTAssertEqual(servers.current?.last("publish")?["origin"] as? String, origin)
-        XCTAssertEqual(defaults.integer(forKey: "crossbar.link.servePort"), 8_444)
+        XCTAssertEqual(defaults.integer(forKey: "crossbar.link.servePort"), 8_443)
 
         // The phone page records already, so the other switch starts nothing.
         store.recordsHistory = false

@@ -81,8 +81,8 @@ final class LinkMessagesTests: XCTestCase {
         try assertWritten(
             .costs(["claude": [LinkCost(start: 1_798_339_800, dollars: 0.4125), LinkCost(start: 1_798_340_400, dollars: 1.02)], "codex": []]),
             #"{"type":"costs","costs":{"claude":[[1798339800,0.4125],[1798340400,1.02]],"codex":[]}}"#)
-        try assertWritten(.publish(origin: "https://test-mac.example.ts.net:8444"),
-                          #"{"type":"publish","origin":"https://test-mac.example.ts.net:8444"}"#)
+        try assertWritten(.publish(origin: "https://test-mac.example.ts.net:8443"),
+                          #"{"type":"publish","origin":"https://test-mac.example.ts.net:8443"}"#)
         try assertWritten(.publish(origin: nil), #"{"type":"publish","origin":null}"#)
         try assertWritten(.pairStart(.phone(canChange: false)), #"{"type":"pair_start","can_change":false}"#)
         try assertWritten(.pairStart(.mac), #"{"type":"pair_start","mac":true}"#)

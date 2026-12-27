@@ -60,7 +60,7 @@ private final class FakeMain: MacTransport {
 
 @MainActor
 final class MainMacLinkTests: XCTestCase {
-    private let origin = "https://mini.example.ts.net:8444"
+    private let origin = "https://mini.example.ts.net:8443"
     private let id = "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b01"
     private let account = AccountKey(rawValue: "codex:b")
     private var main = FakeMain()
@@ -79,10 +79,10 @@ final class MainMacLinkTests: XCTestCase {
     // MARK: Connecting
 
     func testOnlyALinkFromCrossBarIsRead() {
-        XCTAssertEqual(MainMacInvitation(" https://Mini.example.ts.net:8444/#7K3M-Q9TD\n"), MainMacInvitation(origin: origin, code: "7K3M-Q9TD"))
+        XCTAssertEqual(MainMacInvitation(" https://Mini.example.ts.net:8443/#7K3M-Q9TD\n"), MainMacInvitation(origin: origin, code: "7K3M-Q9TD"))
         XCTAssertEqual(MainMacInvitation("https://mini.example.ts.net#A")?.origin, "https://mini.example.ts.net")
         for text in [
-            "", "7K3M-Q9TD", "http://mini.example.ts.net:8444/#7K3M", "https://mini.example.ts.net:8444/", "https://a@mini.example.ts.net/#A",
+            "", "7K3M-Q9TD", "http://mini.example.ts.net:8443/#7K3M", "https://mini.example.ts.net:8443/", "https://a@mini.example.ts.net/#A",
             "https://mini.example.ts.net/page#A", "https://mini.example.ts.net/?a=b#A", "https:///#A", "file:///x#A",
             "https://mini.example.ts.net/#\(String(repeating: "A", count: 21))"
         ] {

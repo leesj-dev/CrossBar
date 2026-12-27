@@ -73,7 +73,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
     func testAddingAPhone() async throws {
         let tab = make()
         tab.link.servesPhone = true
-        try await waitFor("https://test-mac.example.ts.net:8444", in: tab)
+        try await waitFor("https://test-mac.example.ts.net:8443", in: tab)
         try press("Add Phone…", in: tab)
         try await waitFor("Can change accounts", in: tab)
         try press("Create Code", in: tab)
@@ -98,7 +98,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         try await waitUntil { tab.servers.current?.last("pair_start")?["mac"] as? Bool == true }
 
         tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":4000000000}"#)
-        try await waitFor("https://test-mac.example.ts.net:8444/#7K3M-Q9TD", in: tab)
+        try await waitFor("https://test-mac.example.ts.net:8443/#7K3M-Q9TD", in: tab)
         tab.servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
         tab.servers.current?.say(#"{"type":"devices","devices":[{"id":"a","name":"MacBook Pro","can_change":false,"mac":"m2","created_at":2,"last_seen_at":2}]}"#)
         try await waitUntil { self.accessibleButton("Remove MacBook Pro", in: tab.host) != nil }
@@ -110,12 +110,12 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let tab = make(main: main)
         try await waitUntil { self.accessibleButton("Connect to Another Mac…", in: tab.host) != nil }
         try press("Connect to Another Mac…", in: tab)
-        tab.link.typedLink = "https://mac-mini.example.ts.net:8444"
+        tab.link.typedLink = "https://mac-mini.example.ts.net:8443"
         try await waitUntil { self.accessibleButton("Connect", in: tab.host)?.value(forKey: "isAccessibilityEnabled") as? Bool == true }
         try press("Connect", in: tab)
         try await waitFor("This isn't a link from CrossBar. On the other Mac, go to Settings > Devices and click Add Mac.", in: tab)
 
-        tab.link.typedLink = "https://mac-mini.example.ts.net:8444/#7K3M-Q9TD"
+        tab.link.typedLink = "https://mac-mini.example.ts.net:8443/#7K3M-Q9TD"
         try press("Connect", in: tab)
         try await waitFor("Connected to Mac mini", in: tab)
         XCTAssertNotNil(accessibleButton("Disconnect…", in: tab.host))
@@ -169,7 +169,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
     }
 
     func testTheQRCodeHoldsTheLink() throws {
-        let link = "https://test-mac.example.ts.net:8444/#7K3M-Q9TD"
+        let link = "https://test-mac.example.ts.net:8443/#7K3M-Q9TD"
         let image = CIImage(cgImage: try XCTUnwrap(QRCode.image(link)))
         let padded = image.composited(over: CIImage(color: .white).cropped(to: image.extent.insetBy(dx: -60, dy: -60)))
         let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])

@@ -64,8 +64,8 @@ struct TailscaleServices: Decodable, Equatable {
         sessions.contains { $0.Web?["\(host):\(port)"]?.Handlers?["/"]?.Proxy == target }
     }
 
-    /// Tailscale opens only 443, 8443 and 10000 to the internet, so an address here can't become public by mistake.
-    static let ports = 8444...8453
+    /// Tailscale can also open 8443 to the internet. A port it has opened counts as used, so the page never gets it.
+    static let ports = 8443...8452
 
     /// The port the phones know, or the first free one when they know none. Nil when it is taken.
     func port(saved: Int?) -> Int? {

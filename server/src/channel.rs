@@ -296,7 +296,7 @@ pub mod tests {
             matches!(read(costs), Incoming::Costs { costs } if costs["claude"][1] == (1798340400, 1.02))
         );
         assert!(matches!(
-            read(r#"{"type":"publish","origin":"https://test-mac.example.ts.net:8444"}"#),
+            read(r#"{"type":"publish","origin":"https://test-mac.example.ts.net:8443"}"#),
             Incoming::Publish { origin: Some(_) }
         ));
         assert!(matches!(

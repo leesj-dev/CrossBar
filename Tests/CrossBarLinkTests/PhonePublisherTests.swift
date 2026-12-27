@@ -94,17 +94,17 @@ final class PhonePublisherTests: XCTestCase {
 
     func testItPublishesOnAFreePortAndKeepsIt() async throws {
         let tailscale = FakeTailscale()
-        tailscale.state.change { $0.others[8_444] = "http://127.0.0.1:9" }
+        tailscale.state.change { $0.others[8_443] = "http://127.0.0.1:9" }
         let publisher = make(tailscale)
         publisher.publish(port: 5_000)
-        try await waitUntil { publisher.address == .working("https://test-mac.example.ts.net:8445") }
-        XCTAssertEqual(saved, 8_445)
+        try await waitUntil { publisher.address == .working("https://test-mac.example.ts.net:8444") }
+        XCTAssertEqual(saved, 8_444)
         XCTAssertEqual(tailscale.state.value.runs.map(\.target), ["http://127.0.0.1:5000"])
 
         // The server started over on another port of its own.
         publisher.publish(port: 5_001)
         XCTAssertEqual(publisher.address, .connecting)
-        try await waitUntil { publisher.address == .working("https://test-mac.example.ts.net:8445") }
+        try await waitUntil { publisher.address == .working("https://test-mac.example.ts.net:8444") }
         let runs = tailscale.state.value.runs
         XCTAssertEqual(runs.map(\.target), ["http://127.0.0.1:5000", "http://127.0.0.1:5001"])
         XCTAssertTrue(runs[0].run.hasEnded)
@@ -117,15 +117,15 @@ final class PhonePublisherTests: XCTestCase {
 
     func testAPortTheUserKnowsIsNotReplacedByItself() async throws {
         let tailscale = FakeTailscale()
-        tailscale.state.change { $0.others[8_446] = "http://127.0.0.1:9" }
-        saved = 8_446
+        tailscale.state.change { $0.others[8_445] = "http://127.0.0.1:9" }
+        saved = 8_445
         let publisher = make(tailscale)
         publisher.publish(port: 5_000)
         try await waitUntil { publisher.address == .portTaken }
         XCTAssertTrue(tailscale.state.value.runs.isEmpty)
         publisher.useAnotherPort()
-        try await waitUntil { publisher.address == .working("https://test-mac.example.ts.net:8444") }
-        XCTAssertEqual(saved, 8_444)
+        try await waitUntil { publisher.address == .working("https://test-mac.example.ts.net:8443") }
+        XCTAssertEqual(saved, 8_443)
     }
 
     func testUnreadableServicesAndAnAddressThatDoesNotAppearAreFailures() async throws {
@@ -143,7 +143,7 @@ final class PhonePublisherTests: XCTestCase {
         try await waitUntil { second.address == .failed && silent.state.value.runs.first?.run.hasEnded == true }
         XCTAssertNil(saved, "a port that never worked isn't kept")
         silent.state.change { $0.publishes = true }
-        try await waitUntil { second.address == .working("https://test-mac.example.ts.net:8444") }
+        try await waitUntil { second.address == .working("https://test-mac.example.ts.net:8443") }
     }
 
     func testItComesBackWhenTheCommandEndsOrTheAddressIsGone() async throws {
@@ -151,7 +151,7 @@ final class PhonePublisherTests: XCTestCase {
         let publisher = make(tailscale)
         var seen: [PhoneAddress] = []
         publisher.didChange = { seen.append(publisher.address) }
-        let working = PhoneAddress.working("https://test-mac.example.ts.net:8444")
+        let working = PhoneAddress.working("https://test-mac.example.ts.net:8443")
         publisher.publish(port: 5_000)
         try await waitUntil { publisher.address == working }
         tailscale.state.value.runs[0].run.end(1)
@@ -173,23 +173,23 @@ final class PhonePublisherTests: XCTestCase {
 
     func testPortsInUseAreNeverChosen() throws {
         let text = """
-            {"TCP":{"443":{"HTTPS":true},"8444":{"TCPForward":"127.0.0.1:1"}},
-             "Web":{"test-mac.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}},"test-mac.example.ts.net:8447":{"Handlers":{"/":{"Path":"/x"}}}},
-             "AllowFunnel":{"test-mac.example.ts.net:8446":true},
-             "Foreground":{"abc":{"TCP":{"8445":{"HTTPS":true}},"Web":{"test-mac.example.ts.net:8445":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}}}}}
+            {"TCP":{"443":{"HTTPS":true},"8443":{"TCPForward":"127.0.0.1:1"}},
+             "Web":{"test-mac.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}},"test-mac.example.ts.net:8446":{"Handlers":{"/":{"Path":"/x"}}}},
+             "AllowFunnel":{"test-mac.example.ts.net:8445":true},
+             "Foreground":{"abc":{"TCP":{"8444":{"HTTPS":true}},"Web":{"test-mac.example.ts.net:8444":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}}}}}
             """
         let services = try JSONDecoder().decode(TailscaleServices.self, from: Data(text.utf8))
-        XCTAssertEqual(services.usedPorts, [443, 8_444, 8_445, 8_446, 8_447])
-        XCTAssertEqual(services.port(saved: nil), 8_448)
-        XCTAssertNil(services.port(saved: 8_446))
-        XCTAssertEqual(services.port(saved: 8_450), 8_450)
-        XCTAssertEqual(services.port(saved: 443), 8_448, "a port outside the range is never used")
-        XCTAssertTrue(services.leads(from: "test-mac.example.ts.net", port: 8_445, to: "http://127.0.0.1:5000"))
-        XCTAssertFalse(services.leads(from: "test-mac.example.ts.net", port: 8_445, to: "http://127.0.0.1:5001"))
+        XCTAssertEqual(services.usedPorts, [443, 8_443, 8_444, 8_445, 8_446])
+        XCTAssertEqual(services.port(saved: nil), 8_447)
+        XCTAssertNil(services.port(saved: 8_445))
+        XCTAssertEqual(services.port(saved: 8_449), 8_449)
+        XCTAssertEqual(services.port(saved: 443), 8_447, "a port outside the range is never used")
+        XCTAssertTrue(services.leads(from: "test-mac.example.ts.net", port: 8_444, to: "http://127.0.0.1:5000"))
+        XCTAssertFalse(services.leads(from: "test-mac.example.ts.net", port: 8_444, to: "http://127.0.0.1:5001"))
         XCTAssertFalse(services.leads(from: "test-mac.example.ts.net", port: 443, to: "http://127.0.0.1:5000"))
 
         for _ in 0..<200 {
-            let used = Set((0..<Int.random(in: 0...10)).map { _ in Int.random(in: 8_444...8_453) })
+            let used = Set((0..<Int.random(in: 0...10)).map { _ in Int.random(in: 8_443...8_452) })
             let services = TailscaleServices(TCP: Dictionary(uniqueKeysWithValues: used.map { (String($0), .init()) }))
             let port = services.port(saved: nil)
             XCTAssertEqual(port == nil, used.count == 10)
@@ -231,11 +231,11 @@ final class PhonePublisherTests: XCTestCase {
     func testTheCommandIsServeInTheForeground() async throws {
         let seen = temporaryFolder().appendingPathComponent("seen")
         let program = try script("echo \"$*\" > '\(seen.path)'; exit 5")
-        let run = try Tailscale(apps: { [] }, folders: []).serve(program, port: 8_444, target: "http://127.0.0.1:5000")
+        let run = try Tailscale(apps: { [] }, folders: []).serve(program, port: 8_443, target: "http://127.0.0.1:5000")
         var events: [ProgramEvent] = []
         for await event in run.events { events.append(event) }
         XCTAssertEqual(events, [.ended(5)], "its own exit code comes through")
-        XCTAssertEqual(try String(contentsOf: seen, encoding: .utf8), "serve --https=8444 http://127.0.0.1:5000\n")
+        XCTAssertEqual(try String(contentsOf: seen, encoding: .utf8), "serve --https=8443 http://127.0.0.1:5000\n")
     }
 
     func testTheHeldCommandEndsWhenThePipeCloses() async throws {

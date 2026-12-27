@@ -643,7 +643,7 @@ mod tests {
         let mini = mini(&mut server);
         let token = format!("Bearer {}", mini.token);
         for extra in [
-            ("origin", "https://test-mac.example.ts.net:8444"),
+            ("origin", "https://test-mac.example.ts.net:8443"),
             ("sec-fetch-site", "same-origin"),
         ] {
             let headers = [("host", REMOTE), ("authorization", token.as_str()), extra];

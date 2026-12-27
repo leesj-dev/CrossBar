@@ -1099,7 +1099,7 @@ pub mod tests {
 
     const PORT: u16 = 49210;
     pub const LOCAL: &str = "127.0.0.1:49210";
-    pub const REMOTE: &str = "test-mac.example.ts.net:8444";
+    pub const REMOTE: &str = "test-mac.example.ts.net:8443";
     pub const MAC: &str = "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10";
     pub const ID: &str = "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b01";
     pub const NOW: i64 = 1_798_340_401;
@@ -1286,7 +1286,7 @@ pub mod tests {
             "localhost:49210",
             "LOCALHOST:49210",
             REMOTE,
-            "Test-Mac.Example.ts.net:8444",
+            "Test-Mac.Example.ts.net:8443",
         ] {
             assert_eq!(
                 server.send("GET", "/", &[("host", host)], "").status,
@@ -1317,7 +1317,7 @@ pub mod tests {
             }
             assert_eq!(
                 server
-                    .send("GET", "/", &[("host", "a.ts.net:8444")], "")
+                    .send("GET", "/", &[("host", "a.ts.net:8443")], "")
                     .status,
                 403
             );
@@ -1383,7 +1383,7 @@ pub mod tests {
             "https://127.0.0.1:49210",
             "http://localhost:49210",
             "http://127.0.0.1:49210/",
-            "https://test-mac.example.ts.net:8444",
+            "https://test-mac.example.ts.net:8443",
         ] {
             assert_eq!(
                 pair(&mut server, &[("host", LOCAL), ("origin", origin)]),
@@ -1394,7 +1394,7 @@ pub mod tests {
         for origin in [
             "https://test-mac.example.ts.net",
             "https://test-mac.example.ts.net:10443",
-            "http://test-mac.example.ts.net:8444",
+            "http://test-mac.example.ts.net:8443",
             "http://127.0.0.1:49210",
         ] {
             assert_eq!(
@@ -1413,7 +1413,7 @@ pub mod tests {
         for (host, origin) in [
             (LOCAL, "http://127.0.0.1:49210"),
             ("localhost:49210", "http://localhost:49210"),
-            (REMOTE, "https://test-mac.example.ts.net:8444"),
+            (REMOTE, "https://test-mac.example.ts.net:8443"),
         ] {
             assert_eq!(
                 pair(&mut server, &[("host", host), ("origin", origin)]),
@@ -1515,7 +1515,7 @@ pub mod tests {
             ),
             (
                 REMOTE,
-                "https://test-mac.example.ts.net:8444",
+                "https://test-mac.example.ts.net:8443",
                 "__Host-crossbar=",
                 "; Path=/; Max-Age=34560000; HttpOnly; Secure; SameSite=Strict",
             ),

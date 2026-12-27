@@ -2,7 +2,7 @@ import Foundation
 
 /// Where the main Mac is and what this Mac shows itself with.
 public struct MainMac: Equatable, Sendable {
-    /// Such as `https://mac-mini.example.ts.net:8444`.
+    /// Such as `https://mac-mini.example.ts.net:8443`.
     public var origin: String
     public var id: String
     public var name: String
