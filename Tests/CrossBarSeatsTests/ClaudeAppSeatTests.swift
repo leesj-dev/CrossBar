@@ -271,10 +271,10 @@ final class ClaudeAppSeatTests: XCTestCase {
         let before = store.load(.claudeApp, keyA)
         try signIn(accountA, orgA, session: "BB", token: "token-a")
 
-        await assertRefused(try await seat().capture(), "another account")
+        await assertRefused(try await seat().capture(), "a different account")
         XCTAssertEqual(store.load(.claudeApp, keyA), before)
 
-        await assertRefused(try await seat().change(to: keyB), "another account")
+        await assertRefused(try await seat().change(to: keyB), "a different account")
         XCTAssertEqual(store.load(.claudeApp, keyA), before)
         XCTAssertEqual(token, "token-a")
     }
@@ -350,7 +350,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         try await signInBoth()
         run(true, loads: accountB)
 
-        let error = await assertRefused(try await seat().change(to: keyA), "different account")
+        let error = await assertRefused(try await seat().change(to: keyA), "is for a different account")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(token, "token-b")
@@ -365,7 +365,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         try await signInBoth()
         run(true, refusesSession: true)
 
-        await assertRefused(try await seat().change(to: keyA), "session in the Claude app has ended")
+        await assertRefused(try await seat().change(to: keyA), "You've been signed out of this account. Sign in again.")
 
         XCTAssertNil(store.load(.claudeApp, keyA))
         XCTAssertEqual(token, "token-b")
@@ -381,7 +381,7 @@ final class ClaudeAppSeatTests: XCTestCase {
             try? append(loadedLine(accountB, orgB), to: paths.log)
         }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "could not be put back")
+        let error = await assertRefused(try await seat().change(to: keyA), "The previous sign-in couldn't be restored. Sign in to the Claude app again.")
         XCTAssertEqual(error?.leftChanged, true)
     }
 
@@ -392,7 +392,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: paths.config.path)
         defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: paths.config.path) }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "put back")
+        let error = await assertRefused(try await seat().change(to: keyA), "couldn't be replaced")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(token, "token-b")
@@ -402,7 +402,7 @@ final class ClaudeAppSeatTests: XCTestCase {
     func test_aSignInThatCannotBeKeptIsNeverReplaced() async throws {
         try await signInBoth()
         await assertRefused(
-            try await seat(store: RefusingFiles(wrapped: store)).change(to: keyA), "could not save")
+            try await seat(store: RefusingFiles(wrapped: store)).change(to: keyA), "couldn't be saved")
         XCTAssertEqual(token, "token-b")
         XCTAssertEqual(desktop.opened.count, 1, "the app is opened again as it was")
 
@@ -425,9 +425,9 @@ final class ClaudeAppSeatTests: XCTestCase {
         ])
 
         let plan = await seat().plan(keyA)
-        XCTAssertTrue(plan.refusal?.contains("second Claude window") == true, plan.refusal ?? "")
-        await assertRefused(try await seat().change(to: keyA), "second Claude window")
-        await assertRefused(try await seat().beginSignIn(keyA), "second Claude window")
+        XCTAssertEqual(plan.refusal, "Another copy of Claude is open. Quit it, then try again.")
+        await assertRefused(try await seat().change(to: keyA), "Another copy of Claude is open")
+        await assertRefused(try await seat().beginSignIn(keyA), "Another copy of Claude is open")
         XCTAssertTrue(desktop.quits.isEmpty)
 
         // The default folder, spelled out, is the app's own window.
@@ -553,7 +553,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         await controller.recover()
         let failed = await controller.capture()
 
-        XCTAssertTrue(failed[.claudeApp]?.contains("Quit") == true, "\(failed)")
+        XCTAssertTrue(failed[.claudeApp]?.contains("quit") == true, "\(failed)")
         let state = await controller.state(of: .claudeApp)
         XCTAssertEqual(state?.problem, failed[.claudeApp])
         XCTAssertTrue(desktop.quits.isEmpty)
@@ -597,7 +597,7 @@ final class ClaudeAppSeatTests: XCTestCase {
 
         let problems = await home.controller(seat()).capture()
 
-        XCTAssertTrue(problems[.claudeApp]?.contains("Sign in to the Claude app again") == true, "\(problems)")
+        XCTAssertEqual(problems[.claudeApp], "The last account change didn't finish. Sign in to the Claude app again.")
         XCTAssertTrue(try cookies().contains(".claude.ai:sessionKey:CC"))
         XCTAssertEqual(copies(), before)
     }
@@ -611,12 +611,12 @@ final class ClaudeAppSeatTests: XCTestCase {
             try? append(loadedLine(accountB, orgB), to: paths.log)
         }
         processes.set([.fake(500, claudePath)])
-        await assertRefused(try await home.controller(seat()).change(.claudeApp, to: keyA), "could not be put back")
+        await assertRefused(try await home.controller(seat()).change(.claudeApp, to: keyA), "The previous sign-in couldn't be restored. Sign in to the Claude app again.")
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.phase, .notPutBack)
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.previous, keyB)
 
         var problems = await home.controller(seat()).recover()
-        XCTAssertNotNil(problems[.claudeApp], "it is still open")
+        XCTAssertEqual(problems[.claudeApp], "To finish the last account change, quit the Claude app.", "it is still open")
         run(false)
         problems = await home.controller(seat()).recover()
 
@@ -676,7 +676,9 @@ final class ClaudeAppSeatTests: XCTestCase {
         state = await seat().inspect()
         XCTAssertEqual(state.ready, [keyB], "it is not offered")
         XCTAssertNotNil(store.load(.claudeApp, keyA), "looking deletes nothing")
-        await assertRefused(try await seat().change(to: keyA), "no saved sign-in")
+        await assertRefused(try await seat().change(to: keyA), "You've been signed out of this account. Sign in again.")
+        let plan = await seat().plan(keyA)
+        XCTAssertEqual(plan.refusal, "You've been signed out of this account. Sign in again.")
         try await seat().capture()
         XCTAssertNotNil(store.load(.claudeApp, keyA), "the log alone deletes nothing")
         XCTAssertEqual(state.current, [keyB])
@@ -723,9 +725,8 @@ final class ClaudeAppSeatTests: XCTestCase {
     func test_openingTheSignInScreenKeepsTheOldAccountReady() async throws {
         try signIn(accountA, orgA, session: "AA", token: "token-a")
 
-        let step = try await seat().beginSignIn(keyB)
+        try await seat().beginSignIn(keyB)
 
-        XCTAssertEqual(step, .appOpened)
         XCTAssertNil(config["lastKnownAccountUuid"])
         XCTAssertNil(config["lastActiveOrgUuid"], "the app would restore the old organization from it")
         XCTAssertNil(token)
@@ -759,7 +760,7 @@ final class ClaudeAppSeatTests: XCTestCase {
 
     func test_openingTheSignInScreenOfASignedOutAppOnlyOpensIt() async throws {
         run(false)
-        _ = try await seat().beginSignIn(keyA)
+        try await seat().beginSignIn(keyA)
         XCTAssertTrue(desktop.quits.isEmpty)
         XCTAssertEqual(desktop.opened.count, 1)
     }

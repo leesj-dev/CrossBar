@@ -55,7 +55,7 @@ public struct SignInMigration: Sendable {
         }
         try store.requireOneAccount(app, identity: identity, payload: copy.payload)
         try store.write(copy, app, marks: SavedMarks(session: app.session(in: copy.payload)))
-        guard try store.load(app, key) == copy else { throw SeatError("The Keychain did not return the same copy.") }
+        guard try store.load(app, key) == copy else { throw SeatError("The copy in the Keychain couldn't be verified.") }
         try FileManager.default.removeItem(at: url)
     }
 

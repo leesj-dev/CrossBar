@@ -95,7 +95,7 @@ final class CodexSeatTests: XCTestCase {
         processes.set([.fake(10, "/usr/local/bin/codex"), .fake(11, "/usr/local/bin/codex", ["exec", "fix it"])])
 
         let plan = await seat().plan(keyOne)
-        XCTAssertTrue(plan.refusal?.contains("2 Codex sessions") == true, plan.refusal ?? "")
+        XCTAssertEqual(plan.refusal, "2 Codex sessions are running. Close them, then try again.")
         await assertRefused(try await seat().change(to: keyOne), "2 Codex sessions")
         XCTAssertEqual(auth, two)
         XCTAssertTrue(desktop.quits.isEmpty)
@@ -107,7 +107,7 @@ final class CodexSeatTests: XCTestCase {
         let processes = processes!
         desktop.onQuit { processes.set([.fake(10, "/usr/local/bin/codex")]) }
 
-        await assertRefused(try await seat().change(to: keyOne), "Codex session")
+        await assertRefused(try await seat().change(to: keyOne), "A Codex session is running. Close it, then try again.")
 
         XCTAssertEqual(auth, two)
         XCTAssertEqual(desktop.opened.count, 1, "the app is opened again as it was")
@@ -118,7 +118,7 @@ final class CodexSeatTests: XCTestCase {
         desktop = FakeApp(running: true)
         desktop.stayOpen()
 
-        await assertRefused(try await seat().change(to: keyOne), "stayed open")
+        await assertRefused(try await seat().change(to: keyOne), "couldn't quit")
         XCTAssertEqual(auth, two)
     }
 
@@ -136,7 +136,7 @@ final class CodexSeatTests: XCTestCase {
 
     func test_aSignInThatCannotBeSavedIsNeverReplaced() async throws {
         try await signInBoth()
-        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).change(to: keyOne), "could not save")
+        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).change(to: keyOne), "couldn't be saved")
         XCTAssertEqual(auth, two)
     }
 
@@ -158,7 +158,7 @@ final class CodexSeatTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
 
-        let error = await assertRefused(try await seat().change(to: keyOne), "put back")
+        let error = await assertRefused(try await seat().change(to: keyOne))
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(auth, two)
@@ -201,83 +201,185 @@ final class CodexSeatTests: XCTestCase {
 
     // MARK: Signing in
 
-    /// `codex login` ends the sign-in it finds in `auth.json` on the server, so there must be none.
-    func test_signingInTakesTheSavedSignInOutAndOpensTheAppThatRan() async throws {
+    private func newSignIn(_ payload: Data) throws -> NewSignIn {
+        let auth = try CodexAuth.parse(payload)
+        return NewSignIn(app: .codex, identity: try XCTUnwrap(auth.identity), payload: payload, email: auth.email)
+    }
+
+    private func assertMarks(
+        _ key: AccountKey, wasCurrent: Bool?, isRefused: Bool?, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let marks = store.notes(.codex)[key]?.marks
+        XCTAssertEqual(marks?.wasCurrent, wasCurrent, "wasCurrent", file: file, line: line)
+        XCTAssertEqual(marks?.isRefused, isRefused, "isRefused", file: file, line: line)
+    }
+
+    /// Saves a copy the server is known to have refused.
+    private func saveRefused(_ payload: Data, wasCurrent: Bool? = nil) throws {
+        let copy = SavedSignIn(identity: try newSignIn(payload).identity, savedAt: Date(), payload: payload)
+        store.write(copy, .codex, marks: SavedMarks(session: SeatApp.codex.session(in: payload), wasCurrent: wasCurrent, isRefused: true))
+    }
+
+    func test_preparingChangesNothingAndSavesTheCurrentSignIn() async throws {
+        try write(one, to: authURL)
+        desktop = FakeApp(running: true)
+        try await seat().prepareSignIn(keyTwo)
+        XCTAssertEqual(store.load(.codex, keyOne)?.payload, one)
+        assertMarks(keyOne, wasCurrent: true, isRefused: nil)
+        XCTAssertEqual(auth, one)
+        XCTAssertTrue(desktop.quits.isEmpty)
+
+        await assertRefused(try await seat(store: RefusingStore(wrapped: MemorySignInStore())).prepareSignIn(keyTwo), "couldn't be saved")
+        try write(Data(#"{"OPENAI_API_KEY":"sk-test"}"#.utf8), to: authURL)
+        await assertRefused(try await seat().prepareSignIn(keyTwo), "API key")
+        try write(one, to: authURL)
+        processes.set([.fake(10, "/usr/local/bin/codex")])
+        await assertRefused(try await seat().prepareSignIn(keyTwo), "Codex session")
+    }
+
+    func test_aNewSignInIsPutInPlaceLikeAChange() async throws {
         try await signInBoth()
+        try saveRefused(one)
         let bundle = URL(fileURLWithPath: "/Applications/ChatGPT.app")
         desktop = FakeApp(running: [AppInstance(pid: 7, bundle: bundle)])
-        let (url, journal, two) = (authURL, home.journal, keyTwo)
-        desktop.onQuit { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "it is only removed once the app has quit") }
+        let (url, journal, first, second, before) = (authURL, home.journal, keyOne, keyTwo, two)
+        desktop.onQuit { XCTAssertEqual(try? Data(contentsOf: url), before, "it is only replaced once the app has quit") }
+        let renewed = codexAuth("acc-1", "one@example.com", refresh: "r9")
         desktop.onOpen {
-            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+            XCTAssertEqual(try? Data(contentsOf: url), renewed)
             let entry = try? journal.entry(.codex)
-            XCTAssertEqual(entry?.previous, two)
-            XCTAssertNil(entry?.target)
+            XCTAssertEqual(entry?.previous, second)
+            XCTAssertEqual(entry?.target, first)
         }
 
-        let step = try await home.controller(seat()).beginSignIn(.codex, keyOne)
+        let controller = home.controller(seat())
+        let state = try await controller.adopt(newSignIn(renewed), mayQuit: true)
 
-        XCTAssertEqual(step, .appOpened)
-        XCTAssertNil(auth)
-        XCTAssertEqual(store.load(.codex, keyTwo)?.payload, self.two)
+        XCTAssertEqual(state.current, [keyOne])
+        XCTAssertEqual(state.ready, [keyOne, keyTwo])
+        XCTAssertNil(state.ended)
         XCTAssertEqual(desktop.quits, [7])
         XCTAssertEqual(desktop.opened, [bundle])
+        XCTAssertEqual(store.load(.codex, keyTwo)?.payload, two)
+        XCTAssertEqual(store.load(.codex, keyOne)?.payload, renewed)
+        assertMarks(keyOne, wasCurrent: true, isRefused: nil)
+        assertMarks(keyTwo, wasCurrent: nil, isRefused: nil)
         XCTAssertNil(try home.journal.entry(.codex))
+    }
 
-        // The user gives up. CrossBar took the sign-in out itself, so it still works.
+    /// `change` has nothing to do for the account in use, and a save would put the old sign-in over the new one.
+    func test_aNewSignInOfTheAccountInUseReplacesTheOldOne() async throws {
+        try write(one, to: authURL)
+        try saveRefused(one, wasCurrent: true)
         desktop = FakeApp(running: true)
+        let renewed = codexAuth("acc-1", "one@example.com", refresh: "r9")
         let controller = home.controller(seat())
+        var state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.ended, [keyOne])
+
+        try await controller.prepare(keyOne, .codex)
+        try await controller.adopt(newSignIn(renewed), mayQuit: true)
         await controller.capture()
-        let state = await controller.state(of: .codex)
-        XCTAssertEqual(state?.current, [])
-        XCTAssertEqual(state?.ready, [keyOne, keyTwo])
-        try await controller.change(.codex, to: keyTwo)
-        XCTAssertEqual(auth, self.two)
+
+        XCTAssertEqual(auth, renewed)
+        XCTAssertEqual(store.load(.codex, keyOne)?.payload, renewed)
+        assertMarks(keyOne, wasCurrent: true, isRefused: nil)
+        state = await controller.state(of: .codex)
+        XCTAssertEqual(state?.ready, [keyOne])
+        XCTAssertNil(state?.problem)
+        XCTAssertEqual(desktop.opened.count, 1)
     }
 
-    func test_signingInWithoutTheAppNamesTheCommand() async throws {
-        try write(one, to: authURL)
-        desktop = FakeApp(installed: false)
-        guard case .runCommand(_, let command) = try await seat().beginSignIn(keyTwo) else { return XCTFail("expected a command") }
-        XCTAssertEqual(command, "codex login")
-        XCTAssertEqual(store.load(.codex, keyOne)?.payload, one)
-        XCTAssertNil(auth)
-    }
-
-    func test_signingInWhileSignedOutOnlyOpensTheApp() async throws {
-        let step = try await seat().beginSignIn(keyTwo)
-        XCTAssertEqual(step, .appOpened)
-        XCTAssertTrue(desktop.quits.isEmpty)
-        XCTAssertEqual(desktop.opened, [nil])
-    }
-
-    func test_signingInIsRefusedWhileSessionsRun() async throws {
-        try write(one, to: authURL)
-        desktop = FakeApp(installed: false)
+    func test_aNewSignInThatHasToWaitIsKeptForAnotherAccount() async throws {
+        try await signInBoth()
+        try saveRefused(one, wasCurrent: true)
         processes.set([.fake(10, "/usr/local/bin/codex")])
+        let renewed = codexAuth("acc-1", "one@example.com", refresh: "r9")
+        let controller = home.controller(seat())
 
-        await assertRefused(try await seat().beginSignIn(keyTwo), "Codex session")
-        XCTAssertNil(store.load(.codex, keyOne))
-        XCTAssertEqual(auth, one)
+        let error = await assertRefused(try await controller.adopt(newSignIn(renewed), mayQuit: true), "Codex session")
 
+        XCTAssertEqual(error?.message, "A Codex session is running. Close it, then try again. Your sign-in was saved, so you can choose this account later.")
+        XCTAssertEqual(auth, two)
+        assertMarks(keyOne, wasCurrent: nil, isRefused: nil)
         processes.set([])
-        guard case .runCommand(let instruction, _) = try await seat().beginSignIn(keyTwo) else { return XCTFail("expected a command") }
-        XCTAssertTrue(instruction.contains("Close every Codex session"), instruction)
+        try await controller.change(.codex, to: keyOne)
+        XCTAssertEqual(auth, renewed)
     }
 
-    func test_aSignInThatCannotBeSavedOrRemovedStays() async throws {
+    func test_aNewSignInOfTheAccountInUseThatHasToWaitIsDropped() async throws {
         try write(one, to: authURL)
-        desktop = FakeApp(running: true)
-        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).beginSignIn(keyTwo), "could not save")
-        XCTAssertTrue(desktop.quits.isEmpty)
-
-        let folder = authURL.deletingLastPathComponent()
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
-        let error = await assertRefused(try await seat().beginSignIn(keyTwo), "put back")
-        XCTAssertEqual(error?.leftChanged, false)
+        try saveRefused(one, wasCurrent: true)
+        processes.set([.fake(10, "/usr/local/bin/codex")])
+        let renewed = codexAuth("acc-1", "one@example.com", refresh: "r9")
+        let controller = home.controller(seat())
+        await assertRefused(try await controller.adopt(newSignIn(renewed), mayQuit: true), "A Codex session is running. Close it, then try again.")
+        await controller.capture()
         XCTAssertEqual(auth, one)
-        XCTAssertEqual(desktop.opened.count, 1, "the app is opened again as it was")
+        XCTAssertEqual(store.load(.codex, keyOne)?.payload, one)
+        assertMarks(keyOne, wasCurrent: true, isRefused: true)
+    }
+
+    /// Nobody agreed to it, because the app was closed when the sign-in began.
+    func test_anAppOpenedMeanwhileIsNotQuit() async throws {
+        try await signInBoth()
+        desktop = FakeApp(running: true)
+        let renewed = codexAuth("acc-1", "one@example.com", refresh: "r9")
+        await assertRefused(try await seat().adopt(newSignIn(renewed), mayQuit: false), "Codex is open. Quit it, then try again. Your sign-in was saved, so you can choose this account later.")
+        XCTAssertTrue(desktop.quits.isEmpty)
+        XCTAssertEqual(auth, two)
+        XCTAssertEqual(store.load(.codex, keyOne)?.payload, renewed)
+        desktop = FakeApp(running: false)
+        _ = try await seat().adopt(newSignIn(renewed), mayQuit: false)
+        XCTAssertEqual(auth, renewed)
+    }
+
+    func test_aNewSignInThatCannotBeWrittenPutsTheOldOneBack() async throws {
+        let folder = authURL.deletingLastPathComponent()
+        let renewed = codexAuth("acc-1", "one@example.com", refresh: "r9")
+        for current in [one, two] {
+            store = MemorySignInStore()
+            try write(current, to: authURL)
+            desktop = FakeApp(running: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+            let error = await assertRefused(try await seat().adopt(newSignIn(renewed), mayQuit: true), "")
+            XCTAssertEqual(error?.message.hasSuffix("choose this account later."), current == two)
+            XCTAssertEqual(error?.leftChanged, false)
+            XCTAssertEqual(auth, current)
+            XCTAssertEqual(store.load(.codex, keyOne)?.payload, current == one ? one : renewed)
+            assertMarks(current == one ? keyOne : keyTwo, wasCurrent: true, isRefused: nil)
+            XCTAssertEqual(desktop.opened.count, 1, "the app is opened again as it was")
+        }
+    }
+
+    func test_signingInWhileSignedOutNeedsNothingElse() async throws {
+        try await seat().prepareSignIn(keyOne)
+        let state = try await seat().adopt(newSignIn(one), mayQuit: false)
+        XCTAssertEqual(state.current, [keyOne])
+        XCTAssertEqual(auth, one)
+        XCTAssertTrue(desktop.opened.isEmpty)
+    }
+
+    func test_theAddressComesFromTheSignInOrItsCopy() async throws {
+        try await signInBoth()
+        let found = await (seat().address(of: keyTwo), seat().address(of: keyOne), seat().address(of: AccountKey(provider: "codex", identity: "x")))
+        XCTAssertEqual(found.0, "two@example.com")
+        XCTAssertEqual(found.1, "one@example.com")
+        XCTAssertNil(found.2)
+    }
+
+    /// `codex login` waits for the browser with a folder of its own, and it must not hold up a change.
+    func test_crossBarsOwnBrowserSignInIsNoSession() async throws {
+        try await signInBoth()
+        processes.set([
+            .fake(10, "/x/codex", ["login"], parent: getpid()), .fake(11, "/bin/sh", parent: getpid()), .fake(12, "/y/codex", ["login"], parent: 11)
+        ])
+        let plan = await seat().plan(keyOne)
+        XCTAssertNil(plan.refusal)
+        processes.set([.fake(10, "/x/codex", ["login"])])
+        let other = await seat().plan(keyOne)
+        XCTAssertNotNil(other.refusal, "somebody else's still counts")
     }
 
     func test_aSignInThatWasCutShortKeepsTheCopy() async throws {
@@ -311,7 +413,7 @@ final class CodexSeatTests: XCTestCase {
                 await controller.capture()
             }
             XCTAssertNotNil(store.load(.codex, keyTwo), "the copy is kept")
-            await assertRefused(try await controller.change(.codex, to: keyTwo), "has ended")
+            await assertRefused(try await controller.change(.codex, to: keyTwo), "signed out")
 
             // Signing in to it again makes a new one.
             let renewed = codexAuth("acc-2", "two@example.com", refresh: "r9")
@@ -344,7 +446,7 @@ final class CodexSeatTests: XCTestCase {
         let folder = authURL.deletingLastPathComponent()
         let (one, two) = (keyOne, keyTwo)
         for signsIn in [false, true] {
-            for (name, message) in [("stays open", "stayed open"), ("session starts", "Codex session"), ("put back", "put back")] {
+            for (name, message) in [("stays open", "couldn't quit"), ("session starts", "Codex session"), ("put back", "")] {
                 store = MemorySignInStore()
                 processes = FakeProcesses()
                 desktop = FakeApp(running: true)
@@ -360,7 +462,7 @@ final class CodexSeatTests: XCTestCase {
                 }
 
                 if signsIn {
-                    await assertRefused(try await controller.beginSignIn(.codex, one), message)
+                    await assertRefused(try await controller.adopt(newSignIn(codexAuth("acc-1", "one@example.com", refresh: "r9")), mayQuit: true), message)
                 } else {
                     await assertRefused(try await controller.change(.codex, to: one), message)
                 }
@@ -431,7 +533,7 @@ final class CodexSeatTests: XCTestCase {
             return true
         }
 
-        let error = await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "has ended")
+        let error = await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "signed out")
 
         XCTAssertEqual(asked.withLock { $0 }, [access, "acc-1"])
         XCTAssertFalse(error?.message.contains(access) == true)
@@ -442,8 +544,8 @@ final class CodexSeatTests: XCTestCase {
         var state = await home.controller(seat).state(of: .codex)
         XCTAssertEqual(state?.ready, [keyTwo])
         let plan = await home.controller(seat).plan(.codex, to: keyOne)
-        XCTAssertTrue(plan.refusal?.contains("has ended") == true, plan.refusal ?? "")
-        await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "has ended")
+        XCTAssertEqual(plan.refusal, "You've been signed out of this account. Sign in again.")
+        await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "signed out")
         XCTAssertEqual(asked.withLock { $0.count }, 2)
 
         // The same sign-in back in the app has still ended, and doesn't keep the user from leaving it.
@@ -452,8 +554,8 @@ final class CodexSeatTests: XCTestCase {
         state = await home.controller(seat).state(of: .codex)
         XCTAssertEqual(state?.current, [keyOne])
         XCTAssertFalse(state?.ready.contains(keyOne) == true)
-        XCTAssertTrue(state?.problem?.contains("has ended") == true, state?.problem ?? "")
-        await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "has ended")
+        XCTAssertTrue(state?.problem?.contains("signed out") == true, state?.problem ?? "")
+        await assertRefused(try await home.controller(seat).change(.codex, to: keyOne), "signed out")
 
         // A new sign-in to the account is a new copy.
         try write(codexAuth("acc-1", "one@example.com", refresh: "r8"), to: authURL)
@@ -470,7 +572,7 @@ final class CodexSeatTests: XCTestCase {
         store.write(copy, .codex, marks: SavedMarks(session: SeatApp.codex.session(in: two), isRefused: true))
         let controller = home.controller(seat())
         var state = await controller.state(of: .codex)
-        XCTAssertTrue(state?.problem?.contains("has ended") == true)
+        XCTAssertTrue(state?.problem?.contains("signed out") == true)
 
         try await controller.change(.codex, to: keyOne)
 
@@ -511,7 +613,7 @@ final class CodexSeatTests: XCTestCase {
         try await signInBoth()
         try write(codexAuth("acc-2", "two@example.com", refresh: "r1"), to: authURL)
 
-        await assertRefused(try await seat().capture(), "another account")
+        await assertRefused(try await seat().capture(), "a different account")
         XCTAssertNil(store.load(.codex, keyTwo))
     }
 }
@@ -558,7 +660,9 @@ final class CodexProcessesTests: XCTestCase {
     func test_aServerTheAppLeftBehindCounts() {
         let found = CodexProcesses([.fake(102, "\(app)/Resources/codex", ["app-server"], parent: 1)])
         XCTAssertEqual(found.servers, 1)
-        XCTAssertTrue(found.refusal?.contains("editor") == true)
+        XCTAssertEqual(found.refusal, "An editor or another app is using Codex. Quit it, then try again.")
+        let task = CodexProcesses([.fake(9, "/usr/local/bin/codex", ["exec", "fix it"])])
+        XCTAssertEqual(task.refusal, "Codex is running a task in the background (codex exec). Wait for it to finish, then try again.")
     }
 
     func test_argumentsThatCannotBeReadCount() {

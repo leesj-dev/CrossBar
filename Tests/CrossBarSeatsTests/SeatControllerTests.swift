@@ -11,6 +11,8 @@ private final class FakeSeat: SeatAdapter {
         var captures = 0
         var refusal: String?
         var failure: SeatError?
+        var signIns: [AccountKey] = []
+        var address: String?
         var recoveries: [UnfinishedChange] = []
         /// Why a change that was cut short can't be settled.
         var doubt: SeatError?
@@ -41,13 +43,38 @@ private final class FakeSeat: SeatAdapter {
         }
         return await inspect()
     }
-    func beginSignIn(_ account: AccountKey) async throws -> SignInStep { .appOpened }
+    func beginSignIn(_ account: AccountKey) async throws { state.withLock { $0.signIns.append(account) } }
+    func prepareSignIn(_ account: AccountKey) async throws {
+        try state.withLock { if let refusal = $0.refusal { throw SeatError(refusal) } }
+    }
+    func adopt(_ signIn: NewSignIn, mayQuit: Bool) async throws -> SeatState { try await change(to: signIn.account) }
+    func address(of account: AccountKey) async -> String? { state.withLock { $0.address } }
     func recover(_ change: UnfinishedChange) async throws {
         try state.withLock {
             $0.recoveries.append(change)
             if let doubt = $0.doubt { throw doubt }
         }
     }
+}
+
+/// A browser that answers at once, or when the test says so.
+private final class FakeBrowser: BrowserSignIn {
+    let answer: NewSignIn
+    let state = OSAllocatedUnfairLock<(emails: [String?], isOpen: Bool)>(initialState: ([], false))
+    let waits: Bool
+
+    init(_ answer: NewSignIn, waits: Bool = false) {
+        self.answer = answer
+        self.waits = waits
+    }
+
+    func signIn(to app: SeatApp, email: String?) async throws -> NewSignIn {
+        state.withLock { $0 = ($0.emails + [email], true) }
+        defer { state.withLock { $0.isOpen = false } }
+        if waits { try await Task.sleep(for: .seconds(30)) }
+        return answer
+    }
+    func clearLeftovers() async {}
 }
 
 final class SeatControllerTests: XCTestCase {
@@ -79,8 +106,9 @@ final class SeatControllerTests: XCTestCase {
         let held = try XCTUnwrap(ChangeLock.acquire(lockFile))
         let seat = FakeSeat(.claudeCode)
         let controller = controller([seat])
-        await assertRefused(try await controller.change(.claudeCode, to: account), "Another account change is running")
-        await assertRefused(try await controller.beginSignIn(.claudeCode, account), "Another account change is running")
+        await assertRefused(try await controller.change(.claudeCode, to: account), "Another account is being changed")
+        await assertRefused(try await controller.beginSignIn(.claudeCode, account), "Another account is being changed")
+        await assertRefused(try await controller.signInWithBrowser(.claudeCode, to: account), "Another account is being changed")
         await controller.capture()
         XCTAssertEqual(seat.state.withLock { $0.captures }, 0)
         withExtendedLifetime(held) {}
@@ -92,7 +120,7 @@ final class SeatControllerTests: XCTestCase {
         let (account) = account
         async let first = controller.change(.claudeCode, to: account)
         try await Task.sleep(for: .milliseconds(100))
-        await assertRefused(try await controller.change(.codex, to: account), "Another account change is running")
+        await assertRefused(try await controller.change(.codex, to: account), "Another account is being changed")
         _ = try await first
     }
 
@@ -158,6 +186,7 @@ final class SeatControllerTests: XCTestCase {
         XCTAssertEqual(other.state.withLock { $0.captures }, 1, "the other apps are saved")
         await assertRefused(try await controller.change(.codex, to: account), "Quit it first.")
         await assertRefused(try await controller.beginSignIn(.codex, account), "Quit it first.")
+        await assertRefused(try await controller.signInWithBrowser(.codex, to: account), "Quit it first.")
         XCTAssertEqual(seat.state.withLock { $0.changes }, 0)
 
         seat.state.withLock { $0.doubt = nil }
@@ -187,9 +216,9 @@ final class SeatControllerTests: XCTestCase {
         let seat = FakeSeat(.codex)
         let controller = home.controller(seat)
         let problems = await controller.capture()
-        XCTAssertTrue(problems[.codex]?.contains("could not read its record") == true)
+        XCTAssertTrue(problems[.codex]?.contains("can't read its record") == true)
         XCTAssertEqual(seat.state.withLock { $0.captures }, 0)
-        await assertRefused(try await controller.change(.codex, to: account), "could not read its record")
+        await assertRefused(try await controller.change(.codex, to: account), "can't read its record")
         XCTAssertTrue(problems[.codex]?.contains("delete") == true, "it says what to do")
 
         // The user follows that while CrossBar is open.
@@ -214,7 +243,7 @@ final class SeatControllerTests: XCTestCase {
         XCTAssertEqual(Set(problems.keys), [.codex])
         XCTAssertEqual(codex.state.withLock { $0.captures }, 0)
         XCTAssertEqual(other.state.withLock { $0.captures }, 1)
-        await assertRefused(try await controller.change(.codex, to: account), "could not read its record")
+        await assertRefused(try await controller.change(.codex, to: account), "can't read its record")
 
         try home.journal.begin(.claudeCode, from: nil, to: account, now: Date())
         try await controller.change(.claudeCode, to: account)
@@ -247,6 +276,71 @@ final class SeatControllerTests: XCTestCase {
         XCTAssertEqual(seat.state.withLock { $0.changes }, 1)
     }
 
+    // MARK: The browser
+
+    private func newSignIn(_ identity: String, email: String? = "a@example.com") -> NewSignIn {
+        NewSignIn(app: .claudeCode, identity: identity, payload: Data("{}".utf8), email: email)
+    }
+
+    private func controller(_ seats: [FakeSeat], _ browser: FakeBrowser) -> SeatController {
+        SeatController(adapters: seats, browser: browser, lockFile: lockFile, lockWait: .milliseconds(50))
+    }
+
+    func test_nothingIsLockedWhileTheBrowserIsOpen() async throws {
+        let (seat, other) = (FakeSeat(.claudeCode), FakeSeat(.codex))
+        let browser = FakeBrowser(newSignIn("a/o"), waits: true)
+        let controller = controller([seat, other], browser)
+        let account = account
+        let task = Task { try await controller.signInWithBrowser(.claudeCode, to: account) }
+        for _ in 0..<500 where !browser.state.withLock({ $0.isOpen }) { try await Task.sleep(for: .milliseconds(5)) }
+
+        let failed = await controller.capture()
+        XCTAssertTrue(failed.isEmpty)
+        XCTAssertEqual(seat.state.withLock { $0.captures }, 1, "the app's own sign-in is still saved")
+        try await controller.change(.codex, to: AccountKey(provider: "codex", identity: "x"))
+        XCTAssertEqual(seat.state.withLock { $0.changes }, 0)
+
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("it was cancelled")
+        } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+        XCTAssertEqual(browser.state.withLock { $0.isOpen }, false)
+    }
+
+    func test_whatAdoptingWouldRefuseIsRefusedBeforeTheBrowserOpens() async throws {
+        let seat = FakeSeat(.claudeCode)
+        seat.state.withLock { $0.refusal = "Close it first." }
+        let browser = FakeBrowser(newSignIn("a/o"))
+        await assertRefused(try await controller([seat], browser).signInWithBrowser(.claudeCode, to: account), "Close it first.")
+        XCTAssertEqual(browser.state.withLock { $0.emails.count }, 0)
+    }
+
+    func test_theAddressTheSignInNamesIsFilledInBeforeAGuess() async throws {
+        let seat = FakeSeat(.claudeCode)
+        let browser = FakeBrowser(newSignIn("a/o"))
+        let controller = controller([seat], browser)
+        _ = try await controller.signInWithBrowser(.claudeCode, to: account, email: "guess@example.com")
+        seat.state.withLock { $0.address = "known@example.com" }
+        _ = try await controller.signInWithBrowser(.claudeCode, to: account, email: "guess@example.com")
+        XCTAssertEqual(browser.state.withLock { $0.emails }, ["guess@example.com", "known@example.com"])
+    }
+
+    func test_anotherAccountsSignInIsDropped() async throws {
+        let seat = FakeSeat(.claudeCode)
+        let messages = [
+            "other@example.com": "You signed in with a different account. Try again.",
+            "A@example.com": "You signed in to a different organization. Try again."
+        ]
+        for (email, message) in messages {
+            let browser = FakeBrowser(newSignIn("b/o", email: email))
+            let error = await assertRefused(
+                try await controller([seat], browser).signInWithBrowser(.claudeCode, to: account, email: "a@example.com"), message)
+            XCTAssertEqual(error?.message, message)
+        }
+        XCTAssertEqual(seat.state.withLock { $0.changes }, 0)
+    }
+
     func test_captureSavesEveryAppWithoutAChange() async {
         let seats = SeatApp.allCases.map { FakeSeat($0) }
         let failed = await controller(seats).capture()
@@ -259,12 +353,13 @@ final class SeatControllerTests: XCTestCase {
         let states = await controller.states()
         XCTAssertEqual(states.map(\.app), SeatApp.allCases)
         XCTAssertTrue(states.allSatisfy { $0.presence == .notInstalled && $0.current.isEmpty && $0.ready.isEmpty && $0.problem == nil })
-        await assertRefused(try await controller.change(.codex, to: account), "no saved sign-in")
+        await assertRefused(try await controller.change(.codex, to: account), "You haven't signed in to this account.")
         await assertRefused(try await controller.beginSignIn(.claudeApp, account))
+        await assertRefused(try await controller.signInWithBrowser(.codex, to: account), "no browser")
     }
 
     func test_noTextUsesWordsTheScreensAvoid() {
-        let texts = [SeatApp.claudeApp.noCopy(), SeatApp.codex.noCopy(), SeatApp.codex.damagedCopy().message]
+        let texts = [SeatError.noCopy, .damagedCopy, .endedCopy, SeatApp.claudeApp.unsettled()].map(\.message)
         for word in ["Switch", "hub", "base Mac", "seat"] {
             XCTAssertFalse(texts.contains { $0.localizedCaseInsensitiveContains(word) }, word)
         }

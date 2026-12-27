@@ -103,7 +103,7 @@ final class SavedSignInsTests: XCTestCase {
         for fault in [MemoryItems.Fault.refusesWrites, .garblesWrites] {
             items.fail(fault)
             XCTAssertThrowsError(try store.saveOutgoing(.codex, identity: "a", payload: Data("1".utf8), now: Date())) {
-                XCTAssertTrue($0.localizedDescription.contains("nothing was changed"), $0.localizedDescription)
+                XCTAssertTrue($0.localizedDescription.contains("current sign-in couldn't be saved"), $0.localizedDescription)
             }
         }
         items.fail(.none)

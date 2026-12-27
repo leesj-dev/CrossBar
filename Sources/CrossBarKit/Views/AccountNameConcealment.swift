@@ -9,7 +9,11 @@ extension View {
     /// Blurs the account's own name in place while \`concealsAccountNames\` is on. The provider's name,
     /// shown for an account without one, stays readable.
     func concealingAccountName(of provider: Provider) -> some View {
-        modifier(AccountNameConcealment(isNamed: provider.labelBesideName != nil))
+        concealingAccountName(provider.labelBesideName != nil)
+    }
+
+    func concealingAccountName(_ isNamed: Bool) -> some View {
+        modifier(AccountNameConcealment(isNamed: isNamed))
     }
 }
 

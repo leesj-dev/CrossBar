@@ -24,7 +24,7 @@ struct AccountsFixture {
     let defaults: UserDefaults
     let cardIDs: [String]
 
-    static func make(_ entries: [Entry], seats: [FakeSeat], in testCase: XCTestCase) async throws -> AccountsFixture {
+    static func make(_ entries: [Entry], seats: [FakeSeat], browser: FakeBrowser = FakeBrowser(), in testCase: XCTestCase) async throws -> AccountsFixture {
         let defaults = testCase.isolatedDefaults()
         defaults.set(false, forKey: CostSetting.visibleKey)
         let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
@@ -36,7 +36,7 @@ struct AccountsFixture {
         let home = TemporaryHome()
         testCase.addTeardownBlock { withExtendedLifetime(home) {} }
         let controller = SeatController(
-            adapters: seats, lockFile: home.url.appendingPathComponent("SignIns/.lock"), lockWait: .milliseconds(200))
+            adapters: seats, browser: browser, lockFile: home.url.appendingPathComponent("SignIns/.lock"), lockWait: .milliseconds(200))
         let container = AppContainer.forTesting(accounts: store, defaults: defaults, seats: controller) { accounts, _ in
             accounts.map { account in
                 let provider = AccountProviderRuntime.provider(for: account)

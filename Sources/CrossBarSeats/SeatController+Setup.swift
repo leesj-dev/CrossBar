@@ -10,7 +10,7 @@ extension SeatController {
         let environment = ProcessInfo.processInfo.environment
         let claude = ClaudeCodePaths(home: home, environment: environment, userName: NSUserName())
         return make(
-            home: home, claude: claude,
+            home: home, claude: claude, browser: CommandLineSignIn.live(home: home, account: claude.account),
             parts: Parts(
                 claudeItem: SecurityCommandItem(app: .claudeCode, service: claude.service, account: claude.account),
                 antigravityItem: SecurityCommandItem(
@@ -49,7 +49,9 @@ extension SeatController {
         var codexCheck: SignInCheck
     }
 
-    private static func make(home: URL, claude: ClaudeCodePaths, parts: Parts) -> SeatController {
+    private static func make(
+        home: URL, claude: ClaudeCodePaths, browser: any BrowserSignIn = NoBrowserSignIn(), parts: Parts
+    ) -> SeatController {
         let now: @Sendable () -> Date = { Date() }
         let journal = ChangeJournal(beside: lockFile(home))
         let sessions = ClaudeCodeSessions(
@@ -71,7 +73,7 @@ extension SeatController {
                     paths: .init(home: home), item: parts.antigravityItem, desktop: parts.antigravityApp,
                     processes: parts.processes, store: parts.keychain, journal: journal, timing: AppTiming(), now: now)
             ],
-            lockFile: lockFile(home))
+            browser: browser, lockFile: lockFile(home))
     }
 
     /// The folder and the lock file earlier versions use, so they and this one never write at once.
@@ -83,6 +85,30 @@ extension SeatController {
 
     static func requireRealUse() {
         precondition(NSClassFromString("XCTestCase") == nil, "Tests must not reach this Mac's real sign-ins.")
+    }
+}
+
+extension CommandLineSignIn {
+    /// Opens this Mac's real browser and writes a real Keychain item for as long as a sign-in takes, so only the
+    /// app may make one.
+    static func live(home: URL, account: String) -> CommandLineSignIn {
+        SeatController.requireRealUse()
+        let user = ProcessInfo.processInfo.environment["USER"].flatMap { $0.isEmpty ? nil : $0 } ?? NSUserName()
+        let environment = [
+            "HOME": home.path, "USER": user, "LOGNAME": user, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "TMPDIR": NSTemporaryDirectory(), "LANG": "en_US.UTF-8"
+        ]
+        return CommandLineSignIn(
+            // The development and the released app each have a folder, and so a Keychain item, of their own.
+            root: URL.applicationSupportDirectory
+                .appendingPathComponent(Bundle.main.bundleIdentifier ?? "io.github.leesj-dev.crossbar.dev", isDirectory: true)
+                .appendingPathComponent("SignIn", isDirectory: true),
+            finder: ProgramFinder(
+                codexApps: { RunningAppControl.codex.locations() }, folders: ProgramFinder.folders(home: home),
+                shell: getpwuid(getuid()).flatMap { $0.pointee.pw_shell }.map { URL(fileURLWithPath: String(cString: $0)) },
+                environment: environment),
+            environment: environment,
+            item: { SecurityCommandItem(app: .claudeCode, service: $0, account: account) }, processes: LiveProcessList())
     }
 }
 

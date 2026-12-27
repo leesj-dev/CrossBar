@@ -1,4 +1,3 @@
-import AppKit
 import CrossBarSeats
 import SwiftUI
 import SystemConfiguration
@@ -32,6 +31,7 @@ struct MacSeatsCard: View {
     private var content: SeatRows {
         SeatRows(
             states: seats.states, plans: seats.plans, providers: layout.orderedProviders(), keys: container.accountKeys.keys,
+            addresses: seats.addresses,
             limits: { LimitSummary.text(for: $0, descriptors: layout.registry.descriptors(for:), data: dataStore.data(for:)) },
             concealsNames: concealsAccountNames)
     }
@@ -59,7 +59,7 @@ struct MacSeatsCard: View {
                 titleVisibility: .visible,
                 presenting: flow.question
             ) { question in
-                Button(SeatChangeFlow.Question.confirm) { Task { await flow.confirm(question, in: seats) } }
+                Button(question.confirm) { Task { await flow.confirm(question, in: seats) } }
             } message: { question in
                 Text(question.message)
             }
@@ -122,6 +122,8 @@ private struct SeatRowView: View {
 
     private var seats: SeatStore { container.seats }
 
+    private var hasNote: Bool { row.problem != nil || seats.failures[row.app] != nil || seats.pendingSignIns[row.app] != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(spacing: Self.iconGap) {
@@ -130,24 +132,27 @@ private struct SeatRowView: View {
                 Text(row.app.displayName)
                     .lineLimit(1)
                     .fixedSize()
-                Spacer(minLength: Theme.Spacing.m)
+                Spacer(minLength: 0)
                 account
             }
             .frame(minHeight: 22)
             if let problem = row.problem {
-                SeatNotice(text: problem)
+                SeatNotice(app: row.app, text: problem)
             }
             // A change that could not be undone is the app's problem as well.
             if let failure = seats.failures[row.app].map(content.shown), failure != row.problem {
-                SeatNotice(text: failure) { seats.dismissFailure(of: row.app) }
+                SeatNotice(app: row.app, text: failure) { seats.dismissFailure(of: row.app) }
             }
             if let pending = seats.pendingSignIns[row.app] {
-                SignInNote(app: row.app, account: content.title(for: pending.account), step: pending.step) {
-                    seats.dismissSignIn(to: row.app)
+                SignInNote(app: row.app, account: content.shortTitle(for: pending.account)) {
+                    Task { await seats.cancelSignIn(to: row.app) }
                 }
-                .padding(.leading, Self.iconSide + Self.iconGap)
+                // Putting an app's previous account back is a change, and one runs at a time.
+                .disabled(seats.isBusy && !row.app.signsInWithBrowser)
             }
         }
+        // A line of text reaches lower than an app's row does, so the next row would look closer.
+        .padding(.bottom, hasNote ? Theme.Spacing.xs : 0)
         .padding(.horizontal, DashboardGrid.cardPadding)
         .padding(.vertical, PanelMetrics.controlRowPadding)
         .onHover { inside in
@@ -174,8 +179,7 @@ private struct SeatRowView: View {
             } label: {
                 HStack(spacing: Theme.Spacing.xs) {
                     SeatAccountName(row: row)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                    AccountRowChevron(symbol: "chevron.down", size: 9)
                         .foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
@@ -196,18 +200,11 @@ private struct SeatAccountName: View {
     let row: SeatRow
 
     var body: some View {
-        if let name = row.current.first, row.current.count == 1, let provider = name.provider {
-            text(isEmail: provider.isNamedByEmail).concealingAccountName(of: provider)
-        } else {
-            text(isEmail: false)
-        }
-    }
-
-    private func text(isEmail: Bool) -> some View {
         Text(row.currentText)
             .foregroundStyle(.secondary)
             .lineLimit(1)
-            .truncationMode(isEmail ? .middle : .tail)
+            .truncationMode(row.currentText.contains("@") ? .middle : .tail)
+            .concealingAccountName(row.current.contains(where: \.isPrivate))
     }
 }
 
@@ -258,67 +255,71 @@ struct SeatMenuItems: View {
     }
 }
 
-/// Why an app can't be read or changed, under its row.
-private struct SeatNotice: View {
+/// How far around its label a small button takes a click. The button's own padding takes the space back, so
+/// nothing moves.
+private let hitMargin: CGFloat = 5
+
+private extension View {
+    func easierToHit() -> some View { padding(hitMargin).contentShape(Rectangle()) }
+}
+
+/// A line under an app's row, with its text below the app's name and its mark below the app's icon.
+private struct SeatNote<Mark: View, Action: View>: View {
     let text: String
-    var dismiss: (() -> Void)?
+    var spokenText: String?
+    var style = HierarchicalShapeStyle.primary
+    @ViewBuilder let mark: Mark
+    @ViewBuilder let action: Action
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: SeatRowView.iconGap) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Theme.notice)
+            mark
                 .frame(width: SeatRowView.iconSide)
                 .accessibilityHidden(true)
             Text(text)
+                .accessibilityLabel(spokenText ?? text)
+                .foregroundStyle(style)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let dismiss { DismissButton(action: dismiss) }
+            action
         }
         .font(.system(size: 11))
     }
 }
 
-/// How a sign-in goes on: in the app that has just opened, or with a command in Terminal.
+/// Why an app can't be read or changed.
+private struct SeatNotice: View {
+    let app: SeatApp
+    let text: String
+    var dismiss: (() -> Void)?
+
+    var body: some View {
+        // VoiceOver doesn't read the mark.
+        SeatNote(text: text, spokenText: "Warning: \(text)") {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.notice)
+        } action: {
+            if let dismiss { DismissButton(action: dismiss).accessibilityLabel("Dismiss \(app.displayName) Notice") }
+        }
+    }
+}
+
+/// Where the user has to sign in now.
 private struct SignInNote: View {
     let app: SeatApp
     let account: String
-    let step: SignInStep
-    let dismiss: () -> Void
+    let cancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                Text(message)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                DismissButton(action: dismiss)
-            }
-            if case .runCommand(_, let command) = step {
-                HStack(spacing: Theme.Spacing.m) {
-                    Text(command)
-                        .font(.system(size: 11, design: .monospaced))
-                        .textSelection(.enabled)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(command, forType: .string)
-                    }
-                    .buttonStyle(.link)
-                }
-                .padding(.horizontal, Theme.Spacing.m)
-                .padding(.vertical, 5)
-                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            }
-        }
-        .font(.system(size: 11))
-    }
-
-    private var message: String {
-        switch step {
-        case .appOpened: "\(app.displayName) is open. Sign in to \(account) there."
-        case .runCommand(let instruction, _): "To use \(account): \(instruction)"
+        // No break in the last words, so none of them is left alone on a line.
+        SeatNote(text: "Sign in to \(account) in\u{A0}\(app.signsInWithBrowser ? "your\u{A0}browser" : app.displayName).", style: .secondary) {
+            MotionAwareProgressView(controlSize: .mini)
+                // Centered on the first line's lowercase letters.
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+        } action: {
+            Button(action: cancel) { Text("Cancel").easierToHit() }
+                .buttonStyle(.link)
+                .padding(-hitMargin)
+                .accessibilityLabel("Cancel \(app.displayName) Sign-In")
         }
     }
 }
@@ -331,10 +332,11 @@ private struct DismissButton: View {
             Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 14, height: 14)
-                .contentShape(Rectangle())
+                // Ends where the row above does.
+                .frame(width: 14, height: 14, alignment: .trailing)
+                .easierToHit()
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Dismiss")
+        .padding(-hitMargin)
     }
 }

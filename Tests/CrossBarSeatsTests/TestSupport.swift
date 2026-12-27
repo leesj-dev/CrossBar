@@ -26,6 +26,13 @@ final class TestHome {
     }
 }
 
+extension SeatController {
+    /// The part of a browser sign-in that comes before the browser.
+    func prepare(_ account: AccountKey, _ app: SeatApp) async throws {
+        do { _ = try await signInWithBrowser(app, to: account) } catch let error as SeatError where error.message.contains("no browser") {}
+    }
+}
+
 /// A desktop app that only exists here.
 final class FakeApp: ManagedApp {
     private struct State {
@@ -88,7 +95,7 @@ final class FakeProcesses: ProcessList {
             defer { if let next = state.next { state = (next, nil) } }
             return state.list
         }
-        guard let list else { throw SeatError("CrossBar could not read the list of running programs.") }
+        guard let list else { throw SeatError("CrossBar couldn't read the list of running programs.") }
         return list
     }
 

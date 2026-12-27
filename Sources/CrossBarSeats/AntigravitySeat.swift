@@ -82,7 +82,7 @@ struct AntigravitySeat: SeatAdapter {
         } else if let note = try? store.notes(app)[account] {
             plan.refusal = refusal() ?? refusal(for: note)
         } else {
-            plan.refusal = app.noCopy()
+            plan.refusal = SeatError.noCopy.message
         }
         return plan
     }
@@ -91,7 +91,7 @@ struct AntigravitySeat: SeatAdapter {
         do {
             return AntigravityProcesses(try processes.all(), ownPID: getpid()).refusal
         } catch {
-            return reason(error) + " Nothing was changed."
+            return reason(error)
         }
     }
 
@@ -99,17 +99,22 @@ struct AntigravitySeat: SeatAdapter {
     /// with, and CrossBar doesn't replace that state.
     private func refusal(for note: SavedNote) -> String? {
         note.marks.surroundings == AntigravitySurroundings(gemini: paths.gemini).mark ? nil
-            : "Antigravity changed how it keeps its sign-in since this account was saved. Sign in to the account in Antigravity again."
+            : "Antigravity has changed since this sign-in was saved. Sign in again."
     }
 
-    private static let noIdentity = "CrossBar can't tell which account Antigravity is signed in to. Run agy in Terminal once and quit it, then try again. If that doesn't help, sign in to Antigravity again."
+    func address(of account: AccountKey) async -> String? {
+        if let current = try? current(), current.key == account, let email = current.email { return email }
+        return (try? store.load(app, account))?.identity
+    }
+
+    private static let noIdentity = "Antigravity's account couldn't be determined. Run agy in Terminal once, or sign in again."
 
     /// Nil when Antigravity is signed out.
     private func current() throws -> Current? {
         guard let value = try item.read() else {
             // Another version may keep the sign-in under another name, and would ignore this one.
             guard try !item.serviceHasItem() else {
-                throw SeatError("Antigravity keeps its sign-in under a name CrossBar doesn't know.")
+                throw SeatError("Antigravity's sign-in couldn't be found.")
             }
             return nil
         }
@@ -160,9 +165,9 @@ struct AntigravitySeat: SeatAdapter {
 
     private func saveOutgoing(_ current: Current?) throws {
         guard let current else { return }
-        guard current.key != nil else { throw SeatError(Self.noIdentity + " Nothing was changed.") }
+        guard current.key != nil else { throw SeatError(Self.noIdentity) }
         guard current.session != nil else {
-            throw SeatError("Antigravity's current sign-in can't be renewed, so CrossBar can't keep it. Sign out in Antigravity first. Nothing was changed.")
+            throw SeatError("The current sign-in can't be saved. Sign out of Antigravity, then try again.")
         }
         try save(current) { try store.saveOutgoing(app, identity: $0, payload: current.value, marks: $1, now: now()) }
     }
@@ -184,12 +189,12 @@ struct AntigravitySeat: SeatAdapter {
         // Any other bytes are what the app has written since.
         let isTarget = target?.payload == current.value
         if current.key != nil, change.phase == .changing || !isTarget { return }
-        guard await isQuit() else { throw app.unfinished("Quit it and agy, then open CrossBar's panel to finish.") }
+        guard await isQuit() else { throw SeatError.unfinished("quit Antigravity and agy") }
         // Only what CrossBar has a copy of may be replaced.
-        guard isTarget else { throw app.unfinishedAndUnknown() }
+        guard isTarget else { throw app.unsettled() }
         guard let account = change.previous else { return try write(nil) }
         guard let previous = try store.load(app, account), let note = try store.notes(app)[account],
-              refusal(for: note) == nil else { throw app.unfinishedAndUnknown() }
+              refusal(for: note) == nil else { throw app.unsettled() }
         try write(previous.payload)
     }
 
@@ -207,10 +212,10 @@ struct AntigravitySeat: SeatAdapter {
             return await inspect()
         }
         guard let note = try store.notes(app)[account], let copy = try store.load(app, account) else {
-            throw SeatError(app.noCopy())
+            throw SeatError.noCopy
         }
         guard let target = AntigravityLogin(copy.payload), target.session != nil, target.session == note.marks.session,
-              target.email.map({ app.key($0) == account }) != false else { throw app.damagedCopy() }
+              target.email.map({ app.key($0) == account }) != false else { throw SeatError.damagedCopy }
         let (closed, previous) = try await replaceSignIn(from: before, to: account, with: copy.payload) { refusal(for: note) }
         if !closed.isEmpty {
             do {
@@ -225,7 +230,7 @@ struct AntigravitySeat: SeatAdapter {
 
     /// Opens Antigravity signed out, so another account can sign in. The sign-in is only taken out of the
     /// Keychain item, never ended on the server, so its saved copy keeps working.
-    func beginSignIn(_ account: AccountKey) async throws -> SignInStep {
+    func beginSignIn(_ account: AccountKey) async throws {
         if let refusal = refusal() { throw SeatError(refusal) }
         var closed: [AppInstance] = []
         if let before = try current() {
@@ -234,9 +239,8 @@ struct AntigravitySeat: SeatAdapter {
         do {
             try await desktop.open(closed.first?.bundle)
         } catch {
-            throw SeatError("Antigravity is signed out, but it did not open. Open it from Applications and sign in.")
+            throw SeatError("Antigravity is signed out, but it couldn't be opened. Open it to sign in.")
         }
-        return .appOpened
     }
 
     /// Quits Antigravity, saves its sign-in and puts `value` in its place, or nothing when nil. Returns the
@@ -253,20 +257,19 @@ struct AntigravitySeat: SeatAdapter {
         do {
             let previous = try current()
             guard previous?.key == before?.key else {
-                throw SeatError("Antigravity's account changed in the meantime. Nothing was changed.")
+                throw SeatError("Antigravity's account changed in the meantime. Try again.")
             }
             try saveOutgoing(previous)
             // Again right before writing: agy may have been started while the app was quitting.
             if let refusal = refusal() ?? extra() { throw SeatError(refusal) }
             guard await desktop.instances().isEmpty else {
-                throw SeatError("Antigravity was opened again, so nothing was changed. Try again.")
+                throw SeatError("Antigravity was reopened before the account was changed. Try again.")
             }
             try journal.begin(app, from: previous?.key, to: account, now: now())
             do {
                 try write(value)
             } catch {
-                let back = restore(previous?.value)
-                throw SeatError(reason(error) + (back ? " The previous sign-in was put back." : Self.notPutBack), leftChanged: !back)
+                throw app.failed(error, putBack: restore(previous?.value))
             }
             return (closed, previous?.value)
         } catch {
@@ -274,8 +277,6 @@ struct AntigravitySeat: SeatAdapter {
             throw error
         }
     }
-
-    private static let notPutBack = " The previous sign-in could not be put back. Sign in to Antigravity again."
 
     /// Quits the app and waits for its server, which holds the sign-in and could write it back.
     private func quit() async throws -> [AppInstance] {
@@ -286,7 +287,7 @@ struct AntigravitySeat: SeatAdapter {
             if let found = try? processes.all(), AntigravityProcesses(found, ownPID: getpid()).appServer == 0 { return closed }
             guard ContinuousClock.now < deadline else {
                 await desktop.reopen(closed)
-                throw SeatError("Antigravity did not quit completely, so nothing was changed. Try again.")
+                throw SeatError("Antigravity is still running in the background. Quit it, then try again.")
             }
             try? await Task.sleep(for: timing.poll)
         }
@@ -294,7 +295,7 @@ struct AntigravitySeat: SeatAdapter {
 
     private func write(_ value: Data?) throws {
         if let value { try item.write(value) } else { try item.delete() }
-        guard try item.read() == value else { throw SeatError("Antigravity's Keychain item did not take the new sign-in.") }
+        guard try item.read() == value else { throw SeatError("Antigravity's Keychain item couldn't be updated.") }
     }
 
     private func restore(_ previous: Data?) -> Bool {
@@ -308,7 +309,7 @@ struct AntigravitySeat: SeatAdapter {
         do {
             try await desktop.open(closed.first?.bundle)
         } catch {
-            throw SeatError("Antigravity did not open again.")
+            throw SeatError("Antigravity couldn't be reopened.")
         }
         let deadline = ContinuousClock.now + timing.confirm
         var tag: String?
@@ -318,24 +319,23 @@ struct AntigravitySeat: SeatAdapter {
             try? await Task.sleep(for: timing.poll)
         }
         if let tag, let expected = marks.scope, tag != expected {
-            throw SeatError("Antigravity opened a different account. The saved sign-in may have expired: sign in to the account in Antigravity again.")
+            throw SeatError("The saved sign-in is for a different account. Sign in again.")
         }
         // Offline the app writes no tag. What it does with a sign-in it can't use shows in the item instead.
         guard let value = try item.read(), AntigravityLogin(value)?.session == marks.session else {
-            throw SeatError("Antigravity did not keep the new sign-in. It may have expired: sign in to the account in Antigravity again.")
+            throw SeatError("Antigravity didn't accept the saved sign-in. Sign in again.")
         }
     }
 
     /// Puts the previous sign-in back after the app did not load the new one, and returns what to tell.
     private func undo(
-        _ error: any Error, _ marks: SavedMarks, _ copy: SavedSignIn, to previous: Data?, _ closed: [AppInstance]
+        _ cause: any Error, _ marks: SavedMarks, _ copy: SavedSignIn, to previous: Data?, _ closed: [AppInstance]
     ) async -> SeatError {
-        let message = reason(error)
         do {
             // The app has to be closed first: it would write its own sign-in over the one put back.
             _ = try await quit()
         } catch {
-            return SeatError(message + Self.notPutBack, leftChanged: true)
+            return app.failed(cause, putBack: false)
         }
         // The app may have renewed the new account's tokens before it was closed.
         if let value = try? item.read(), value != copy.payload, AntigravityLogin(value)?.session == marks.session {
@@ -343,6 +343,6 @@ struct AntigravitySeat: SeatAdapter {
         }
         let back = restore(previous)
         await desktop.reopen(closed)
-        return SeatError(message + (back ? " The previous sign-in was put back." : Self.notPutBack), leftChanged: !back)
+        return app.failed(cause, putBack: back)
     }
 }

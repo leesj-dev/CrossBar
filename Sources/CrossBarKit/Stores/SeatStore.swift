@@ -8,12 +8,13 @@ import Observation
 @MainActor
 @Observable
 final class SeatStore {
-    /// A sign-in the user still has to finish, in the app or in Terminal.
+    /// A sign-in the user still has to finish: in the browser, with the app as it was, or on the app's own
+    /// sign-in screen, with the app signed out.
     struct PendingSignIn: Equatable {
         let account: AccountKey
-        let step: SignInStep
-        /// Who the app was signed in to when it started: anyone else there means it is over.
-        fileprivate var before: Set<AccountKey>
+        /// Who cancelling puts back into an app that was signed out.
+        fileprivate var previous: AccountKey?
+        fileprivate let id = UUID()
     }
 
     /// In a fixed order. Empty until the first read.
@@ -29,6 +30,9 @@ final class SeatStore {
     /// What changing to each account an app has a saved sign-in for would do. Only as fresh as the last
     /// `refreshPlans`, so a change looks again.
     private(set) var plans: [SeatApp: [AccountKey: ChangePlan]] = [:]
+    /// The addresses of accounts that are only in an app, for the screen. They stay in memory: `states` is
+    /// published, and an address must not be.
+    private(set) var addresses: [AccountKey: String] = [:]
 
     var isBusy: Bool { busy != nil }
 
@@ -48,6 +52,10 @@ final class SeatStore {
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var lastChanged: SeatApp?
     @ObservationIgnored private var planning: Task<Void, Never>?
+    /// The sign-in the browser is open for. One at a time.
+    @ObservationIgnored private var browserSignIn: (app: SeatApp, task: Task<Void, Never>)?
+    @ObservationIgnored private var addressLookup: Task<Void, Never>?
+    @ObservationIgnored private var lookedUp: Set<AddressSource> = []
     /// Set when CrossBar was asked to quit during a change, and called once that has ended.
     @ObservationIgnored private var quit: (@MainActor () -> Void)?
 
@@ -83,7 +91,7 @@ final class SeatStore {
         guard read > shownRead else { return }
         shownRead = read
         let unsettled = busyBefore ?? (changes != changesBefore ? lastChanged : nil)
-        show(found.map { $0.app == unsettled ? state(of: $0.app) ?? $0 : $0 })
+        show(found.map { $0.app == unsettled ? state(of: $0.app) ?? $0 : $0 }, unsettled: unsettled)
     }
 
     /// Rereads the apps and what each change would do, for the menus that say so before anything is chosen.
@@ -136,7 +144,7 @@ final class SeatStore {
 
     // MARK: Changing
 
-    private static let otherChange = "Another account change is running on this Mac. Wait for it to finish."
+    private static let otherChange = "Another account is being changed. Wait a moment, then try again."
 
     func plan(_ app: SeatApp, to account: AccountKey) async -> ChangePlan {
         await prepared()
@@ -147,40 +155,115 @@ final class SeatStore {
     @discardableResult
     func change(_ app: SeatApp, to account: AccountKey) async -> String? {
         let controller = controller
+        // Choosing an account is giving up on signing in to another one.
+        while !isBusy, browserSignIn?.app == app { await endBrowserSignIn() }
         do {
-            let state = try await whileBusy(app, account) { try await controller.change(app, to: account) }
-            AppLog.info(.auth, "\(app.displayName) changed to \(logName(account))")
-            show(states.map { $0.app == app ? state : $0 })
+            try await apply(app, account) { try await controller.change(app, to: account) }
         } catch {
-            AppLog.error(.auth, "\(app.displayName) could not be changed to \(logName(account)): \(error.localizedDescription)")
+            AppLog.error(.auth, "\(app.displayName) could not be changed to \(logName(account)): \(Self.logText(error))")
             await refresh()
             return error.localizedDescription
         }
-        await refresh()
         return nil
     }
 
-    /// Starts signing an app in to an account, keeping the sign-in it has.
-    func beginSignIn(_ app: SeatApp, _ account: AccountKey) async throws -> SignInStep {
+    private func apply(_ app: SeatApp, _ account: AccountKey, _ body: @escaping @Sendable () async throws -> SeatState) async throws {
+        let state = try await whileBusy(app, account, body)
+        AppLog.info(.auth, "\(app.displayName) changed to \(logName(account))")
+        show(states.map { $0.app == app ? state : $0 })
+        await refresh()
+    }
+
+    // MARK: Signing in
+
+    /// Has the user sign an app in to an account, in the browser or on the app's own screen. It returns once
+    /// that is up to them. `email` is filled in for them, and with `mayQuit` the app may quit when the browser
+    /// is done.
+    func beginSignIn(_ app: SeatApp, _ account: AccountKey, email: String? = nil, mayQuit: Bool = false) async throws {
+        try requireIdle()
+        // Another one can have started while the first was ending. The last one asked for stays.
+        while browserSignIn != nil { await endBrowserSignIn() }
+        guard !app.signsInWithBrowser else {
+            try requireIdle()
+            return startBrowserSignIn(app, account, email: email, mayQuit: mayQuit)
+        }
         let controller = controller
+        // An earlier sign-in that is still open has signed the app out, and only it knows who was there before.
+        await refresh()
+        let earlier = pendingSignIns[app]
         do {
-            let before = state(of: app)?.current ?? []
-            let step = try await whileBusy(app, account) { try await controller.beginSignIn(app, account) }
-            pendingSignIns[app] = PendingSignIn(account: account, step: step, before: step == .appOpened ? [] : before)
+            let previous = try await whileBusy(app, account) {
+                let previous = await controller.state(of: app)?.current.first
+                try await controller.beginSignIn(app, account)
+                return previous
+            }
+            pendingSignIns[app] = PendingSignIn(account: account, previous: previous ?? earlier?.previous)
             AppLog.info(.auth, "\(app.displayName) sign-in started for \(logName(account))")
             await refresh()
-            return step
         } catch {
-            AppLog.error(.auth, "\(app.displayName) sign-in could not start: \(error.localizedDescription)")
+            AppLog.error(.auth, "\(app.displayName) sign-in could not start: \(Self.logText(error))")
             await refresh()
             throw error
         }
     }
 
+    /// Waits for the browser without being busy, so the other apps can be changed meanwhile. A task of its own,
+    /// because the panel closes as the browser comes to the front.
+    private func startBrowserSignIn(_ app: SeatApp, _ account: AccountKey, email: String?, mayQuit: Bool) {
+        let pending = PendingSignIn(account: account)
+        pendingSignIns[app] = pending
+        failures[app] = nil
+        AppLog.info(.auth, "\(app.displayName) sign-in started in the browser for \(logName(account))")
+        browserSignIn = (app, Task { [controller] in
+            defer { quitIfIdle() }
+            do {
+                await prepared()
+                let signIn = try await controller.signInWithBrowser(app, to: account, email: email)
+                // Another app can be changing just now.
+                while isBusy { try await Task.sleep(for: .milliseconds(100)) }
+                try Task.checkCancellation()
+                // From here on it is a change, which can't be given up halfway.
+                browserSignIn = nil
+                try await apply(app, account) { try await controller.adopt(signIn, mayQuit: mayQuit) }
+            } catch {
+                browserSignIn = nil
+                if pendingSignIns[app]?.id == pending.id { pendingSignIns[app] = nil }
+                guard !Task.isCancelled else {
+                    AppLog.info(.auth, "\(app.displayName) sign-in in the browser was cancelled")
+                    return
+                }
+                AppLog.error(.auth, "\(app.displayName) sign-in in the browser failed: \(Self.logText(error))")
+                failures[app] = error.localizedDescription
+                await refresh()
+            }
+        })
+    }
+
+    /// Returns once the program that waits for the browser has ended and nothing of the sign-in is left. Only the
+    /// one that is under way now is ended, not one that starts right after it.
+    private func endBrowserSignIn() async {
+        guard let running = browserSignIn else { return }
+        pendingSignIns[running.app] = nil
+        running.task.cancel()
+        await running.task.value
+    }
+
+    /// Leaves the app as it was before the sign-in began.
+    func cancelSignIn(to app: SeatApp) async {
+        guard let pending = pendingSignIns[app] else { return }
+        if browserSignIn?.app == app { return await endBrowserSignIn() }
+        // The user may have signed in since the last look.
+        await refresh()
+        guard pendingSignIns[app]?.id == pending.id, !isBusy else { return }
+        if let previous = pending.previous {
+            await change(app, to: previous)
+        } else {
+            pendingSignIns[app] = nil
+        }
+    }
+
     /// The user has read why the last change failed.
     func dismissFailure(of app: SeatApp) { failures[app] = nil }
-
-    func dismissSignIn(to app: SeatApp) { pendingSignIns[app] = nil }
 
     /// Whether the Claude app is on this Mac and still has to be signed in to `identity` once before it can
     /// be changed to it.
@@ -192,15 +275,24 @@ final class SeatStore {
 
     /// Opens the Claude app on its sign-in screen for `identity`.
     func openClaudeAppSignIn(for identity: String) async throws {
-        _ = try await beginSignIn(.claudeApp, SeatApp.claudeApp.key(identity))
+        try await beginSignIn(.claudeApp, SeatApp.claudeApp.key(identity))
     }
 
     /// Holds quitting back while a change is under way, which would otherwise leave an app closed or its sign-in
-    /// half replaced. No other change starts meanwhile. False when there is nothing to wait for.
+    /// half replaced. A sign-in in the browser is given up, and waited for until nothing of it is left. No other
+    /// change starts meanwhile. False when there is nothing to wait for.
     func holdQuit(until ended: @escaping @MainActor () -> Void) -> Bool {
-        guard isBusy else { return false }
+        guard isBusy || browserSignIn != nil else { return false }
         if quit == nil { quit = ended }
+        browserSignIn?.task.cancel()
         return true
+    }
+
+    private func quitIfIdle() { if !isBusy, browserSignIn == nil { quit?() } }
+
+    private func requireIdle() throws {
+        guard !isBusy else { throw SeatError(Self.otherChange) }
+        guard quit == nil else { throw SeatError("CrossBar is quitting.") }
     }
 
     /// Runs `body` as the one change under way. It is a task of its own, because a view that goes away
@@ -208,24 +300,26 @@ final class SeatStore {
     private func whileBusy<Value: Sendable>(
         _ app: SeatApp, _ account: AccountKey, _ body: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
-        guard !isBusy else { throw SeatError(Self.otherChange) }
-        guard quit == nil else { throw SeatError("CrossBar is quitting. Open it again, then try again.") }
+        try requireIdle()
         busy = app
         busyAccount = account
         lastChanged = app
         changes += 1
         failures[app] = nil
+        let pending = pendingSignIns[app]
         pendingSignIns[app] = nil
         defer {
             busy = nil
             busyAccount = nil
-            quit?()
+            quitIfIdle()
         }
         await prepared()
         do {
             return try await Task { try await body() }.value
         } catch {
             failures[app] = error.localizedDescription
+            // The app can still be on its sign-in screen, and only this knows who was signed in before.
+            pendingSignIns[app] = pending
             throw error
         }
     }
@@ -269,7 +363,7 @@ final class SeatStore {
         let apps = kind.apps.filter { state(of: $0)?.ready.contains(account) == true }
         guard !apps.isEmpty else {
             let places = kind.apps.map(\.inSentence).joined(separator: " or ")
-            return reply(error: "CrossBar has no saved sign-in for this account. Sign in to it once in \(places) on this Mac.")
+            return reply(error: "You haven't signed in to this account on this Mac. Sign in to it in \(places).")
         }
         var changed: [SeatApp] = []
         var failed: [(app: SeatApp, reason: String)] = []
@@ -294,24 +388,52 @@ final class SeatStore {
                 AppLog.warn(.auth, "\(app.displayName)'s sign-in is in doubt after a change that was cut short: \(reason)")
             }
             await prepare()
+            await controller.clearLeftoverSignIns()
         }
         preparation = task
         await task.value
     }
 
     /// Published too, for the command line tool to show while the app is closed.
-    private func show(_ next: [SeatState]) {
+    private func show(_ next: [SeatState], unsettled: SeatApp? = nil) {
         if next != states { states = next }
-        for state in next {
-            guard let pending = pendingSignIns[state.app], state.current != pending.before else { continue }
-            if !state.current.isEmpty {
-                pendingSignIns[state.app] = nil
-            } else if state.problem == nil {
-                // Signed out now, so whoever it shows next has signed in since, even the same account.
-                pendingSignIns[state.app]?.before = []
-            }
+        // An app that was signed out for its sign-in screen names someone again once they have signed in.
+        for state in next where !state.current.isEmpty && !state.app.signsInWithBrowser && state.app != unsettled {
+            pendingSignIns[state.app] = nil
         }
         SeatsReport(savedAt: Date(), states: next).publish(in: defaults)
+        lookUpAddresses()
+    }
+
+    private struct AddressSource: Hashable {
+        let app: SeatApp
+        let account: AccountKey
+        /// The app's own sign-in can name an address that a copy lacks.
+        let isCurrent: Bool
+    }
+
+    /// Finds the addresses of the accounts CrossBar has no name for. Each source is asked once, and nothing
+    /// waits for it: a copy is in the Keychain, which can ask the user.
+    private func lookUpAddresses() {
+        guard addressLookup == nil, !isBusy else { return }
+        let named = Set(keys.keys.values)
+        let sources = states.flatMap { state in
+            state.ready.union(state.current).map { AddressSource(app: state.app, account: $0, isCurrent: state.current.contains($0)) }
+        }.filter { !named.contains($0.account) && addresses[$0.account] == nil && lookedUp.insert($0).inserted }
+        guard !sources.isEmpty else { return }
+        addressLookup = Task { [controller] in
+            for source in sources where addresses[source.account] == nil {
+                guard let address = await controller.address(of: source.account, in: source.app), address.contains("@") else { continue }
+                addresses[source.account] = address
+            }
+            addressLookup = nil
+            // The apps can have changed meanwhile.
+            lookUpAddresses()
+        }
+    }
+
+    private static func logText(_ error: any Error) -> String {
+        error.localizedDescription + ((error as? SeatError)?.cause.map { " (\($0))" } ?? "")
     }
 
     private func logName(_ account: AccountKey) -> String { keys.cardIDs(for: account).first ?? account.shortName }

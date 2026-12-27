@@ -12,28 +12,35 @@ final class SeatChangeFlow {
         let isSignIn: Bool
         /// The Code sessions that end with the app.
         let sessions: Int
+        var email: String?
 
-        static let confirm = "Quit and Reopen"
+        /// The browser comes first, and the app quits only once somebody has signed in there.
+        private var startsInBrowser: Bool { isSignIn && app.signsInWithBrowser }
+
+        var confirm: String { startsInBrowser ? "Sign In" : "Quit and Reopen" }
 
         func title(_ account: String) -> String {
             isSignIn ? "Sign in to \(account) in \(app.displayName)?" : "Change \(app.displayName) to \(account)?"
         }
 
         var message: String {
+            if startsInBrowser {
+                return "You’ll sign in using your browser. \(app.displayName) will then quit and reopen, and any running tasks will stop."
+            }
             var sentences = ["\(app.displayName) will quit and reopen\(isSignIn ? " on its sign-in screen" : "")."]
             if sessions > 0 {
-                sentences.append(sessions == 1 ? "1 Code session running in it will stop." : "\(sessions) Code sessions running in it will stop.")
+                sentences.append(sessions == 1 ? "1 Code session in it will stop." : "\(sessions) Code sessions in it will stop.")
             } else if app != .claudeApp {
                 // Only the Claude app's sessions can be counted.
                 sentences.append("Tasks running in it will stop.")
             }
-            if isSignIn { sentences.append("CrossBar keeps the current account’s sign-in, so you can change back.") }
             return sentences.joined(separator: " ")
         }
     }
 
     var question: Question?
 
+    /// The store keeps a failure for the app's row.
     func choose(_ choice: SeatChoice, for app: SeatApp, in seats: SeatStore) async {
         guard choice.action != .none, !seats.isBusy else { return }
         let isSignIn = choice.action == .signIn
@@ -41,23 +48,21 @@ final class SeatChangeFlow {
         // A change that is refused goes on too: it changes nothing and leaves the reason under the app. An
         // account with no saved sign-in is always refused, which says nothing about signing in to it.
         if plan.effect == .restartsApp, isSignIn || plan.canChange {
-            question = Question(app: app, account: choice.key, isSignIn: isSignIn, sessions: plan.runningSessions)
+            question = Question(
+                app: app, account: choice.key, isSignIn: isSignIn, sessions: plan.runningSessions, email: choice.email)
+        } else if isSignIn {
+            try? await seats.beginSignIn(app, choice.key, email: choice.email)
         } else {
-            await go(app, choice.key, isSignIn: isSignIn, in: seats)
+            await seats.change(app, to: choice.key)
         }
     }
 
     func confirm(_ question: Question, in seats: SeatStore) async {
         self.question = nil
-        await go(question.app, question.account, isSignIn: question.isSignIn, in: seats)
-    }
-
-    /// The store keeps a failure for the app's row.
-    private func go(_ app: SeatApp, _ account: AccountKey, isSignIn: Bool, in seats: SeatStore) async {
-        if isSignIn {
-            _ = try? await seats.beginSignIn(app, account)
+        if question.isSignIn {
+            try? await seats.beginSignIn(question.app, question.account, email: question.email, mayQuit: true)
         } else {
-            await seats.change(app, to: account)
+            await seats.change(question.app, to: question.account)
         }
     }
 }

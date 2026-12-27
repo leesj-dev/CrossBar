@@ -82,7 +82,7 @@ extension SavedSignInStore {
             // One session of the Claude app serves every organization of its account.
             if app == .claudeApp, let other = try load(app, key)?.identity,
                other.prefix(while: { $0 != "/" }) == identity.prefix(while: { $0 != "/" }) { continue }
-            throw SeatError("The current sign-in has the session CrossBar saved for another account. Sign in to \(app.inSentence) again.")
+            throw SeatError("The current sign-in belongs to a different account. Sign in to \(app.inSentence) again.")
         }
     }
 
@@ -103,6 +103,8 @@ extension SavedSignInStore {
     func saveOutgoing(
         _ app: SeatApp, identity: String, payload: Data, marks: SavedMarks = SavedMarks(), now: Date
     ) throws {
+        // What it says needs no word about saving.
+        try requireOneAccount(app, identity: identity, payload: payload)
         do {
             try save(app, identity: identity, payload: payload, marks: marks, now: now)
             if (try? load(app, app.key(identity)))??.payload != payload {
@@ -112,10 +114,10 @@ extension SavedSignInStore {
             }
             guard let copy = try load(app, app.key(identity)), copy.payload == payload,
                   app.key(copy.identity) == app.key(identity) else {
-                throw SeatError("The saved copy did not read back.")
+                throw SeatError("The saved copy couldn't be verified.")
             }
         } catch {
-            throw app.notSaved(error)
+            throw SeatError("The current sign-in couldn't be saved. \(reason(error))")
         }
     }
 
@@ -217,7 +219,7 @@ struct KeychainSignInStore: SavedSignInStore {
     func load(_ app: SeatApp, _ key: AccountKey) throws -> SavedSignIn? {
         guard let data = try items.load(account(app, key)) else { return nil }
         guard let copy = try? JSONDecoder().decode(SavedSignIn.self, from: data), app.key(copy.identity) == key else {
-            throw app.damagedCopy()
+            throw SeatError.damagedCopy
         }
         return copy
     }

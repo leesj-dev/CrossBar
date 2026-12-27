@@ -14,11 +14,13 @@ struct CodexProcesses: Equatable, Sendable {
     static let desktopNames = ["ChatGPT.app", "Codex.app"]
 
     /// Finds them by the arguments they were started with. The desktop app's own children are left out: they
-    /// end with it, and it is quit as part of the change.
-    init(_ processes: [RunningProcess]) {
+    /// end with it, and it is quit as part of the change. So is `codex login` of this process (`ownPID`), which
+    /// waits for the browser with a folder of its own.
+    init(_ processes: [RunningProcess], ownPID: Int32 = getpid()) {
         let table = ProcessTable(processes)
         for process in processes where Self.isCodex(process) {
-            guard !table.isStarted(process, by: Self.desktopNames) else { continue }
+            guard !table.isStarted(process, by: Self.desktopNames),
+                  !([process] + table.ancestors(of: process)).contains(where: { $0.parent == ownPID }) else { continue }
             // A Codex whose arguments can't be read may be anything, so it counts.
             switch process.arguments.map(Self.use) ?? .session {
             case .session: sessions += 1
@@ -66,18 +68,18 @@ struct CodexProcesses: Equatable, Sendable {
         return .session
     }
 
-    /// Why a change has to wait. Nil when nothing is running.
+    /// Why a change has to wait. Nil when nothing is running. CrossBar can't quit any of these, and each could
+    /// sign the old account back in.
     var refusal: String? {
         if sessions > 0 {
             return sessions + tasks == 1
-                ? "Close the Codex session that is running first. CrossBar can't quit it, and it would sign the old account back in."
-                : "Close the \(sessions + tasks) Codex sessions that are running first. CrossBar can't quit them, and they would sign the old account back in."
+                ? "A Codex session is running. Close it, then try again." : "\(sessions + tasks) Codex sessions are running. Close them, then try again."
         }
         if tasks > 0 {
-            return "Codex is working on a task in the background (codex exec). Wait for it to finish, then try again."
+            return "Codex is running a task in the background (codex exec). Wait for it to finish, then try again."
         }
         if servers > 0 {
-            return "An editor extension or another app is using Codex. Quit it first, then try again."
+            return "An editor or another app is using Codex. Quit it, then try again."
         }
         return nil
     }

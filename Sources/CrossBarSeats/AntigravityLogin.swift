@@ -167,8 +167,8 @@ struct AntigravityProcesses: Equatable, Sendable {
 
     /// Why a change has to wait. Nil when nothing CrossBar can't quit is running.
     var refusal: String? {
-        if terminal > 0 { return "Quit the Antigravity CLI (agy) first. CrossBar can't quit it, and it would sign the old account back in." }
-        if editor > 0 { return "Quit the Antigravity editor first. CrossBar can't change the account while it is open." }
+        if terminal > 0 { return "The Antigravity CLI (agy) is running. Quit it, then try again." }
+        if editor > 0 { return "The Antigravity editor is open. Quit it, then try again." }
         return nil
     }
 }

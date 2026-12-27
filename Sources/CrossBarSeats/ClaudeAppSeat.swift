@@ -31,7 +31,8 @@ struct ClaudeAppSeat: SeatAdapter {
         var state = SeatState(app: app, presence: .notInstalled, effect: running ? .restartsApp : .immediate)
         var signedIn = false
         do {
-            state.ready = try store.ready(app).subtracting(endedCopies())
+            let ended = try endedCopies()
+            state.ready = try store.ready(app).subtracting(ended)
             if let current = try current() {
                 signedIn = true
                 if let identity = current.identity {
@@ -41,6 +42,8 @@ struct ClaudeAppSeat: SeatAdapter {
                     state.problem = Self.noIdentity
                 }
             }
+            let left = ended.subtracting(state.current)
+            state.ended = left.isEmpty ? nil : left
         } catch {
             state.problem = reason(error)
         }
@@ -68,7 +71,7 @@ struct ClaudeAppSeat: SeatAdapter {
         if let problem = state.problem {
             plan.refusal = problem
         } else if !state.ready.contains(account) {
-            plan.refusal = app.noCopy()
+            plan.refusal = ((try? endedCopies())?.contains(account) == true ? SeatError.endedCopy : .noCopy).message
         } else {
             plan.refusal = await refusal()
         }
@@ -84,16 +87,16 @@ struct ClaudeAppSeat: SeatAdapter {
             let table = ProcessTable(try processes.all())
             for instance in instances {
                 guard let arguments = table[instance.pid]?.arguments else {
-                    return "CrossBar could not check which Claude windows are open. Nothing was changed."
+                    return "CrossBar couldn't check whether Claude is open."
                 }
                 if let folder = Self.dataFolder(arguments),
                    URL(fileURLWithPath: folder).standardizedFileURL.path != paths.folder.standardizedFileURL.path {
-                    return "A second Claude window with its own sign-in is open. Quit it first, then try again."
+                    return "Another copy of Claude is open. Quit it, then try again."
                 }
             }
             return nil
         } catch {
-            return reason(error) + " Nothing was changed."
+            return reason(error)
         }
     }
 
@@ -106,7 +109,7 @@ struct ClaudeAppSeat: SeatAdapter {
         return nil
     }
 
-    private static let noIdentity = "CrossBar can't tell yet which account the Claude app is signed in to. Open it and wait for it to load."
+    private static let noIdentity = "The Claude app's account couldn't be determined. Open the app and wait for it to load."
 
     /// Nil when the Claude app isn't installed or is signed out.
     private func current() throws -> Current? {
@@ -198,7 +201,7 @@ struct ClaudeAppSeat: SeatAdapter {
         guard !login.isSignedOut, try !isLoaded(login, since: change.since) else { return }
         // A running app writes its own state over these files when it quits.
         guard await desktop.instances().isEmpty else {
-            throw app.unfinished("Quit it, then open CrossBar's panel to finish.")
+            throw SeatError.unfinished("quit the Claude app")
         }
         let (previous, target) = try (whole(change.previous), whole(change.target))
         let signedOut = ClaudeAppLogin.signedOut(login.cookieSchema)
@@ -209,8 +212,8 @@ struct ClaudeAppSeat: SeatAdapter {
         // Only a mix of what CrossBar wrote or has a copy of may be replaced.
         let known = [previous, target, signedOut].compactMap { $0 }
         guard known.contains(where: login.hasTokens), known.contains(where: login.hasCookies),
-              let back = change.previous == nil ? signedOut : previous ?? target else { throw app.unfinishedAndUnknown() }
-        guard restore(back) else { throw app.unfinished("Its files could not be written. Sign in to \(app.inSentence) again.") }
+              let back = change.previous == nil ? signedOut : previous ?? target else { throw app.unsettled() }
+        guard restore(back) else { throw app.unsettled() }
     }
 
     /// Whether the app itself loaded this sign-in after `date`. Another window can log the same account, so
@@ -233,9 +236,10 @@ struct ClaudeAppSeat: SeatAdapter {
             try await capture()
             return await inspect()
         }
-        guard let copy = try store.load(app, account), try !endedCopies().contains(account) else { throw SeatError(app.noCopy()) }
+        guard let copy = try store.load(app, account) else { throw SeatError.noCopy }
+        guard try !endedCopies().contains(account) else { throw SeatError.endedCopy }
         guard let saved = Self.login(copy), saved.isComplete, let accountID = saved.accountID,
-              copy.identity.hasPrefix(accountID + "/") else { throw app.damagedCopy() }
+              copy.identity.hasPrefix(accountID + "/") else { throw SeatError.damagedCopy }
         let target = saved.inOrganization(of: copy.identity)
         let (closed, previous) = try await replaceSignIn(from: before, to: account) { _ in target }
         // A closed app loads the new sign-in when it is next opened.
@@ -253,7 +257,7 @@ struct ClaudeAppSeat: SeatAdapter {
     /// Opens the Claude app on its sign-in screen, so another account can sign in. A signed-in app is quit and
     /// signed out on this Mac only: the account's session stays alive on the server, unlike with the app's
     /// own Log Out, so its saved sign-in keeps working.
-    func beginSignIn(_ account: AccountKey) async throws -> SignInStep {
+    func beginSignIn(_ account: AccountKey) async throws {
         if let refusal = await refusal() { throw SeatError(refusal) }
         var closed: [AppInstance] = []
         if let before = try await keepable() {
@@ -262,9 +266,8 @@ struct ClaudeAppSeat: SeatAdapter {
         do {
             try await desktop.open(closed.first?.bundle)
         } catch {
-            throw SeatError("The Claude app is signed out, but it did not open. Open it from Applications and sign in.")
+            throw SeatError("The Claude app is signed out, but it couldn't be opened. Open it to sign in.")
         }
-        return .appOpened
     }
 
     /// The current sign-in, or nil when the app is signed out. Throws when there is one that CrossBar could
@@ -274,13 +277,12 @@ struct ClaudeAppSeat: SeatAdapter {
             guard try ClaudeAppFiles.read(paths).isSignedOut else { throw Self.incomplete }
             return nil
         }
-        guard current.identity != nil else { throw SeatError(Self.noIdentity + " Nothing was changed.") }
+        guard current.identity != nil else { throw SeatError(Self.noIdentity) }
         guard current.login.isComplete else { throw Self.incomplete }
         return current
     }
 
-    private static let incomplete = SeatError(
-        "The Claude app isn't fully signed in, so there is no sign-in to keep. Nothing was changed.")
+    private static let incomplete = SeatError("The Claude app isn't fully signed in. Finish signing in, then try again.")
 
     /// Quits the Claude app, saves its sign-in and writes the one `replacement` makes from it. Returns the
     /// copies of the app that were open, now closed, and the sign-in that was replaced. When something fails
@@ -296,7 +298,7 @@ struct ClaudeAppSeat: SeatAdapter {
             var previous = try ClaudeAppFiles.read(paths)
             let identity = try resolve(previous)?.identity
             guard identity == before?.identity, identity != nil || previous.isSignedOut else {
-                throw SeatError("The Claude app's account changed in the meantime. Nothing was changed.")
+                throw SeatError("The Claude app's account changed in the meantime. Try again.")
             }
             if let identity {
                 guard previous.isComplete else { throw Self.incomplete }
@@ -304,14 +306,13 @@ struct ClaudeAppSeat: SeatAdapter {
                 try store.saveOutgoing(app, identity: identity, payload: previous.payload(), now: now())
             }
             guard await desktop.instances().isEmpty else {
-                throw SeatError("The Claude app was opened again, so nothing was changed. Try again.")
+                throw SeatError("The Claude app was reopened before the account was changed. Try again.")
             }
             try journal.begin(app, from: identity.map(app.key), to: account, now: now())
             do {
                 try write(replacement(previous), over: previous)
             } catch {
-                let back = restore(previous)
-                throw SeatError(reason(error) + (back ? " The previous sign-in was put back." : Self.notPutBack), leftChanged: !back)
+                throw app.failed(error, putBack: restore(previous))
             }
             return (closed, previous)
         } catch {
@@ -320,11 +321,9 @@ struct ClaudeAppSeat: SeatAdapter {
         }
     }
 
-    private static let notPutBack = " The previous sign-in could not be put back. Sign in to the Claude app again."
-
     private func write(_ login: ClaudeAppLogin, over previous: ClaudeAppLogin) throws {
         try ClaudeAppFiles.write(login, previous: previous, paths)
-        guard try holds(login) else { throw SeatError("The Claude app's files did not take the new sign-in.") }
+        guard try holds(login) else { throw SeatError("The Claude app's files couldn't be updated.") }
     }
 
     private func restore(_ previous: ClaudeAppLogin) -> Bool {
@@ -341,16 +340,15 @@ struct ClaudeAppSeat: SeatAdapter {
 
     /// Puts the previous sign-in back after the app did not load the new one, and returns what to tell.
     private func undo(
-        _ error: any Error, from identity: String, to previous: ClaudeAppLogin, _ closed: [AppInstance]
+        _ cause: any Error, from identity: String, to previous: ClaudeAppLogin, _ closed: [AppInstance]
     ) async -> SeatError {
-        var message = reason(error)
         do {
             // The app has to be closed first: it writes its own state over these files when it quits.
             _ = try await desktop.quitAll(timing, name: "The Claude app")
         } catch {
-            return SeatError(message + Self.notPutBack, leftChanged: true)
+            return app.failed(cause, putBack: false)
         }
-        if error is SessionEnded {
+        if cause is SessionEnded {
             try? store.forget(app, app.key(identity))
         } else if let current = try? current(), current.identity == identity, current.login.isComplete,
                   let payload = try? current.login.inOrganization(of: identity).payload() {
@@ -358,16 +356,13 @@ struct ClaudeAppSeat: SeatAdapter {
             try? store.save(app, identity: identity, payload: payload, now: now())
         }
         let back = restore(previous)
-        message += back ? " The previous sign-in was put back." : Self.notPutBack
         if back { await desktop.reopen(closed) }
-        return SeatError(message, leftChanged: !back)
+        return app.failed(cause, putBack: back)
     }
 
     /// The app opened on the logout page: the server no longer accepts the saved session.
     private struct SessionEnded: LocalizedError {
-        var errorDescription: String? {
-            "This account's session in the Claude app has ended, for example by Log Out, so CrossBar forgot its copy. Sign in to the account in the Claude app again."
-        }
+        var errorDescription: String? { SeatError.endedCopy.message }
     }
 
     /// Opens the app and waits for its log to name the account it loaded. The settings file proves nothing
@@ -377,7 +372,7 @@ struct ClaudeAppSeat: SeatAdapter {
         do {
             try await desktop.open(closed.first?.bundle)
         } catch {
-            throw SeatError("The Claude app did not open again.")
+            throw SeatError("The Claude app couldn't be reopened.")
         }
         let deadline = ContinuousClock.now + timing.confirm
         var loaded = ClaudeAppLog.identity(in: paths.log, after: offset)
@@ -387,10 +382,10 @@ struct ClaudeAppSeat: SeatAdapter {
             loaded = ClaudeAppLog.identity(in: paths.log, after: offset)
         }
         guard let loaded else {
-            throw SeatError("The Claude app did not load the account in time. Its saved sign-in may have expired: sign in to the account in the Claude app again.")
+            throw SeatError("The account took too long to load. Try again, or sign in again.")
         }
         guard loaded == identity else {
-            throw SeatError("The Claude app opened a different account. The saved sign-in may have expired: sign in to the account in the Claude app again.")
+            throw SeatError("The saved sign-in is for a different account. Sign in again.")
         }
     }
 }

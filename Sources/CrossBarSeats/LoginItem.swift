@@ -79,7 +79,7 @@ struct SecurityCommandItem: LoginItem {
     }
 
     private func refused(_ action: String, _ result: ToolResult) -> SeatError {
-        SeatError("The Keychain refused to \(action) \(app.displayName)'s sign-in (security exited with \(result.status)).")
+        SeatError("The Keychain refused to \(action) \(app.displayName)'s sign-in (error \(result.status)).")
     }
 }
 
@@ -114,7 +114,7 @@ func runTool(_ path: String, _ arguments: [String], input: Data? = nil) throws -
     do {
         try process.run()
     } catch {
-        throw SeatError("CrossBar could not run \(path).")
+        throw SeatError("CrossBar couldn't run \(path).")
     }
     if let stdin, let input {
         // A program that exits before reading its input must not take this process down with SIGPIPE.

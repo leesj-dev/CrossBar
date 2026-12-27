@@ -40,7 +40,7 @@ extension ManagedApp {
             if left.isEmpty { return running }
             guard ContinuousClock.now < deadline else {
                 await reopen(running.filter { !left.contains($0) })
-                throw SeatError("\(name) stayed open, so nothing was changed. Close any dialog it is showing, then try again.")
+                throw SeatError("\(name) couldn't quit. Close any open dialogs in it, then try again.")
             }
             try? await Task.sleep(for: timing.poll)
         }
@@ -66,6 +66,9 @@ struct RunningAppControl: ManagedApp {
     func isInstalled() -> Bool {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) != nil
     }
+
+    /// Every copy of the app on this Mac, the one macOS would open first.
+    func locations() -> [URL] { NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleIdentifier) }
 
     func instances() async -> [AppInstance] {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)

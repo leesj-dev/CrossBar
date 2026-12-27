@@ -156,8 +156,8 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let unknown = AccountKey(provider: "claude", identity: "acct-z/org-z")
 
         let plan = await seat().plan(unknown)
-        XCTAssertTrue(plan.refusal?.contains("no saved sign-in for this account") == true)
-        await assertRefused(try await seat().change(to: unknown), "no saved sign-in")
+        XCTAssertEqual(plan.refusal, "You haven't signed in to this account.")
+        await assertRefused(try await seat().change(to: unknown), "You haven't signed in to this account.")
         XCTAssertEqual(oauth["accountUuid"] as? String, "acct-a")
     }
 
@@ -165,7 +165,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try await signInBoth()
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.refuses])).change(to: keyA), "put back")
+            try await seat(item: FaultyItem(item, [.refuses])).change(to: keyA), "Keychain")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual((config["oauthAccount"] as? [String: Any])?["accountUuid"] as? String, "acct-b")
@@ -180,7 +180,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: home.url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: home.url.path) }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "could not be updated")
+        let error = await assertRefused(try await seat().change(to: keyA), "couldn't be updated")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
@@ -192,7 +192,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let other = json(["claudeAiOauth": claudeOAuth(account: "acct-x", org: "org-x", refresh: "x")])
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(other)])).change(to: keyA), "did not take")
+            try await seat(item: FaultyItem(item, [.stores(other)])).change(to: keyA), "Claude Code's sign-in couldn't be updated.")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(try item.read(), before)
@@ -204,9 +204,10 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let other = json(["claudeAiOauth": claudeOAuth(account: "acct-x", org: "org-x", refresh: "x")])
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA), "could not be put back")
+            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude Code again.")
 
         XCTAssertEqual(error?.leftChanged, true)
+        XCTAssertEqual(error?.cause, "Claude Code's sign-in couldn't be updated.", "the log still says what went wrong")
     }
 
     func test_tokensTheDaemonRenewsDuringTheWriteAreNotReplacedByOlderOnes() async throws {
@@ -225,16 +226,16 @@ final class ClaudeCodeSeatTests: XCTestCase {
     func test_aSignInThatCannotBeSavedIsNeverReplaced() async throws {
         try await signInBoth()
         await assertRefused(
-            try await seat(store: RefusingStore(wrapped: store)).change(to: keyA), "could not save")
+            try await seat(store: RefusingStore(wrapped: store)).change(to: keyA), "couldn't be saved")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
 
         try item.write(json(["claudeAiOauth": ["accessToken": "x", "refreshToken": "r"]]))
         try write(json([:]), to: configURL)
-        await assertRefused(try await seat().change(to: keyA), "doesn't name its account")
+        await assertRefused(try await seat().change(to: keyA), "couldn't be determined")
         XCTAssertEqual(oauth["refreshToken"] as? String, "r")
 
         try item.write(json(["claudeAiOauth": ["accessToken": "x", "accountUuid": "acct-c", "organizationUuid": "o"]]))
-        await assertRefused(try await seat().change(to: keyA), "can't be renewed")
+        await assertRefused(try await seat().change(to: keyA), "Log out of Claude Code, then try again.")
         XCTAssertEqual(oauth["accountUuid"] as? String, "acct-c")
     }
 
@@ -292,10 +293,10 @@ final class ClaudeCodeSeatTests: XCTestCase {
         mixed["oauthAccount"] = ["accountUuid": "acct-a", "organizationUuid": "org-a"]
         try write(json(mixed), to: configURL)
 
-        await assertRefused(try await seat().capture(), "different accounts")
-        await assertRefused(try await seat().change(to: keyA), "different accounts")
+        await assertRefused(try await seat().capture(), "doesn't match its settings")
+        await assertRefused(try await seat().change(to: keyA), "doesn't match its settings")
         let state = await seat().inspect()
-        XCTAssertTrue(state.problem?.contains("different accounts") == true)
+        XCTAssertTrue(state.problem?.contains("doesn't match its settings") == true)
         XCTAssertEqual(store.load(.claudeCode, keyA), copyA)
         XCTAssertEqual(store.load(.claudeCode, keyB), copyB)
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
@@ -309,8 +310,8 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try item.write(json(["claudeAiOauth": ["accessToken": "x", "refreshToken": "b1"]]))
         try write(json(["oauthAccount": ["accountUuid": "acct-a", "organizationUuid": "org-a"]]), to: configURL)
 
-        await assertRefused(try await seat().capture(), "another account")
-        await assertRefused(try await seat().change(to: keyB), "another account")
+        await assertRefused(try await seat().capture(), "a different account")
+        await assertRefused(try await seat().change(to: keyB), "a different account")
         XCTAssertEqual(store.load(.claudeCode, keyA), copyA)
     }
 
@@ -426,7 +427,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
 
         let problems = await home.controller(seat()).recover()
 
-        XCTAssertTrue(problems[.claudeCode]?.contains("Close") == true, "\(problems)")
+        XCTAssertTrue(problems[.claudeCode]?.contains("close") == true, "\(problems)")
         XCTAssertEqual(configEmail, "acct-b@example.com")
         XCTAssertNotNil(try home.journal.entry(.claudeCode))
     }
@@ -457,9 +458,9 @@ final class ClaudeCodeSeatTests: XCTestCase {
         processes.set([.fake(10, "/usr/local/bin/claude"), .fake(11, "/usr/local/bin/claude")])
 
         let plan = await seat().plan(keyA)
-        XCTAssertTrue(plan.refusal?.contains("2 Claude Code sessions") == true, plan.refusal ?? "")
+        XCTAssertEqual(plan.refusal, "2 Claude Code sessions are running. Close them, then try again.")
         XCTAssertFalse(plan.canChange)
-        await assertRefused(try await seat().change(to: keyA), "2 Claude Code sessions")
+        await assertRefused(try await seat().change(to: keyA), "2 Claude Code sessions are running. Close them, then try again.")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
@@ -478,65 +479,159 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try await signInBoth()
         processes.makeUnreadable()
 
-        await assertRefused(try await seat().change(to: keyA), "could not read the list")
+        await assertRefused(try await seat().change(to: keyA), "couldn't read the list")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
-    /// Signing in can end the sign-in Claude Code finds, so there must be none.
-    func test_signingInTakesOutOnlyTheSavedSignIn() async throws {
-        try item.write(json(["mcpOAuth": ["server": ["accessToken": "mcp", "expiresAt": 1_900_000_000_000]], "other": 0.1]))
-        try write(json(["theme": "dark", "projects": ["/a/b": ["cost": 1.25]]]), to: configURL)
-        let (entries, settings) = (object(try item.read()), config)
+    private func newSignIn(_ account: String, _ org: String, refresh: String, namesAccount: Bool = true) throws -> NewSignIn {
+        var oauth = claudeOAuth(account: account, org: org, refresh: refresh)
+        if !namesAccount { oauth["accountUuid"] = nil }
+        let login = ClaudeCodeLogin(
+            oauth: oauth, account: ["accountUuid": account, "organizationUuid": org, "emailAddress": "\(account)@example.com"])
+        return NewSignIn(app: .claudeCode, identity: "\(account)/\(org)", payload: try login.payload(), email: login.email)
+    }
+
+    private func copyToken(_ key: AccountKey) -> String? {
+        store.load(.claudeCode, key).flatMap { ClaudeCodeLogin.parts(of: $0.payload) }?.refreshToken
+    }
+
+    func test_preparingChangesNothingAndSavesTheCurrentSignIn() async throws {
         try signIn("acct-a", "org-a", refresh: "a1")
-        let journal = home.journal
-        let from = keyA
+        let before = try item.read()
+        try await seat().prepareSignIn(keyB)
+        XCTAssertEqual(copyToken(keyA), "a1")
+        XCTAssertEqual(try item.read(), before)
+        await assertRefused(try await seat(store: RefusingStore(wrapped: MemorySignInStore())).prepareSignIn(keyB), "couldn't be saved")
+
+        try startSession(10, entrypoint: "cli")
+        processes.set([.fake(10, "/usr/local/bin/claude")])
+        await assertRefused(try await seat().prepareSignIn(keyB), "Claude Code session")
+    }
+
+    func test_aNewSignInReplacesOnlyTheSignIn() async throws {
+        try item.write(json(["mcpOAuth": ["server": ["accessToken": "mcp"]]]))
+        try write(json(["theme": "dark"]), to: configURL)
+        try signIn("acct-a", "org-a", refresh: "a1")
+        let (journal, from, to) = (home.journal, keyA, keyB)
         let watched = WatchedItem(wrapped: item) {
             let entry = try? journal.entry(.claudeCode)
             XCTAssertEqual(entry?.previous, from)
-            XCTAssertNil(entry?.target)
+            XCTAssertEqual(entry?.target, to)
         }
 
-        let controller = home.controller(seat(item: watched))
-        let step = try await controller.beginSignIn(.claudeCode, keyB)
+        let state = try await home.controller(seat(item: watched)).adopt(newSignIn("acct-b", "org-b", refresh: "b1"), mayQuit: false)
 
-        guard case .runCommand(_, let command) = step else { return XCTFail("expected a command") }
-        XCTAssertEqual(command, "claude auth login")
-        XCTAssertEqual(object(try item.read()) as NSDictionary, entries as NSDictionary)
-        XCTAssertEqual(config as NSDictionary, settings as NSDictionary)
+        XCTAssertEqual(state.current, [keyB])
+        XCTAssertEqual(state.ready, [keyA, keyB])
+        XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
+        XCTAssertEqual(configEmail, "acct-b@example.com")
+        XCTAssertEqual(config["theme"] as? String, "dark")
+        XCTAssertNotNil(object(try item.read())["mcpOAuth"])
+        XCTAssertEqual(copyToken(keyA), "a1")
+        XCTAssertEqual(copyToken(keyB), "b1")
         XCTAssertNil(try home.journal.entry(.claudeCode))
-
-        // The user gives up.
-        await controller.capture()
-        let state = await controller.state(of: .claudeCode)
-        XCTAssertEqual(state?.current, [])
-        XCTAssertEqual(state?.ready, [keyA])
-        _ = try await seat().change(to: keyA)
-        XCTAssertEqual(oauth["refreshToken"] as? String, "a1")
-        XCTAssertEqual(configEmail, "acct-a@example.com")
     }
 
-    func test_signingInWhileSignedOutWritesNothing() async throws {
-        guard case .runCommand = try await seat(item: FaultyItem(item, [.refuses])).beginSignIn(keyB) else {
-            return XCTFail("expected a command")
-        }
-        XCTAssertNil(try item.read())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: configURL.path))
-    }
-
-    func test_aSignInThatCannotBeTakenOutIsPutBack() async throws {
+    func test_aNewSignInOfTheAccountInUseReplacesTheOldOne() async throws {
         try signIn("acct-a", "org-a", refresh: "a1")
-        let before = try item.read()
-        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).beginSignIn(keyB), "could not save")
-        await assertRefused(try await seat(item: FaultyItem(item, [.refuses])).beginSignIn(keyB), "put back")
-        XCTAssertEqual(try item.read(), before)
-
-        // The daemon renews the sign-in at that very moment.
-        let renewed = json(["claudeAiOauth": claudeOAuth(account: "acct-a", org: "org-a", refresh: "a2")])
-        let error = await assertRefused(try await seat(item: FaultyItem(item, [.stores(renewed)])).beginSignIn(keyB), "put back")
-        XCTAssertEqual(error?.leftChanged, false)
+        let controller = home.controller(seat())
+        await controller.capture()
+        try await controller.adopt(newSignIn("acct-a", "org-a", refresh: "a2"), mayQuit: false)
+        await controller.capture()
         XCTAssertEqual(oauth["refreshToken"] as? String, "a2")
-        XCTAssertEqual(store.load(.claudeCode, keyA).flatMap { ClaudeCodeLogin.parts(of: $0.payload) }?.refreshToken, "a2")
+        XCTAssertEqual(copyToken(keyA), "a2")
+    }
+
+    /// Signing in again is how the user gets out of these, so they must not stop it.
+    func test_aBrokenSignInOfTheAccountInUseCanBeReplaced() async throws {
+        for breaksConfig in [true, false] {
+            try signIn("acct-a", "org-a", refresh: "")
+            if breaksConfig { try write(json(["oauthAccount": ["accountUuid": "acct-b", "organizationUuid": "org-b"]]), to: configURL) }
+            let controller = home.controller(seat())
+            try await controller.prepare(keyA, .claudeCode)
+            let state = try await controller.adopt(newSignIn("acct-a", "org-a", refresh: "a2"), mayQuit: false)
+            XCTAssertNil(state.problem)
+            XCTAssertEqual(oauth["refreshToken"] as? String, "a2")
+            XCTAssertEqual(configEmail, "acct-a@example.com")
+        }
+    }
+
+    func test_aNewSignInThatHasToWaitIsKeptOnlyForAnotherAccount() async throws {
+        try signIn("acct-a", "org-a", refresh: "a1")
+        try startSession(10, entrypoint: "cli")
+        processes.set([.fake(10, "/usr/local/bin/claude")])
+        let before = try item.read()
+        let controller = home.controller(seat())
+        await assertRefused(
+            try await controller.adopt(newSignIn("acct-b", "org-b", refresh: "b1"), mayQuit: false),
+            "A Claude Code session is running. Close it, then try again. Your sign-in was saved, so you can choose this account later.")
+        await assertRefused(
+            try await controller.adopt(newSignIn("acct-a", "org-a", refresh: "a2"), mayQuit: false), "A Claude Code session is running. Close it, then try again.")
+        await controller.capture()
+        XCTAssertEqual(try item.read(), before)
+        XCTAssertEqual(copyToken(keyA), "a1")
+        XCTAssertEqual(copyToken(keyB), "b1")
+
+        processes.set([])
+        try await controller.change(.claudeCode, to: keyB)
+        XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
+    }
+
+    func test_aNewSignInThatCannotBeWrittenPutsTheOldOneBack() async throws {
+        for (account, org) in [("acct-a", "org-a"), ("acct-b", "org-b")] {
+            store = MemorySignInStore()
+            try signIn("acct-a", "org-a", refresh: "a1")
+            let before = try item.read()
+            let new = try newSignIn(account, org, refresh: "n1")
+            await assertRefused(try await seat(item: FaultyItem(item, [.refuses])).adopt(new, mayQuit: false), "Keychain")
+            XCTAssertEqual(try item.read(), before)
+
+            // The Keychain takes it and the settings don't, so the first half has to be undone.
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: home.url.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: home.url.path) }
+            let error = await assertRefused(try await seat().adopt(new, mayQuit: false), "couldn't be updated")
+            XCTAssertEqual(error?.leftChanged, false)
+            XCTAssertEqual(oauth["refreshToken"] as? String, "a1")
+            XCTAssertEqual(configEmail, "acct-a@example.com")
+            XCTAssertEqual(copyToken(keyA), "a1")
+        }
+    }
+
+    /// The daemon renews the old sign-in at the very moment it is replaced.
+    func test_tokensRenewedDuringAFailedSignInAreKept() async throws {
+        try signIn("acct-a", "org-a", refresh: "a1")
+        let renewed = json(["claudeAiOauth": claudeOAuth(account: "acct-a", org: "org-a", refresh: "a2")])
+        await assertRefused(
+            try await seat(item: FaultyItem(item, [.stores(renewed)])).adopt(newSignIn("acct-b", "org-b", refresh: "b1"), mayQuit: false), "sign-in couldn't be updated. Your sign-in was saved, so you can choose this account later.")
+        XCTAssertEqual(oauth["refreshToken"] as? String, "a2")
+        XCTAssertEqual(copyToken(keyA), "a2")
         XCTAssertEqual(configEmail, "acct-a@example.com")
+    }
+
+    /// The tokens of some sign-ins name no one, so only the settings tell whose they are.
+    func test_aSignInAgainThatWasCutShortHoldsNothingUp() async throws {
+        try signIn("acct-a", "org-a", refresh: "a1")
+        try await seat().capture()
+        try home.journal.begin(.claudeCode, from: keyA, to: keyA, now: Date())
+        let new = try XCTUnwrap(ClaudeCodeLogin.parts(of: newSignIn("acct-a", "org-a", refresh: "a2", namesAccount: false).payload))
+        try item.write(json(["claudeAiOauth": new.oauth]))
+
+        let controller = home.controller(seat())
+        let problems = await controller.capture()
+        XCTAssertTrue(problems.isEmpty, "\(problems)")
+        XCTAssertEqual(copyToken(keyA), "a2")
+        XCTAssertNil(try home.journal.entry(.claudeCode))
+    }
+
+    func test_theAddressComesFromTheSettingsOrTheCopy() async throws {
+        try await signInBoth()
+        var found = await (seat().address(of: keyB), seat().address(of: keyA))
+        XCTAssertEqual(found.0, "acct-b@example.com")
+        XCTAssertEqual(found.1, "acct-a@example.com")
+        // Settings of another account say nothing about the tokens' one.
+        try write(json(["oauthAccount": ["accountUuid": "acct-c", "emailAddress": "c@example.com"]]), to: configURL)
+        found = await (seat().address(of: keyB), nil)
+        XCTAssertNil(found.0)
     }
 
     func test_aSignInThatWasCutShortIsFinished() async throws {
@@ -562,20 +657,6 @@ final class ClaudeCodeSeatTests: XCTestCase {
         await controller.capture()
         let state = await controller.state(of: .claudeCode)
         XCTAssertEqual(state?.ready, [keyA, keyB])
-    }
-
-    func test_signingInIsRefusedWhileSessionsRun() async throws {
-        try signIn("acct-a", "org-a", refresh: "a1")
-        try startSession(10, entrypoint: "cli")
-        processes.set([.fake(10, "/usr/local/bin/claude")])
-
-        await assertRefused(try await seat().beginSignIn(keyB), "Claude Code session")
-        XCTAssertNil(store.load(.claudeCode, keyA))
-
-        // One can start before the command is run, so the instruction asks for it too.
-        processes.set([])
-        guard case .runCommand(let instruction, _) = try await seat().beginSignIn(keyB) else { return XCTFail("expected a command") }
-        XCTAssertTrue(instruction.contains("Close every Claude Code session first"), instruction)
     }
 }
 

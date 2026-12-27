@@ -39,11 +39,7 @@ struct ChangeJournal: Sendable {
 
     /// Throws unless the entry is on the disk, so nothing is replaced without one.
     func begin(_ app: SeatApp, from previous: AccountKey?, to target: AccountKey?, now: Date) throws {
-        do {
-            try set(app, UnfinishedChange(previous: previous, target: target, phase: .changing, since: now))
-        } catch {
-            throw SeatError(reason(error) + " Nothing was changed.")
-        }
+        try set(app, UnfinishedChange(previous: previous, target: target, phase: .changing, since: now))
     }
 
     func markNotPutBack(_ app: SeatApp, target: AccountKey, now: Date) throws {
@@ -69,7 +65,7 @@ struct ChangeJournal: Sendable {
                 try writePrivate(data, to: url, flushed: true)
             }
         } catch {
-            throw SeatError("CrossBar could not write its record of account changes.")
+            throw SeatError("CrossBar couldn't save its record of account changes.")
         }
     }
 
@@ -83,6 +79,6 @@ struct ChangeJournal: Sendable {
     }
 
     private var unreadable: SeatError {
-        SeatError("CrossBar could not read its record of account changes. Check that every app is signed in to the right account, then delete \(url.path).")
+        SeatError("CrossBar can't read its record of account changes. Check each app's account, then delete \((url.path as NSString).abbreviatingWithTildeInPath).")
     }
 }

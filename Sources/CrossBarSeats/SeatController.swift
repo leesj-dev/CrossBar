@@ -6,9 +6,10 @@ import os
 /// process, and each touches exactly one app.
 ///
 /// CrossBar saves the sign-ins it sees and the one a change replaces, so it can put back any account that
-/// was signed in on this Mac before. It never signs in on its own.
+/// was signed in on this Mac before. It never signs in without the user.
 public final class SeatController: Sendable {
     private let adapters: [any SeatAdapter]
+    private let browser: any BrowserSignIn
     private let lockFile: URL
     private let lockWait: Duration
     private let journal: ChangeJournal
@@ -16,8 +17,12 @@ public final class SeatController: Sendable {
     /// next launch.
     private let failures = OSAllocatedUnfairLock<[SeatApp: (problem: String, current: Set<AccountKey>)]>(initialState: [:])
 
-    public init(adapters: [any SeatAdapter], lockFile: URL, lockWait: Duration = .seconds(5)) {
+    public init(
+        adapters: [any SeatAdapter], browser: any BrowserSignIn = NoBrowserSignIn(), lockFile: URL,
+        lockWait: Duration = .seconds(5)
+    ) {
         self.adapters = adapters
+        self.browser = browser
         self.lockFile = lockFile
         self.lockWait = lockWait
         journal = ChangeJournal(beside: lockFile)
@@ -47,6 +52,11 @@ public final class SeatController: Sendable {
             plan.refusal = problem
         }
         return plan
+    }
+
+    /// The address of an account, when the app's sign-in or its saved copy names one. For the screen only.
+    public func address(of account: AccountKey, in app: SeatApp) async -> String? {
+        await adapter(app)?.address(of: account)
     }
 
     // MARK: Writing
@@ -116,18 +126,51 @@ public final class SeatController: Sendable {
         return state
     }
 
-    /// Starts signing `app` in to an account it has no working copy for. It is signed out on this Mac only, so
-    /// changing to the previous account puts that one back.
-    public func beginSignIn(_ app: SeatApp, _ account: AccountKey) async throws -> SignInStep {
+    /// Opens `app` on its own sign-in screen for an account it has no working copy for. It is signed out on this
+    /// Mac only, so changing to the previous account puts that one back.
+    public func beginSignIn(_ app: SeatApp, _ account: AccountKey) async throws {
         try await write(app, account) { try await $0.beginSignIn(account) }
     }
 
+    /// Has the user sign in to `account` in the browser and returns that sign-in, which `adopt` then puts in
+    /// place. The app keeps the one it has, and nothing is locked while the browser is open. Throws for another
+    /// account's, without naming it, because the text also goes to the log. `email` is a guess to fill in when no sign-in names the address.
+    public func signInWithBrowser(_ app: SeatApp, to account: AccountKey, email: String? = nil) async throws -> NewSignIn {
+        try await write(app, account) { try await $0.prepareSignIn(account) }
+        try Task.checkCancellation()
+        let address = await address(of: account, in: app) ?? email
+        let signIn = try await browser.signIn(to: app, email: address)
+        guard signIn.account == account else {
+            // The same address can belong to more than one organization.
+            let isSameAddress = signIn.email != nil && signIn.email?.lowercased() == address?.lowercased()
+            throw SeatError(isSameAddress
+                ? "You signed in to a different organization. Try again." : "You signed in with a different account. Try again.")
+        }
+        return signIn
+    }
+
+    /// Puts a sign-in from the browser in place, as `change` does with a saved one.
+    @discardableResult
+    public func adopt(_ signIn: NewSignIn, mayQuit: Bool) async throws -> SeatState {
+        // The user would have to sign in again, so a save or a change that is under way is waited for longer.
+        let state = try await write(signIn.app, signIn.account, waiting: lockWait * 12) {
+            try await $0.adopt(signIn, mayQuit: mayQuit)
+        }
+        failures.withLock { $0[signIn.app] = nil }
+        return state
+    }
+
+    /// Clears what a browser sign-in left when CrossBar ended in the middle of it. For the launch: a sign-in
+    /// that is under way would be cleared too.
+    public func clearLeftoverSignIns() async { await browser.clearLeftovers() }
+
     private func write<Value: Sendable>(
-        _ app: SeatApp, _ account: AccountKey, _ body: @escaping @Sendable (any SeatAdapter) async throws -> Value
+        _ app: SeatApp, _ account: AccountKey, waiting: Duration? = nil,
+        _ body: @escaping @Sendable (any SeatAdapter) async throws -> Value
     ) async throws -> Value {
         guard let adapter = adapter(app) else { throw unsupported(app) }
-        guard let lock = try await ChangeLock.acquire(lockFile, waiting: lockWait) else {
-            throw SeatError("Another account change is running on this Mac. Wait for it to finish.")
+        guard let lock = try await ChangeLock.acquire(lockFile, waiting: waiting ?? lockWait) else {
+            throw SeatError("Another account is being changed. Wait a moment, then try again.")
         }
         // Its own task: a caller that goes away must not stop a change halfway.
         return try await Task { () -> Result<Value, any Error> in

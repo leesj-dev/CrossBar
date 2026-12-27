@@ -14,7 +14,7 @@ final class ChangeLock: Sendable {
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
         let descriptor = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw SeatError("CrossBar could not open its account change lock file.") }
+        guard descriptor >= 0 else { throw SeatError("CrossBar couldn't open its account change lock file.") }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             close(descriptor)
             return nil

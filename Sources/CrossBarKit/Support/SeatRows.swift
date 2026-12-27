@@ -6,8 +6,8 @@ struct SeatRow: Identifiable, Equatable {
     /// An account as the card names it.
     struct Name: Equatable {
         let text: String
-        /// Nil for an account that was never added to CrossBar.
-        let provider: Provider?
+        /// Privacy Mode hides it, unlike a provider's name or the start of a key.
+        let isPrivate: Bool
     }
 
     let app: SeatApp
@@ -21,14 +21,14 @@ struct SeatRow: Identifiable, Equatable {
 
     var id: SeatApp { app }
 
-    /// The one account there is and already in use leaves nothing to choose.
-    var hasMenu: Bool { choices.contains { $0.action != .none || !$0.isRegistered } }
+    /// The only account can still be signed in to again.
+    var hasMenu: Bool { !choices.isEmpty }
 
     /// The accounts to sign in to again although nothing says they have to be: a copy can have stopped working
     /// without a sign. The others have "Sign in…" already.
     var signInAgain: [SeatChoice] {
         choices.filter { $0.action != .signIn }.map {
-            SeatChoice(key: $0.key, title: $0.title, detail: $0.detail, action: .signIn, isRegistered: $0.isRegistered)
+            SeatChoice(key: $0.key, title: $0.title, detail: $0.detail, action: .signIn, email: $0.email, isRegistered: $0.isRegistered)
         }
     }
 
@@ -49,6 +49,8 @@ struct SeatChoice: Identifiable, Equatable {
     /// What is left of its limits, and what choosing it does.
     let detail: String
     let action: Action
+    /// Its address as far as CrossBar knows it, to fill in where the user signs in. Not shown.
+    var email: String?
     var isRegistered = true
     var isRefused = false
 
@@ -63,6 +65,8 @@ struct SeatRows {
     /// CrossBar's accounts in the user's order, and their keys by card id.
     var providers: [Provider]
     var keys: [String: AccountKey]
+    /// The addresses of accounts that are only in an app.
+    var addresses: [AccountKey: String] = [:]
     var limits: (Provider) -> String? = { _ in nil }
     /// Privacy Mode sees a capture. A menu can't blur a name, so it numbers the accounts in the list's order.
     var concealsNames = false
@@ -78,10 +82,24 @@ struct SeatRows {
     var rows: [SeatRow] { states.filter { $0.presence != .notInstalled }.map(row) }
 
     func title(for key: AccountKey) -> String {
-        guard let provider = provider(for: key) else { return "Account \(key.shortName)" }
+        guard let provider = provider(for: key) else {
+            return (concealsNames ? nil : addresses[key]) ?? "Account \(key.shortName)"
+        }
         guard concealsNames, provider.labelBesideName != nil else { return provider.accountName }
         let siblings = providers.filter { $0.kind == provider.kind }
         return "Account \((siblings.firstIndex(of: provider) ?? 0) + 1)"
+    }
+
+    /// A title for a sentence under an app, where one that is longer than a line would break inside a word.
+    /// An address doesn't wrap, so its limit leaves room for "Sign in to" beside it.
+    func shortTitle(for key: AccountKey) -> String {
+        let title = title(for: key)
+        let limit = title.contains("@") ? 28 : 36
+        guard title.count > limit else { return title }
+        let head = title.prefix(limit - 1)
+        guard title.contains("@") else { return head[..<(head.lastIndex(of: " ") ?? head.endIndex)] + "…" }
+        // An address says who it is at both ends. The invisible character keeps a line from ending between them.
+        return "\(title.prefix(limit / 2 - 1))…\u{2060}\(title.suffix(limit / 2))"
     }
 
     private func provider(for key: AccountKey) -> Provider? { providers.first { keys[$0.id] == key } }
@@ -99,8 +117,10 @@ struct SeatRows {
         let choices = (ready + registered.filter { !known.contains($0) }).map { choice($0, in: state) }
         let current = ready.filter(state.current.contains).map { key in
             // The row can blur a name, so it keeps the real one.
-            let provider = provider(for: key)
-            return SeatRow.Name(text: provider?.accountName ?? title(for: key), provider: provider)
+            guard let provider = provider(for: key) else {
+                return SeatRow.Name(text: addresses[key] ?? title(for: key), isPrivate: addresses[key] != nil)
+            }
+            return SeatRow.Name(text: provider.accountName, isPrivate: provider.labelBesideName != nil)
         }
         let refusals = choices.filter(\.isRefused).compactMap { plans[state.app]?[$0.key]?.refusal }
         return SeatRow(
@@ -117,14 +137,15 @@ struct SeatRows {
         let isRefused = action == .change && plan?.refusal != nil
         let effect: String? = switch action {
         case .none: nil
+        case .signIn where state.ended?.contains(key) == true: "Signed out · Sign in…"
         case .signIn: "Sign in…"
-        case .change where isRefused: "Can’t change now"
+        case .change where isRefused: "Not available now"
         case .change: Self.text(plan?.effect ?? state.effect, of: state.app, sessions: plan?.runningSessions ?? 0)
         }
-        let about = provider.map { limits($0) ?? "No limits read yet" } ?? "Add it to CrossBar to see its limits"
+        let about = provider.map { limits($0) ?? "Limits not available yet" } ?? "Add it to CrossBar to see its limits"
         return SeatChoice(
             key: key, title: title(for: key), detail: [about, effect].compactMap { $0 }.joined(separator: " · "),
-            action: action, isRegistered: provider != nil, isRefused: isRefused)
+            action: action, email: addresses[key] ?? provider?.accountLabel.flatMap { $0.contains("@") ? $0 : nil }, isRegistered: provider != nil, isRefused: isRefused)
     }
 
     private static func text(_ effect: SeatEffect, of app: SeatApp, sessions: Int) -> String {
@@ -137,8 +158,11 @@ struct SeatRows {
         }
     }
 
-    /// Other programs' words can quote an email address.
-    func shown(_ message: String) -> String { concealsNames ? SeatsReport.withoutAddresses(message) : message }
+    /// Other programs' words can quote an email address. The command line tool prints the same messages with
+    /// plain apostrophes.
+    func shown(_ message: String) -> String {
+        (concealsNames ? SeatsReport.withoutAddresses(message) : message).replacingOccurrences(of: "'", with: "’")
+    }
 }
 
 extension String {

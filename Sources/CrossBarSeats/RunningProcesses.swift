@@ -86,7 +86,7 @@ struct LiveProcessList: ProcessList {
         }
     }
 
-    private static let unreadable = SeatError("CrossBar could not read the list of running programs.")
+    private static let unreadable = SeatError("CrossBar couldn't read the list of running programs.")
 
     private static func path(of pid: Int32) -> String {
         // PROC_PIDPATHINFO_MAXSIZE, which Swift doesn't import.
