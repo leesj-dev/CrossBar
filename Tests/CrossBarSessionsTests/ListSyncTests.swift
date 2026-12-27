@@ -53,6 +53,21 @@ final class ListSyncTests: XCTestCase {
         XCTAssertEqual(try tasks(keyA)["t"]?["lastScheduledFor"] as? String, "2026-12-03T00:00:00.000Z")
     }
 
+    func test_aOneTimeTaskMovedToANewTimeIsNotTakenAsAlreadyRun() throws {
+        let ran = "2026-12-02T00:00:00.000Z"
+        try write(keyA, [["id": "t", "enabled": false, "fireAt": 1000, "lastRunAt": ran]])
+        try pass()
+        XCTAssertEqual(try tasks(keyB)["t"]?["lastRunAt"] as? String, ran)
+
+        try write(keyB, [["id": "t", "enabled": true, "fireAt": 2000]])
+        try pass(protected: [keyA]) // the old copy stays for a while
+        try pass()
+        for key in [keyA, keyB] {
+            XCTAssertEqual(try tasks(key)["t"]?["fireAt"] as? Int, 2000)
+            XCTAssertNil(try tasks(key)["t"]?["lastRunAt"])
+        }
+    }
+
     func test_anEditInOneAccountWinsOverTheStaleOpenOne() throws {
         try write(keyA, [["id": "t", "enabled": true]])
         try pass()

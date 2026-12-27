@@ -33,9 +33,11 @@ public enum RecordJSON {
 
     /// The `status_category` values that draw the "needs input" or "failed" dot in Claude's sidebar.
     static let waitingCategories: Set<String> = ["blocked", "need_input", "failed"]
+    /// The members that draw such a dot by being there at all, and what only describes them.
+    private static let waitingMembers: Set<String> = ["standingAsk", "error", "errorCategory"]
 
     /// The record as it reads once the user has marked the session completed: the summary no longer says it
-    /// waits, and a standing question is dropped. Edited in place for the same reason as `withArchived`.
+    /// waits, and a standing question or a recorded error is dropped. Edited in place for the same reason as `withArchived`.
     public static func acknowledged(_ bytes: Data) throws -> Data {
         guard let parsed = try? JSONSerialization.jsonObject(with: bytes, options: [.fragmentsAllowed]),
               parsed is [String: Any] else { throw NotAnObject() }
@@ -48,7 +50,7 @@ public enum RecordJSON {
                 b.replaceSubrange(member.value, with: Array("\"completed\"".utf8))
             }
         }
-        while let ask = members(b, at: root).first(where: { $0.key == "standingAsk" }) {
+        while let ask = members(b, at: root).first(where: { $0.key.map(waitingMembers.contains) == true }) {
             // Take one neighboring comma with it: the following one, or else the preceding one.
             var lower = ask.start, upper = ask.value.upperBound
             while upper < b.count, isSpace(b[upper]) { upper += 1 }

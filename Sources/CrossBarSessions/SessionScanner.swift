@@ -271,13 +271,16 @@ public enum SessionScanner {
     private struct RawSessionRecord: Decodable {
         var sessionId: String?
         var lastActivityAt: Double?
+        var lastTurnEdgeAt: Double?
+        var workedElsewhereAt: Double?
         var isArchived: Bool?
+        var hasError = false
         var errorAt: Double?
         var standingAskAt: Double?
         var statusCategory: String?
 
         private enum CodingKeys: String, CodingKey {
-            case sessionId, lastActivityAt, isArchived, errorAt, standingAsk, postTurnSummary
+            case sessionId, lastActivityAt, lastTurnEdgeAt, workedElsewhereAt, isArchived, error, errorAt, standingAsk, postTurnSummary
         }
         private enum AskKeys: String, CodingKey { case at }
         private enum SummaryKeys: String, CodingKey { case category = "status_category" }
@@ -286,7 +289,10 @@ public enum SessionScanner {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             sessionId = try? c.decode(String.self, forKey: .sessionId)
             lastActivityAt = try? c.decode(Double.self, forKey: .lastActivityAt)
+            lastTurnEdgeAt = try? c.decode(Double.self, forKey: .lastTurnEdgeAt)
+            workedElsewhereAt = try? c.decode(Double.self, forKey: .workedElsewhereAt)
             isArchived = try? c.decode(Bool.self, forKey: .isArchived)
+            hasError = (try? c.decode(String.self, forKey: .error))?.isEmpty == false
             errorAt = try? c.decode(Double.self, forKey: .errorAt)
             let ask = try? c.nestedContainer(keyedBy: AskKeys.self, forKey: .standingAsk)
             standingAskAt = try? ask?.decode(Double.self, forKey: .at)
@@ -294,10 +300,13 @@ public enum SessionScanner {
             statusCategory = try? summary?.decode(String.self, forKey: .category)
         }
 
-        /// The same latest time the app records when the session is marked completed.
+        /// The same latest time the app records when the session is marked completed. The app dates a session
+        /// by the end of its last turn; `lastActivityAt` is usually a few milliseconds later, so comparing a
+        /// mark with it would reject the mark. Only records without a turn time are dated by it.
         var waitingSince: Double? {
-            guard standingAskAt != nil || RecordJSON.waitingCategories.contains(statusCategory ?? "") else { return nil }
-            return max(lastActivityAt ?? 0, errorAt ?? 0, standingAskAt ?? 0)
+            guard hasError || standingAskAt != nil || RecordJSON.waitingCategories.contains(statusCategory ?? "") else { return nil }
+            let turn = lastTurnEdgeAt.map { max($0, workedElsewhereAt ?? 0) }
+            return max(turn ?? lastActivityAt ?? 0, errorAt ?? 0, standingAskAt ?? 0)
         }
     }
 

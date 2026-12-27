@@ -91,8 +91,11 @@ enum ListSync {
                 ?? stored
                 ?? copies.max { $0.mtime < $1.mtime }?.items[id]
             guard var item = source else { continue }
+            // Moving a one-time task to a new time clears its run times. A copy still set to the old time must
+            // not bring them back, or Claude takes the task as already run and never runs it.
+            let sameRun = copies.filter { fireAt($0.items[id]) == fireAt(item) }
             for field in list.latest {
-                let times = copies.compactMap { $0.items[id]?[field] as? String } + [item[field] as? String].compactMap { $0 }
+                let times = sameRun.compactMap { $0.items[id]?[field] as? String } + [item[field] as? String].compactMap { $0 }
                 if let newest = times.max() { item[field] = newest }
             }
             // Run times stored only in memory would be lost, so they are kept with the agreed item.
@@ -191,6 +194,8 @@ enum ListSync {
             throw POSIXError(code)
         }
     }
+
+    private static func fireAt(_ item: Item?) -> Double? { (item?["fireAt"] as? NSNumber)?.doubleValue }
 
     private static func definition(_ list: SyncedList, _ item: Item) -> String {
         text(item.filter { !list.latest.contains($0.key) }) ?? ""

@@ -76,6 +76,40 @@ final class SessionSyncEngineTests: XCTestCase {
         XCTAssertEqual(try category(keyB, sid(1)), "blocked")
     }
 
+    /// Claude dates the mark by the end of the last turn, a moment before the record's last activity.
+    func test_aMarkIsComparedWithTheEndOfTheLastTurn() async throws {
+        let ended = ["postTurnSummary": waiting, "lastTurnEdgeAt": "1998"]
+        let laterElsewhere = ended.merging(["workedElsewhereAt": "1999"]) { $1 }
+        for key in [keyA, keyB] {
+            try write(key, sid(1), activity: 2000, extra: ended)
+            try write(key, sid(2), activity: 2000, extra: ended)
+            try write(key, sid(3), activity: 2000, extra: laterElsewhere)
+        }
+        try store([sid(1): 1998, sid(2): 1997, sid(3): 1998])
+        _ = await SessionSyncEngine(paths: paths, isClaudeRunning: { false }).runPass()
+        for key in [keyA, keyB] {
+            XCTAssertEqual(try category(key, sid(1)), "completed")
+            XCTAssertEqual(try category(key, sid(2)), "blocked", "a turn ended after the mark")
+            XCTAssertEqual(try category(key, sid(3)), "blocked", "work elsewhere came after the mark")
+        }
+    }
+
+    func test_aMarkOnASessionThatStoppedWithAnErrorIsKept() async throws {
+        let failed = ["error": "\"overloaded\"", "errorAt": "1500", "errorCategory": "\"api\""]
+        for key in [keyA, keyB] {
+            try write(key, sid(1), extra: failed)
+            try write(key, sid(2), extra: failed)
+        }
+        try store([sid(1): 1500, sid(2): 1499])
+        _ = await SessionSyncEngine(paths: paths, isClaudeRunning: { false }).runPass()
+        for key in [keyA, keyB] {
+            XCTAssertNil(try object(key, sid(1))["error"])
+            XCTAssertNil(try object(key, sid(1))["errorCategory"])
+            XCTAssertEqual(try title(key, sid(1)), sid(1))
+            XCTAssertNotNil(try object(key, sid(2))["error"], "it failed again after the mark")
+        }
+    }
+
     // MARK: helpers
 
     private func sid(_ n: Int) -> String {
