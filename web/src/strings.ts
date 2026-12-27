@@ -41,6 +41,10 @@ export const m = {
   history_per_percent: () => "Per 1%",
   history_loading: () => "Adding up tokens and cost…",
 
+  used_on: ({ apps, mac }: { apps: string; mac: string }) => `${apps} on ${mac}`,
+  last_seen: ({ time }: { time: string }) => `Last seen ${time}`,
+  no_apps: () => "This Mac hasn't reported its apps yet.",
+  change_on: ({ mac, message }: { mac: string; message: string }) => `On ${mac}: ${message}`,
   not_signed_in: () => "Not signed in",
   changing: () => "Changing…",
   limit_left: ({ limit, percent }: { limit: string; percent: number }) =>

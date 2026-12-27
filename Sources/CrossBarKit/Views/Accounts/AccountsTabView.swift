@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Accounts tab: which account each app on this Mac uses, and under it every account CrossBar has. An
-/// account's page takes the place of both.
+/// The Accounts tab: which account each app on this Mac and on the other Macs uses, and under it every account
+/// CrossBar has. An account's page takes the place of them all.
 struct AccountsTabView: View {
     @Environment(AppContainer.self) private var container
     @Environment(PopoverState.self) private var popover
@@ -26,6 +26,7 @@ struct AccountsTabView: View {
             } else {
                 VStack(alignment: .leading, spacing: DashboardGrid.sectionSpacing) {
                     MacSeatsCard()
+                    ForEach(container.link.otherMacs) { OtherMacCard(mac: $0) }
                     AccountListView(
                         reorderSpaceName: reorderSpaceName,
                         reorderLift: $reorderLift,

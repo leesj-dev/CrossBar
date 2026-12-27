@@ -32,7 +32,7 @@ struct MacSeatsCard: View {
         let unused = Set(rows.map(\.app).filter(isHidden))
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: DashboardGrid.headerGap) {
-                header
+                MacCardHeader(name: macName)
                 VStack(spacing: 0) {
                     ForEach(rows.filter { showsUnusedApps || !unused.contains($0.app) }) { row in
                         SeatRowView(row: row, content: content) { choice in
@@ -65,23 +65,6 @@ struct MacSeatsCard: View {
             && seats.failures[app] == nil && seats.pendingSignIns[app] == nil
     }
 
-    private var header: some View {
-        HStack(spacing: 0) {
-            Text(macName)
-                .font(DashboardGrid.headerFont)
-                .lineLimit(1)
-                // Many Macs are named after their owner.
-                .blur(radius: concealsAccountNames ? 4 : 0)
-            Spacer(minLength: DashboardGrid.columnGap)
-            Image(systemName: "laptopcomputer")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, DashboardGrid.cardPadding)
-        .frame(height: DashboardGrid.headerHeight)
-    }
-
     private var unusedAppsButton: some View {
         Button {
             withAnimation(Motion.spring) { showsUnusedApps.toggle() }
@@ -98,8 +81,41 @@ struct MacSeatsCard: View {
     }
 }
 
+/// A Mac's name above its apps.
+struct MacCardHeader: View {
+    let name: String
+    /// Such as when it was last seen.
+    var note: String?
+
+    @Environment(\.concealsAccountNames) private var concealsAccountNames
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(name)
+                .font(DashboardGrid.headerFont)
+                .lineLimit(1)
+                // Many Macs are named after their owner.
+                .blur(radius: concealsAccountNames ? 4 : 0)
+            Spacer(minLength: DashboardGrid.columnGap)
+            if let note {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            } else {
+                Image(systemName: "laptopcomputer")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, DashboardGrid.cardPadding)
+        .frame(height: DashboardGrid.headerHeight)
+    }
+}
+
 /// An app, the account it uses, and what the user has to know or do about it.
-private struct SeatRowView: View {
+struct SeatRowView: View {
     let row: SeatRow
     let content: SeatRows
     let choose: (SeatChoice) -> Void
@@ -186,7 +202,7 @@ private struct SeatRowView: View {
     }
 }
 
-private struct SeatAccountName: View {
+struct SeatAccountName: View {
     let row: SeatRow
 
     var body: some View {
@@ -278,7 +294,7 @@ private struct SeatNote<Mark: View, Action: View>: View {
 }
 
 /// Why an app can't be read or changed.
-private struct SeatNotice: View {
+struct SeatNotice: View {
     let app: SeatApp
     let text: String
     var dismiss: (() -> Void)?

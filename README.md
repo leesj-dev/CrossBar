@@ -124,7 +124,7 @@ When a provider has more than one account, the names of the apps signed in to an
 
 ### Settings
 
-General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts (Warning, Critical, Burning Fast, Use It or Lose It), Devices (the [phone page](#phone-page) and the limit history), and Advanced (Privacy Mode, updates, the command line tool, log level).
+General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts (Warning, Critical, Burning Fast, Use It or Lose It), Devices (the [phone page](#phone-page), [other Macs](#other-macs) and the limit history), and Advanced (Privacy Mode, updates, the command line tool, log level).
 
 ## Supported tools
 
@@ -228,9 +228,21 @@ A page for your phone shows every account's limits, how they went over the last 
 - The page works while CrossBar is open and the Mac is awake. It goes away when you turn it off or quit CrossBar.
 - **Phones** lists the connected phones. The menu beside one changes whether it can change accounts, or removes it.
 - Changing an account follows the rules of [the Accounts tab](#changing-the-account-an-app-uses). When an app has to quit and reopen, the phone asks first. Signing in happens only on the Mac.
-- How fast you are using a limit up is worked out from this Mac's costs only, so it is too low while you also work on another Mac.
+- How fast you are using a limit up is worked out from the costs of this Mac and the [Macs connected to it](#other-macs). It is too low while you also work on a Mac that isn't connected.
 
 **Record Limit History** in the same place keeps the readings of your limits without the page. The page needs them, so it always records. They are saved in `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`.
+
+## Other Macs
+
+Connect your Macs to see on each of them, and on the phone page, which accounts the apps of all of them use, and to change them. One is the main Mac, which the others connect to. Choose the one that is on the most. Each Mac needs CrossBar and [Tailscale](https://tailscale.com), and the main Mac needs MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
+
+1. On the main Mac, turn on **Settings → Devices → Let Other Macs Connect**, click **Add Mac…** and copy the link. It works once, for 10 minutes.
+2. On the other Mac, click **Connect to Another Mac…** in the same place and paste the link.
+
+- The Accounts tab then has a card for every Mac. A Mac that is off or asleep shows as it was, with when it was last seen, and can't be changed.
+- An account can be used on a Mac only after signing in to it there. Sign-ins never leave the Mac they are on.
+- The Macs see each other while CrossBar is open on the main Mac. Everything on a Mac itself works without it.
+- The phone page shows the accounts of all the Macs, with the newest limits any of them has read. The Usage, Models and Sessions tabs still count the tokens and costs of their own Mac only.
 
 ## Command line
 
@@ -261,6 +273,7 @@ crossbar switch [account]
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
 - The phone page is off by default. When it is on, your phone reads the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address you gave an account as its name.
+- Connecting Macs is off by default. A connected Mac sends the main Mac its name, the limits, names and plans of its accounts, which accounts its apps use, and its costs of the last month by provider and time, encrypted, over Tailscale. The main Mac passes the names of the Macs and accounts, and which accounts the apps use, on to the others. Sign-ins stay on their Mac.
 - Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. So do the sign-ins CrossBar keeps to change the account in Claude Code, Codex and Antigravity. The Claude app's are private files, still encrypted with the app's own key.
 - Privacy Mode hides usage and account names while the screen is being captured.
 

@@ -61,6 +61,27 @@ fn spawn(folder: &Path) -> Child {
     command(folder).spawn().unwrap()
 }
 
+fn connect(port: u16) -> TcpStream {
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(20 * SECOND)).unwrap();
+    stream
+}
+
+/// Sends a request as written, with `$HOST` filled in, and returns the whole answer.
+fn send(port: u16, head: &str, body: &str) -> String {
+    let mut stream = connect(port);
+    write!(
+        stream,
+        "{}\r\nContent-Length: {}\r\n\r\n{body}",
+        head.replace("$HOST", &format!("127.0.0.1:{port}")),
+        body.len()
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
+}
+
 /// The app's side of a running server.
 struct Server {
     child: Child,
@@ -71,6 +92,10 @@ struct Server {
 
 impl Server {
     fn start(folder: &Path, phone: bool) -> Self {
+        Self::greet(folder, &hello(phone))
+    }
+
+    fn greet(folder: &Path, hello: &Value) -> Self {
         let mut child = spawn(folder);
         let output = BufReader::new(child.stdout.take().unwrap());
         let (sender, messages) = channel();
@@ -86,13 +111,14 @@ impl Server {
             messages,
             port: 0,
         };
-        server.tell(&hello(phone));
+        server.tell(hello);
         let ready = server.next("ready");
         assert_eq!(
             (&ready["protocol"], &ready["version"]),
             (&json!(1), &json!("0.1.0"))
         );
-        assert_eq!(ready.get("port").is_some(), phone);
+        let listens = hello["phone"] == true || hello["macs"] == true;
+        assert_eq!(ready.get("port").is_some(), listens);
         server.port = ready["port"].as_u64().unwrap_or_default() as u16;
         server.next("devices");
         server
@@ -110,25 +136,11 @@ impl Server {
     }
 
     fn connect(&self) -> TcpStream {
-        let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream.set_read_timeout(Some(20 * SECOND)).unwrap();
-        stream
+        connect(self.port)
     }
 
-    /// Sends a request as written, with `$HOST` filled in, and returns the whole answer.
     fn send(&self, head: &str, body: &str) -> String {
-        let mut stream = self.connect();
-        let host = format!("127.0.0.1:{}", self.port);
-        write!(
-            stream,
-            "{}\r\nContent-Length: {}\r\n\r\n{body}",
-            head.replace("$HOST", &host),
-            body.len()
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        answer
+        send(self.port, head, body)
     }
 
     fn get(&self, path: &str, cookie: &str) -> String {
@@ -613,4 +625,66 @@ fn slow_and_many_connections_are_closed() {
         "the places are free again"
     );
     server.finish();
+}
+
+fn as_mac(port: u16, line: &str, token: &str, body: &str) -> String {
+    let head = format!("{line} HTTP/1.1\r\nHost: $HOST\r\nAuthorization: Bearer {token}");
+    send(port, &head, body)
+}
+
+#[test]
+fn another_mac_waits_for_news_and_gets_it_at_once() {
+    let temp = TempFolder::new();
+    let folder = temp.0.join("Server");
+    let mut hello = hello(false);
+    hello["macs"] = json!(true);
+    let mut server = Server::greet(&folder, &hello);
+    let port = server.port;
+    server.tell(&json!({"type":"pair_start","mac":true}));
+    let code = server.next("pairing")["code"].clone();
+    let mini = "9c2f6f0e-1111-4c55-8a7b-0d5c1c1f2a11";
+    let pair = json!({"protocol":1,"code":code,"mac":{"id":mini,"name":"Mac mini"}}).to_string();
+    let answer = as_mac(port, "POST /api/v1/mac/pair", "", &pair);
+    assert_eq!(status(&answer), 200, "{answer}");
+    let token = body(&answer)["token"].as_str().unwrap().to_string();
+    assert_eq!(server.next("pairing")["ended"], "used");
+    server.next("devices");
+    assert_eq!(server.next("macs")["macs"][0]["online"], false);
+
+    // A month of costs is much larger than what a phone may send.
+    let costs: Vec<Value> = (0..13_000).map(|n| json!([n * 600, 1.234567])).collect();
+    let report = json!({"protocol":1,"now":1798340400,"name":"Mac mini","costs":{"claude":costs},"accounts":[],
+        "seats":{"apps":[{"app":"codex","presence":"inUse","current":[],"ready":["codex:a"],"effect":"immediate"}]}})
+    .to_string();
+    assert!(report.len() > 200_000);
+    let answer = as_mac(port, "PUT /api/v1/mac/state", &token, &report);
+    assert_eq!(status(&answer), 200, "{answer}");
+    server.next("macs");
+    let too_long = " ".repeat(2 * 1024 * 1024 + 1);
+    let answer = as_mac(port, "PUT /api/v1/mac/state", &token, &too_long);
+    assert_eq!(status(&answer), 413, "{answer}");
+
+    let answer = as_mac(port, "GET /api/v1/mac/updates", &token, "");
+    let version = body(&answer)["version"].as_str().unwrap().to_string();
+    assert_eq!(server.next("macs")["macs"][0]["online"], true);
+    let line = format!("GET /api/v1/mac/updates?after={version}");
+    thread::scope(|scope| {
+        let waiting = scope.spawn(|| (as_mac(port, &line, &token, ""), Instant::now()));
+        thread::sleep(SECOND);
+        assert!(!waiting.is_finished(), "nothing is new");
+        let change =
+            json!({"type":"change","id":ID,"mac":mini,"app":"codex","account_id":"codex:a"});
+        let start = Instant::now();
+        server.tell(&change);
+        let (answer, end) = waiting.join().unwrap();
+        assert_eq!(body(&answer)["requests"][0]["id"], ID);
+        assert!(end - start < 3 * SECOND);
+    });
+    assert_eq!(server.next("macs")["changes"][0]["state"], "waiting");
+    let path = format!("POST /api/v1/mac/requests/{ID}");
+    let answer = as_mac(port, &path, &token, r#"{"status":"started"}"#);
+    assert_eq!(status(&answer), 200);
+    assert_eq!(server.next("macs")["changes"][0]["state"], "running");
+    let log = server.finish();
+    assert!(!log.contains(&token), "{log}");
 }

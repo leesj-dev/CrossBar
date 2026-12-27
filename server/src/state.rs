@@ -3,13 +3,20 @@ use crate::changes::{REQUEST_VALID_FOR, Requests};
 use crate::channel::{Account, Costs, Incoming, Kind, Mac, Outgoing, PROTOCOL, Seats};
 use crate::db::{Db, describe};
 use crate::limits;
-use crate::pair::Codes;
+use crate::macs::Other;
+use crate::pair::{Codes, Guest};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use tokio::sync::Notify;
 
 pub struct State {
     pub db: Db,
     pub mac: Mac,
-    /// The port on 127.0.0.1, while the phone page is on.
+    /// The port on 127.0.0.1, while phones or other Macs can connect.
     pub port: Option<u16>,
+    pub serves_phones: bool,
+    pub serves_macs: bool,
     /// The host of the address that Tailscale publishes, and its port unless that is 443.
     pub published: Option<String>,
     pub accounts: Vec<Account>,
@@ -17,6 +24,12 @@ pub struct State {
     pub updated_at: Option<i64>,
     pub seats: Option<Seats>,
     pub costs: Costs,
+    /// The Macs that were connected to this one, by id.
+    pub others: BTreeMap<String, Other>,
+    /// What the app was last told about them.
+    pub told: Value,
+    /// Wakes the Macs that wait for news.
+    pub news: Rc<Notify>,
     pub codes: Codes,
     pub requests: Requests,
     /// Messages to the app that wait to be written.
@@ -32,11 +45,16 @@ impl State {
                 ..mac
             },
             port,
+            serves_phones: true,
+            serves_macs: true,
             published: None,
             accounts: Vec::new(),
             updated_at: None,
             seats: None,
             costs: Costs::new(),
+            others: BTreeMap::new(),
+            told: Value::Null,
+            news: Rc::default(),
             codes: Codes::default(),
             requests: Requests::default(),
             out: Vec::new(),
@@ -51,7 +69,10 @@ impl State {
             port: self.port,
             history_since,
         });
-        self.send_devices()
+        self.send_devices()?;
+        self.know_macs()?;
+        self.tell_macs(crate::zone::now());
+        Ok(())
     }
 
     pub fn send_devices(&mut self) -> rusqlite::Result<()> {
@@ -83,6 +104,7 @@ impl State {
         if let Err(error) = self.apply(message, now) {
             crate::log(format_args!("database error: {}", describe(&error)));
         }
+        self.tell_macs(now);
     }
 
     fn apply(&mut self, message: Incoming, now: i64) -> rusqlite::Result<()> {
@@ -107,8 +129,13 @@ impl State {
                     }
                 ));
             }
-            Incoming::PairStart { can_change } => {
-                let code = self.codes.start(can_change, now);
+            Incoming::PairStart { can_change, mac } => {
+                let guest = if mac {
+                    Guest::Mac
+                } else {
+                    Guest::Phone { can_change }
+                };
+                let code = self.codes.start(guest, now);
                 self.out.push(Outgoing::Pairing(code));
             }
             Incoming::PairCancel => {
@@ -120,18 +147,25 @@ impl State {
                 self.send_devices()?;
             }
             Incoming::DeviceRemove { id } => {
-                if self.db.remove_device(&id)? {
-                    crate::log(format_args!(
-                        "removed phone {}",
-                        id.get(..8).unwrap_or_default()
-                    ));
-                }
-                self.send_devices()?;
+                self.remove(&id)?;
             }
-            Incoming::Started { id } => self.requests.started(&id, now),
-            Incoming::Result(outcome) => self.requests.ended(outcome, now),
+            Incoming::Change { id, wish } => self.change_elsewhere(id, wish, now),
+            Incoming::Started { id } => self.requests.started(&id, &self.mac.id, now),
+            Incoming::Result(outcome) => self.requests.ended(outcome, &self.mac.id, now),
         }
         Ok(())
+    }
+
+    /// Disconnects a phone or a Mac for good.
+    pub fn remove(&mut self, id: &str) -> rusqlite::Result<()> {
+        if self.db.remove_device(id)? {
+            crate::log(format_args!(
+                "removed device {}",
+                id.get(..8).unwrap_or_default()
+            ));
+        }
+        self.know_macs()?;
+        self.send_devices()
     }
 
     /// Writes the waiting messages. Without a reader the app is gone, and so is the reason to run.

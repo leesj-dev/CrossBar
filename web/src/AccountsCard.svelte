@@ -3,7 +3,7 @@
   row opens the accounts the app can use, and tapping one changes to it.
 -->
 <script lang="ts">
-  import { accountDetail } from "./accounts.js";
+  import { accountDetail, ago } from "./accounts.js";
   import type { AppAccount, ChangeRequest, Mac, MacApp } from "./api.js";
   import Icon from "./Icon.svelte";
   import { m } from "./strings.js";
@@ -13,6 +13,7 @@
     /** What is left of each account's limits. */
     left: ReadonlyMap<string, string>;
     canChange: boolean;
+    now: number;
     /** The change this page has running, on any Mac. */
     changing: ChangeRequest | null;
     /** Why the last change didn't happen. */
@@ -20,7 +21,7 @@
     onchange: (app: string, accountId: string) => void;
   }
 
-  let { mac, left, canChange, changing, problem, onchange }: Props = $props();
+  let { mac, left, canChange, now, changing, problem, onchange }: Props = $props();
 
   // One app's accounts are open at a time, so the card stays short on a phone.
   let openApp: string | null = $state(null);
@@ -50,11 +51,15 @@
   </span>
 {/snippet}
 
-<section class="card" aria-label={mac.name}>
+<section class="card" class:offline={!mac.online} aria-label={mac.name}>
   <div class="head">
     <Icon name="laptop" size={20} stroke={1.8} />
     <h2>{mac.name}</h2>
+    {#if !mac.online && mac.last_seen_at}
+      <span class="seen">{m.last_seen({ time: ago(mac.last_seen_at, now) })}</span>
+    {/if}
   </div>
+  {#if mac.apps.length === 0}<p class="none">{m.no_apps()}</p>{/if}
 
   {#each apps as app (app.app)}
     {@const open = openApp === app.app}
@@ -78,7 +83,7 @@
           <span class="current"><span class="current-name">{inUse(app)}</span></span>
         {/if}
       </button>
-      {#if app.problem}<p class="note">{app.problem}</p>{/if}
+      {#if app.problem && mac.online}<p class="note">{app.problem}</p>{/if}
       {#if problem?.mac === mac.id && problem.app === app.app}
         <p class="note failed" role="alert">{problem.message}</p>
       {/if}
@@ -86,7 +91,7 @@
         <ul>
           {#each app.accounts as account (account.account_id)}
             <li aria-current={account.in_use ? "true" : undefined}>
-              {#if canChange && !account.in_use && account.state === "ready"}
+              {#if canChange && mac.online && !account.in_use && account.state === "ready"}
                 <button
                   type="button"
                   class="account"
@@ -141,6 +146,24 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .seen {
+    flex: none;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--am-muted);
+  }
+
+  .none {
+    padding: 8px 0 12px;
+    font-size: 13px;
+    color: var(--am-muted);
+  }
+
+  .offline .row,
+  .offline ul {
+    opacity: 0.55;
   }
 
   .app {

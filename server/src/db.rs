@@ -29,7 +29,8 @@ CREATE TABLE device(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   token_hash BLOB NOT NULL UNIQUE,
-  role TEXT NOT NULL,           -- 'view' or 'change'
+  role TEXT NOT NULL,           -- 'view', 'change' or 'mac'
+  mac TEXT UNIQUE,              -- the id of a Mac, lowercase UUID
   created_at INTEGER NOT NULL,
   last_seen_at INTEGER NOT NULL) STRICT;
 "];
@@ -115,6 +116,9 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub can_change: bool,
+    /// The id of a Mac. Nothing for a phone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
     pub created_at: i64,
     pub last_seen_at: i64,
 }
@@ -274,7 +278,7 @@ impl Db {
 
     pub fn devices(&self) -> Result<Vec<Device>> {
         self.connection
-            .prepare_cached("SELECT id, name, role, created_at, last_seen_at FROM device ORDER BY created_at, id")?
+            .prepare_cached("SELECT id, name, role, mac, created_at, last_seen_at FROM device ORDER BY created_at, id")?
             .query_map([], device)?
             .collect()
     }
@@ -282,13 +286,13 @@ impl Db {
     pub fn device_by_token(&self, hash: &[u8; 32]) -> Result<Option<Device>> {
         self.connection
             .prepare_cached(
-                "SELECT id, name, role, created_at, last_seen_at FROM device WHERE token_hash = ?1",
+                "SELECT id, name, role, mac, created_at, last_seen_at FROM device WHERE token_hash = ?1",
             )?
             .query_row([&hash[..]], device)
             .optional()
     }
 
-    /// Stores a phone in place of `replaced`.
+    /// Stores a phone in place of `replaced`, or a Mac in place of its earlier entry.
     pub fn add_device(
         &mut self,
         device: &Device,
@@ -299,18 +303,30 @@ impl Db {
         if let Some(id) = replaced {
             transaction.execute("DELETE FROM device WHERE id = ?1", [id])?;
         }
+        transaction.execute("DELETE FROM device WHERE mac = ?1", [&device.mac])?;
+        let role = if device.mac.is_some() {
+            "mac"
+        } else {
+            role(device.can_change)
+        };
         transaction.execute(
-            "INSERT INTO device(id, name, token_hash, role, created_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![device.id, device.name, &hash[..], role(device.can_change), device.created_at, device.last_seen_at],
+            "INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![device.id, device.name, &hash[..], role, device.mac, device.created_at, device.last_seen_at],
         )?;
         transaction.commit()
     }
 
     pub fn set_role(&self, id: &str, can_change: bool) -> Result<()> {
         self.connection.execute(
-            "UPDATE device SET role = ?2 WHERE id = ?1",
+            "UPDATE device SET role = ?2 WHERE id = ?1 AND mac IS NULL",
             [id, role(can_change)],
         )?;
+        Ok(())
+    }
+
+    pub fn rename_device(&self, id: &str, name: &str) -> Result<()> {
+        self.connection
+            .execute("UPDATE device SET name = ?2 WHERE id = ?1", [id, name])?;
         Ok(())
     }
 
@@ -344,8 +360,9 @@ fn device(row: &Row) -> Result<Device> {
         id: row.get(0)?,
         name: row.get(1)?,
         can_change: row.get_ref(2)?.as_str()? == "change",
-        created_at: row.get(3)?,
-        last_seen_at: row.get(4)?,
+        mac: row.get(3)?,
+        created_at: row.get(4)?,
+        last_seen_at: row.get(5)?,
     })
 }
 

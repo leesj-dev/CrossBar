@@ -1,5 +1,5 @@
-//! What phones ask CrossBar to do: reading the limits again and changing an app's account.
-use crate::channel::{Outcome, Status};
+//! What phones and Macs ask CrossBar to do: reading the limits again and changing an app's account.
+use crate::channel::{Kind, Outcome, Status};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -16,27 +16,45 @@ const KEEP_FOR: i64 = 600;
 pub struct Refresh {
     pub id: String,
     sent_at: i64,
-    started: bool,
-    ended: bool,
+    /// How far each Mac is that was asked.
+    macs: HashMap<String, Reading>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    Waiting,
+    Started,
+    Ended,
 }
 
 impl Refresh {
-    pub fn new(id: String, now: i64) -> Self {
+    pub fn new(id: String, macs: impl IntoIterator<Item = String>, now: i64) -> Self {
         Self {
             id,
             sent_at: now,
-            started: false,
-            ended: false,
+            macs: macs
+                .into_iter()
+                .map(|mac| (mac, Reading::Waiting))
+                .collect(),
         }
     }
 
     pub fn is_running(&self, now: i64) -> bool {
-        let within = if self.started {
-            REFRESH_WITHIN
-        } else {
-            START_WITHIN
-        };
-        !self.ended && now < self.sent_at + within
+        self.macs.values().any(|reading| match reading {
+            Reading::Waiting => now < self.sent_at + START_WITHIN,
+            Reading::Started => now < self.sent_at + REFRESH_WITHIN,
+            Reading::Ended => false,
+        })
+    }
+
+    fn waits_for(&self, mac: &str, now: i64) -> bool {
+        self.macs.get(mac) == Some(&Reading::Waiting) && now < self.sent_at + START_WITHIN
+    }
+
+    fn enter(&mut self, mac: &str, reading: Reading) {
+        if let Some(known) = self.macs.get_mut(mac) {
+            *known = reading;
+        }
     }
 
     pub fn is_recent(&self, now: i64) -> bool {
@@ -44,7 +62,7 @@ impl Refresh {
     }
 }
 
-/// What a phone asks for.
+/// What a phone or a Mac asks for.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Wish {
     pub mac: String,
@@ -54,7 +72,7 @@ pub struct Wish {
     pub confirmed_sessions: Option<u64>,
 }
 
-/// A change as phones see it.
+/// A change as whoever asked for it sees it.
 #[derive(Clone, Debug, Serialize)]
 pub struct Change {
     pub id: String,
@@ -69,6 +87,9 @@ pub struct Change {
     message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     confirm: Option<String>,
+    /// The Mac that asked, or nothing for a phone.
+    #[serde(skip)]
+    pub by: Option<String>,
     /// When it was sent, started or ended, whichever came last.
     #[serde(skip)]
     since: i64,
@@ -84,6 +105,16 @@ pub enum ChangeState {
     Failed,
     Expired,
     Unknown,
+}
+
+impl Wish {
+    pub fn kind(&self) -> Kind {
+        Kind::Change {
+            app: self.app.clone(),
+            account: self.account_id.clone(),
+            confirmed_sessions: self.confirmed_sessions,
+        }
+    }
 }
 
 impl Change {
@@ -137,13 +168,69 @@ impl Requests {
         self.changes.get(id)
     }
 
-    pub fn is_changing(&self, app: &str) -> bool {
+    pub fn is_changing(&self, mac: &str, app: &str) -> bool {
         self.changes
             .values()
-            .any(|change| change.wish.app == app && change.is_open())
+            .any(|change| change.wish.mac == mac && change.wish.app == app && change.is_open())
     }
 
-    pub fn add(&mut self, id: String, wish: Wish, now: i64) -> &Change {
+    /// The changes a Mac asked for, in a stable order.
+    pub fn asked_by(&self, mac: &str) -> Vec<&Change> {
+        let mut changes: Vec<&Change> = self
+            .changes
+            .values()
+            .filter(|change| change.by.as_deref() == Some(mac))
+            .collect();
+        changes.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        changes
+    }
+
+    /// What waits for a Mac to start it. Call `settle` first.
+    pub fn waiting_for(&self, mac: &str, now: i64) -> Vec<(&str, Kind)> {
+        let refresh = self.refresh.iter().filter(|it| it.waits_for(mac, now));
+        let mut waiting: Vec<(&str, Kind)> = refresh
+            .map(|refresh| (refresh.id.as_str(), Kind::Refresh))
+            .collect();
+        let changes = self
+            .changes
+            .values()
+            .filter(|change| change.wish.mac == mac && change.state == ChangeState::Waiting);
+        waiting.extend(changes.map(|change| (change.id.as_str(), change.wish.kind())));
+        waiting.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        waiting
+    }
+
+    /// Lets another Mac start what waits for it. That works once, and not after the time for it. Call `settle`
+    /// first.
+    pub fn approve(&mut self, id: &str, mac: &str, now: i64) -> bool {
+        if let Some(refresh) = self.refresh.as_mut().filter(|refresh| refresh.id == id) {
+            let waits = refresh.waits_for(mac, now);
+            if waits {
+                refresh.enter(mac, Reading::Started);
+            }
+            return waits;
+        }
+        let change = self
+            .changes
+            .get_mut(id)
+            .filter(|change| change.wish.mac == mac && change.state == ChangeState::Waiting);
+        if let Some(change) = change {
+            change.enter(ChangeState::Running, now);
+            return true;
+        }
+        false
+    }
+
+    /// Notes a change that can't even be sent.
+    pub fn refuse(&mut self, id: String, wish: Wish, by: Option<String>, reason: &str, now: i64) {
+        self.add(id.clone(), wish, by, now);
+        if let Some(change) = self.changes.get_mut(&id) {
+            change.enter(ChangeState::Failed, now);
+            change.message = Some(reason.into());
+        }
+    }
+
+    pub fn add(&mut self, id: String, wish: Wish, by: Option<String>, now: i64) -> &Change {
         let change = Change {
             id: id.clone(),
             wish,
@@ -152,15 +239,18 @@ impl Requests {
             title: None,
             message: None,
             confirm: None,
+            by,
             since: now,
         };
         self.changes.entry(id).insert_entry(change).into_mut()
     }
 
-    pub fn started(&mut self, id: &str, now: i64) {
+    /// This Mac's app shares the server's clock, so it decides itself whether it is too late.
+    pub fn started(&mut self, id: &str, mac: &str, now: i64) {
         if let Some(refresh) = self.refresh.as_mut().filter(|refresh| refresh.id == id) {
-            refresh.started = true;
+            refresh.enter(mac, Reading::Started);
         } else if let Some(change) = self.changes.get_mut(id)
+            && change.wish.mac == mac
             && matches!(change.state, ChangeState::Waiting | ChangeState::Expired)
         {
             change.enter(ChangeState::Running, now);
@@ -168,17 +258,21 @@ impl Requests {
     }
 
     /// A late result still wins over "expired" and "unknown".
-    pub fn ended(&mut self, outcome: Outcome, now: i64) {
+    pub fn ended(&mut self, outcome: Outcome, mac: &str, now: i64) {
         if let Some(refresh) = self
             .refresh
             .as_mut()
             .filter(|refresh| refresh.id == outcome.id)
         {
-            refresh.ended = true;
+            refresh.enter(mac, Reading::Ended);
             crate::log(format_args!("refresh ended: {:?}", outcome.status));
             return;
         }
-        let Some(change) = self.changes.get_mut(&outcome.id) else {
+        let Some(change) = self
+            .changes
+            .get_mut(&outcome.id)
+            .filter(|change| change.wish.mac == mac)
+        else {
             return;
         };
         if !change.is_open() && !matches!(change.state, ChangeState::Expired | ChangeState::Unknown)
@@ -229,7 +323,7 @@ mod tests {
             confirmed_sessions: Some(2),
         };
         let mut requests = Requests::default();
-        requests.add(ID.into(), wish, 0);
+        requests.add(ID.into(), wish, None, 0);
         requests
     }
 
@@ -242,9 +336,9 @@ mod tests {
     fn a_change_nobody_starts_expires() {
         let mut requests = sent();
         assert_eq!(state(&mut requests, 31), Some(ChangeState::Waiting));
-        assert!(requests.is_changing("codex") && !requests.is_changing("claudeApp"));
+        assert!(requests.is_changing("m", "codex") && !requests.is_changing("m", "claudeApp"));
         assert_eq!(state(&mut requests, 32), Some(ChangeState::Expired));
-        assert!(!requests.is_changing("codex"));
+        assert!(!requests.is_changing("m", "codex"));
         assert_eq!(
             serde_json::to_value(requests.change(ID)).unwrap(),
             serde_json::json!({"id":ID,"mac":"m","app":"codex","account_id":"codex:a","state":"expired",
@@ -257,12 +351,12 @@ mod tests {
     #[test]
     fn a_change_without_a_result_ends_unknown() {
         let mut requests = sent();
-        requests.started(ID, 20);
+        requests.started(ID, "m", 20);
         assert_eq!(state(&mut requests, 199), Some(ChangeState::Running));
         assert_eq!(state(&mut requests, 200), Some(ChangeState::Unknown));
-        requests.started(ID, 201);
+        requests.started(ID, "m", 201);
         assert_eq!(state(&mut requests, 201), Some(ChangeState::Unknown));
-        requests.ended(outcome(r#""status":"done""#), 300);
+        requests.ended(outcome(r#""status":"done""#), "m", 300);
         assert_eq!(state(&mut requests, 899), Some(ChangeState::Done));
         assert!(requests.change(ID).unwrap().message.is_none());
         assert_eq!(state(&mut requests, 900), None);
@@ -272,16 +366,16 @@ mod tests {
     fn a_late_start_or_result_wins() {
         let mut requests = sent();
         requests.settle(40);
-        requests.started(ID, 41);
+        requests.started(ID, "m", 41);
         assert_eq!(state(&mut requests, 41), Some(ChangeState::Running));
         assert!(requests.change(ID).unwrap().message.is_none());
 
         let mut requests = sent();
         requests.settle(40);
-        requests.ended(outcome(r#""status":"failed","message":"No.""#), 41);
+        requests.ended(outcome(r#""status":"failed","message":"No.""#), "m", 41);
         assert_eq!(state(&mut requests, 41), Some(ChangeState::Failed));
         assert_eq!(requests.change(ID).unwrap().message.as_deref(), Some("No."));
-        requests.ended(outcome(r#""status":"done""#), 42);
+        requests.ended(outcome(r#""status":"done""#), "m", 42);
         assert_eq!(
             state(&mut requests, 42),
             Some(ChangeState::Failed),
@@ -292,10 +386,10 @@ mod tests {
     #[test]
     fn a_question_comes_with_its_texts() {
         let mut requests = sent();
-        requests.started(ID, 1);
+        requests.started(ID, "m", 1);
         let texts =
             r#""status":"needs_confirmation","sessions":2,"title":"T","message":"M","confirm":"C""#;
-        requests.ended(outcome(texts), 2);
+        requests.ended(outcome(texts), "m", 2);
         assert_eq!(
             serde_json::to_value(requests.change(ID)).unwrap(),
             serde_json::json!({"id":ID,"mac":"m","app":"codex","account_id":"codex:a",
@@ -306,7 +400,7 @@ mod tests {
     #[test]
     fn a_refresh_ends_with_its_result_or_after_a_while() {
         let mut requests = Requests {
-            refresh: Some(Refresh::new(ID.into(), 0)),
+            refresh: Some(Refresh::new(ID.into(), ["m".into()], 0)),
             ..Default::default()
         };
         let running = |requests: &Requests, now| requests.refresh.as_ref().unwrap().is_running(now);
@@ -314,11 +408,40 @@ mod tests {
             running(&requests, 31) && !running(&requests, 32),
             "nobody started it"
         );
-        requests.started(ID, 5);
+        requests.started(ID, "m", 5);
         assert!(running(&requests, 149) && !running(&requests, 150));
-        requests.ended(outcome(r#""status":"done""#), 10);
+        requests.ended(outcome(r#""status":"done""#), "m", 10);
         assert!(!running(&requests, 10));
         let refresh = requests.refresh.unwrap();
         assert!(refresh.is_recent(29) && !refresh.is_recent(30));
+    }
+
+    #[test]
+    fn another_mac_starts_only_its_own_requests_once_and_in_time() {
+        let mut requests = sent();
+        assert_eq!(requests.waiting_for("m", 31).len(), 1);
+        assert!(requests.waiting_for("other", 0).is_empty());
+        assert!(!requests.approve(ID, "other", 1));
+        assert!(requests.approve(ID, "m", 1));
+        assert!(!requests.approve(ID, "m", 1), "once");
+        assert!(requests.waiting_for("m", 1).is_empty());
+        requests.ended(outcome(r#""status":"done""#), "other", 2);
+        assert_eq!(state(&mut requests, 2), Some(ChangeState::Running));
+        requests.ended(outcome(r#""status":"done""#), "m", 2);
+        assert_eq!(state(&mut requests, 2), Some(ChangeState::Done));
+
+        let mut requests = sent();
+        requests.settle(32);
+        assert!(!requests.approve(ID, "m", 32), "too late");
+
+        let mut requests = Requests {
+            refresh: Some(Refresh::new(ID.into(), ["m".into(), "n".into()], 0)),
+            ..Default::default()
+        };
+        assert!(requests.approve(ID, "m", 1) && !requests.approve(ID, "m", 1));
+        assert!(!requests.approve(ID, "n", 32) && !requests.approve(ID, "o", 1));
+        requests.ended(outcome(r#""status":"done""#), "m", 5);
+        let refresh = requests.refresh.unwrap();
+        assert!(refresh.is_running(31) && !refresh.is_running(32));
     }
 }

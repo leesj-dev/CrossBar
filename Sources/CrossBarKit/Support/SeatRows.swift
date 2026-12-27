@@ -18,22 +18,24 @@ struct SeatRow: Identifiable, Equatable {
     let refusal: String?
     /// Why the app's sign-in can't be read, or what a failed change left behind.
     let problem: String?
+    /// Nobody can sign in to an app on another Mac from here.
+    var isElsewhere = false
 
     var id: SeatApp { app }
 
     /// The only account can still be signed in to again.
-    var hasMenu: Bool { !choices.isEmpty }
+    var hasMenu: Bool { isElsewhere ? choices.contains { $0.action == .change } : !choices.isEmpty }
 
     /// The accounts to sign in to again although nothing says they have to be: a copy can have stopped working
     /// without a sign. The others have "Sign in…" already.
     var signInAgain: [SeatChoice] {
-        choices.filter { $0.action != .signIn }.map {
+        isElsewhere ? [] : choices.filter { $0.action != .signIn }.map {
             SeatChoice(key: $0.key, title: $0.title, detail: $0.detail, action: .signIn, email: $0.email, isRegistered: $0.isRegistered)
         }
     }
 
     /// An account that is only in the app has to be added before its limits can show.
-    var offersAdding: Bool { choices.contains { !$0.isRegistered } }
+    var offersAdding: Bool { !isElsewhere && choices.contains { !$0.isRegistered } }
 }
 
 struct SeatChoice: Identifiable, Equatable {
@@ -68,6 +70,8 @@ struct SeatRows {
     /// The addresses of accounts that are only in an app.
     var addresses: [AccountKey: String] = [:]
     var limits: (Provider) -> String? = { _ in nil }
+    /// The apps are on another Mac.
+    var isElsewhere = false
     /// Privacy Mode sees a capture. A menu can't blur a name, so it numbers the accounts in the list's order.
     var concealsNames = false
 
@@ -115,6 +119,7 @@ struct SeatRows {
         let others = known.subtracting(registered).sorted { $0.rawValue < $1.rawValue }
         let ready = registered.filter(known.contains) + others
         let choices = (ready + registered.filter { !known.contains($0) }).map { choice($0, in: state) }
+            .filter { !isElsewhere || $0.action != .signIn }
         let current = ready.filter(state.current.contains).map { key in
             // The row can blur a name, so it keeps the real one.
             guard let provider = provider(for: key) else {
@@ -126,7 +131,7 @@ struct SeatRows {
         return SeatRow(
             app: state.app, current: current, choices: choices,
             // Mostly one reason holds for every account; otherwise the first explains the menu well enough.
-            refusal: refusals.first.map(shown), problem: state.problem.map(shown))
+            refusal: refusals.first.map(shown), problem: state.problem.map(shown), isElsewhere: isElsewhere)
     }
 
     private func choice(_ key: AccountKey, in state: SeatState) -> SeatChoice {
@@ -142,7 +147,7 @@ struct SeatRows {
         case .change where isRefused: "Not available now"
         case .change: Self.text(plan?.effect ?? state.effect, of: state.app, sessions: plan?.runningSessions ?? 0)
         }
-        let about = provider.map { limits($0) ?? "Limits not available yet" } ?? "Add it to CrossBar to see its limits"
+        let about = provider.map { limits($0) ?? "Limits not available yet" } ?? (isElsewhere ? nil : "Add it to CrossBar to see its limits")
         return SeatChoice(
             key: key, title: title(for: key), detail: [about, effect].compactMap { $0 }.joined(separator: " · "),
             action: action, email: addresses[key] ?? provider?.accountLabel.flatMap { $0.contains("@") ? $0 : nil }, isRegistered: provider != nil, isRefused: isRefused)

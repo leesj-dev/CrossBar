@@ -17,11 +17,11 @@ Sources/CrossBarKit/       Menu bar panel, tabs, settings, providers and stores
 Sources/CrossBarUsage/     Reads the engine's report and turns it into costs, models and sessions
 Sources/CrossBarSessions/  Claude desktop session list sync and the session catalog
 Sources/CrossBarSeats/     Which account each app on this Mac is signed in to, and changing it
-Sources/CrossBarLink/      Runs `crossbar-server`, talks to it, and publishes the phone page with Tailscale
+Sources/CrossBarLink/      Runs `crossbar-server`, talks to it or to another Mac's, and publishes it with Tailscale
 Sources/CrossBarFiles/     Private file helpers that CrossBarSeats and CrossBarSessions share
 Sources/CrossBarCLI/       The `crossbar` command line tool
 engine/                    Rust usage engine (`crossbar-engine`) built on tokscale-core
-server/                    Rust server (`crossbar-server`): the limit history and the phone's API
+server/                    Rust server (`crossbar-server`): the limit history, the phone's API and the API of other Macs
 web/                       The phone page (Svelte), built into the server
 script/                    Build, test, signing and release scripts
 ```
@@ -87,17 +87,19 @@ CROSSBAR_SERVER="$(script/build_server.sh)" script/test_quiet.sh --filter LinkIn
 
 ## The phone page and the limit history
 
-`crossbar-server` keeps the history of the limits and answers the phone. It reads no sign-in and calls no provider: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History** or **Phone Page** is on in **Settings → Devices**; both are off by default. The messages, the phone's API and the rules behind them are in the [contract](superpowers/plans/2026-12-27-stage-5-6-server-contract.md).
+`crossbar-server` keeps the history of the limits and answers the phone. It reads no sign-in and calls no provider: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History**, **Phone Page** or **Let Other Macs Connect** is on in **Settings → Devices**; all are off by default.
 
 - The app and the server exchange one JSON object per line over the server's standard input and output. `LinkMessages` holds the messages. The server ends when its input does, so it can't outlive the app.
 - `LinkServer` starts the server again when it ends, after longer and longer waits. Exit codes 10, 11 and 13 are final: a newer database, unreadable data, a damaged program.
 - `LinkBridge` turns the stores into messages. It collects changes for 200 ms and sends whole states, and everything again once a server is ready. Never send it `SeatStore.addresses`, or a text that still has an address in it.
 - A phone's change goes through `SeatStore.changeForPhone`. It never quits an app, or ends more sessions, than the phone has confirmed.
 - The server listens on `127.0.0.1` only. `PhonePublisher` runs `tailscale serve` in the foreground on a free port from 8444 to 8453, so the address disappears with the app, and never touches another service's entry. A shell holds the command, and it is ended only by closing the shell's input.
+- Another Mac's app connects to the main Mac's server, which never connects to it. `MainMacLink` takes the same messages as `LinkServer`, so `LinkBridge` doesn't know which one it feeds. It reports with `PUT /api/v1/mac/state` and waits for news with `GET /api/v1/mac/updates`, which answers as soon as something is new, or after 25 seconds. A Mac that hasn't asked for 40 seconds counts as off.
+- A Mac asks the server before it carries out a request, and the server agrees once and in time, so a Mac that wakes up later changes nothing. Its token is good only for its own state, and is kept in its Keychain.
 - `ServerProgram.live()` and `Tailscale.live()` stop a test that calls them. `AppContainer` gets a `LinkStore` that does nothing unless it is given another; tests use `FakeServers`.
 - The development build has its own history, in `~/Library/Application Support/io.github.leesj-dev.crossbar.dev/Server/`.
 
-To work on the page, `(cd web && npm run dev:mock)` serves it with invented answers. `python3 -I script/fake_app.py` plays the app for the real server and prints a local address and a code.
+To work on the page, `(cd web && npm run dev:mock)` serves it with invented answers. `python3 -I script/fake_app.py` plays the app for the real server and prints a local address and a code. With `--second-mac` an invented Mac mini is connected as well, and Return turns it off and on.
 
 `web/public/licenses.txt` lists the work of others in the page and the server, with every crate and its version. Update it when `server/Cargo.lock`, a font or an icon changes.
 

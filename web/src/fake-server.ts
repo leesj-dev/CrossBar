@@ -47,6 +47,7 @@ export const appsAnswer = (canChange = true, extra: object = {}) => ({
     {
       id: "mac-1",
       name: "Test Mac",
+      online: true,
       apps: [
         {
           app: "claudeApp",

@@ -2,7 +2,7 @@ import AppKit
 import CrossBarLink
 import SwiftUI
 
-/// Settings → Devices: the phone page, the phones that use it, and the limit history.
+/// Settings → Devices: the phone page, the phones that use it, the other Macs, and the limit history.
 struct DevicesSettings: View {
     let openURL: (URL) -> Void
 
@@ -13,7 +13,8 @@ struct DevicesSettings: View {
 
     var body: some View {
         phonePage
-        if !link.devices.isEmpty { phones }
+        if !link.phones.isEmpty { phones }
+        OtherMacsSettings(openURL: openURL)
         limitHistory
     }
 
@@ -27,7 +28,7 @@ struct DevicesSettings: View {
                 SettingsTitle("Phone Page", info: "See limits and change accounts from your phone, over Tailscale.")
             }
             if link.servesPhone, link.problem == nil {
-                PhoneAddressRow(address: link.address, link: link, openURL: openURL)
+                LinkAddressRow(use: .phones, link: link, openURL: openURL)
                 if case .working = link.address { addPhone }
             }
         } header: {
@@ -35,7 +36,7 @@ struct DevicesSettings: View {
         } footer: {
             SectionNotes {
                 if link.servesPhone { ServerProblemNote(link: link) }
-                if let ended = endedText { SettingsNote(ended, isInfo: link.ended == .used) }
+                if link.endedGuest != .mac, let ended = endedText { SettingsNote(ended, isInfo: link.ended == .used) }
                 if !container.launchAtLogin.isEnabled {
                     SettingsNote("The phone page works while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
                 }
@@ -47,7 +48,7 @@ struct DevicesSettings: View {
 
     @ViewBuilder
     private var addPhone: some View {
-        if let code = link.code {
+        if let code = link.code, code.guest != .mac {
             PairingCodeView(code: code, qrText: link.pairingLink) { link.cancelCode() }
         } else if link.isAddingPhone {
             NewCodeRows(link: link)
@@ -58,7 +59,7 @@ struct DevicesSettings: View {
 
     private var endedText: String? {
         switch link.ended {
-        case .used: link.devices.max { $0.createdAt < $1.createdAt }.map { "\($0.name) connected." }
+        case .used: link.phones.max { $0.createdAt < $1.createdAt }.map { "\($0.name) connected." }
         case .expired: "The code expired."
         case .locked: "The code was entered wrong too many times. Create a new one."
         case .cancelled, nil: nil
@@ -69,7 +70,7 @@ struct DevicesSettings: View {
 
     private var phones: some View {
         Section("Phones") {
-            ForEach(link.devices) { device in
+            ForEach(link.phones) { device in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(device.name)
@@ -109,12 +110,15 @@ struct DevicesSettings: View {
         }
     }
 
-    static func lastUsed(_ device: LinkDevice, now: Date) -> String {
-        let date = Date(timeIntervalSince1970: TimeInterval(device.lastSeenAt))
-        guard now.timeIntervalSince(date) >= 60 else { return "Last used just now" }
+    static func lastUsed(_ device: LinkDevice, now: Date) -> String { "Last used \(ago(device.lastSeenAt, now: now))" }
+
+    /// Such as "3 hours ago".
+    static func ago(_ time: Int, now: Date) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(time))
+        guard now.timeIntervalSince(date) >= 60 else { return "just now" }
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = Locale(identifier: "en_US")
-        return "Last used \(formatter.localizedString(for: date, relativeTo: now))"
+        return formatter.localizedString(for: date, relativeTo: now)
     }
 
     // MARK: Limit history
@@ -123,14 +127,14 @@ struct DevicesSettings: View {
     private var limitHistory: some View {
         @Bindable var link = link
         Section {
-            // The phone page needs the history, so it is recorded as well.
-            Toggle("Record Limit History", isOn: link.servesPhone ? .constant(true) : $link.recordsHistory)
-                .disabled(link.servesPhone)
+            // The server that others use records as well.
+            Toggle("Record Limit History", isOn: link.isServing ? .constant(true) : $link.recordsHistory)
+                .disabled(link.isServing)
         } header: {
             Text("Limit History")
         } footer: {
             SectionNotes {
-                if link.recordsHistory, !link.servesPhone { ServerProblemNote(link: link) }
+                if link.recordsHistory, !link.isServing { ServerProblemNote(link: link) }
                 SettingsNote(Self.recording(since: link.historySince), isInfo: true)
             }
         }
@@ -142,7 +146,7 @@ struct DevicesSettings: View {
 }
 
 /// The sentences under a section, in line with its title.
-private struct SectionNotes<Content: View>: View {
+struct SectionNotes<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -154,7 +158,7 @@ private struct SectionNotes<Content: View>: View {
 }
 
 /// Why the server doesn't run, and what helps.
-private struct ServerProblemNote: View {
+struct ServerProblemNote: View {
     let link: LinkStore
 
     var body: some View {
@@ -185,24 +189,26 @@ private struct ServerProblemNote: View {
     }
 }
 
-/// The page's address, or what is missing for one.
-private struct PhoneAddressRow: View {
-    let address: PhoneAddress
+/// This Mac's address in Tailscale, or what is missing for one.
+struct LinkAddressRow: View {
+    enum Use { case phones, macs }
+
+    let use: Use
     let link: LinkStore
     let openURL: (URL) -> Void
 
     @Environment(\.concealsAccountNames) private var concealsNames
 
     var body: some View {
-        switch address {
+        switch link.address {
         case .notInstalled:
-            row("The phone page needs Tailscale on this Mac and on your phone.", "Get Tailscale…") {
+            row(text("The phone page needs Tailscale on this Mac and on your phone.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
                 openURL(URL(string: "https://tailscale.com/download")!)
             }
         case .off:
-            tailscaleRow("Tailscale is off. Turn it on to use the phone page.")
+            tailscaleRow(text("Tailscale is off. Turn it on to use the phone page.", "Tailscale is off. Turn it on to let other Macs connect."))
         case .signedOut:
-            tailscaleRow("Sign in to Tailscale to use the phone page.")
+            tailscaleRow(text("Sign in to Tailscale to use the phone page.", "Sign in to Tailscale to let other Macs connect."))
         case .awaitingApproval:
             Text("This Mac is waiting for approval in Tailscale.")
         case .connecting:
@@ -215,9 +221,9 @@ private struct PhoneAddressRow: View {
                 openURL(URL(string: "https://login.tailscale.com/admin/dns")!)
             }
         case .portTaken:
-            row("Another service uses this Mac's phone page address.", "Use Another Address") { link.useAnotherAddress() }
+            row(text("Another service uses this Mac's phone page address.", "Another service uses the address other Macs connect to."), "Use Another Address") { link.useAnotherAddress() }
         case .failed:
-            row("Tailscale couldn't publish the phone page.", "Try Again") { link.tryAddressAgain() }
+            row(text("Tailscale couldn't publish the phone page.", "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
         case .working(let origin):
             LabeledContent {
                 Button("Copy") {
@@ -236,6 +242,8 @@ private struct PhoneAddressRow: View {
             }
         }
     }
+
+    private func text(_ phones: String, _ macs: String) -> String { use == .phones ? phones : macs }
 
     /// Only the command line tool can be installed, and then there is no app to open.
     @ViewBuilder
@@ -265,7 +273,7 @@ private struct NewCodeRows: View {
         HStack {
             Spacer()
             Button("Cancel") { link.isAddingPhone = false }
-            Button("Create Code") { link.createCode(canChange: canChange) }
+            Button("Create Code") { link.createCode(for: .phone(canChange: canChange)) }
                 .buttonStyle(.borderedProminent)
         }
     }
@@ -322,7 +330,7 @@ struct PairingCodeView: View {
 }
 
 /// Stands for what Privacy Mode keeps out of a capture.
-private struct HiddenMark: View {
+struct HiddenMark: View {
     var body: some View {
         Image(systemName: "eye.slash")
             .foregroundStyle(.secondary)

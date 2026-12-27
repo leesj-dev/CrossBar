@@ -1,4 +1,4 @@
-//! Pairing codes, phone tokens and random ids.
+//! Pairing codes, the tokens of phones and Macs, and random ids.
 use crate::channel::{End, Pairing};
 use sha2::{Digest, Sha256};
 
@@ -13,18 +13,23 @@ pub struct Codes {
     active: Option<Code>,
 }
 
+/// What a code connects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Guest {
+    Phone { can_change: bool },
+    Mac,
+}
+
 struct Code {
     hash: [u8; 32],
-    can_change: bool,
+    guest: Guest,
     expires_at: i64,
     wrong_tries: u32,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Try {
-    Right {
-        can_change: bool,
-    },
+    Right(Guest),
     /// The number of wrong tries so far.
     Wrong(u32),
     /// This wrong try was the last one.
@@ -34,7 +39,7 @@ pub enum Try {
 
 impl Codes {
     /// Makes a code in place of the one before.
-    pub fn start(&mut self, can_change: bool, now: i64) -> Pairing {
+    pub fn start(&mut self, guest: Guest, now: i64) -> Pairing {
         let code: String = random::<8>()
             .iter()
             .map(|byte| char::from(ALPHABET[usize::from(byte & 31)]))
@@ -42,13 +47,14 @@ impl Codes {
         let expires_at = now + VALID_FOR;
         self.active = Some(Code {
             hash: hash(&code),
-            can_change,
+            guest,
             expires_at,
             wrong_tries: 0,
         });
         Pairing::Code {
             code: format!("{}-{}", &code[..4], &code[4..]),
-            can_change,
+            can_change: guest == Guest::Phone { can_change: true },
+            mac: guest == Guest::Mac,
             expires_at,
         }
     }
@@ -71,15 +77,16 @@ impl Codes {
             })
     }
 
-    /// Checks what someone typed. A right code ends, so it works once. Call `expire` first.
-    pub fn check(&mut self, typed: &str) -> Try {
+    /// Checks what someone typed. A right code ends, so it works once. One for a Mac is wrong on a phone and the
+    /// other way round. Call `expire` first.
+    pub fn check(&mut self, typed: &str, is_mac: bool) -> Try {
         let Some(code) = &mut self.active else {
             return Try::NoCode;
         };
-        if hash(normalized(typed)) == code.hash {
-            let can_change = code.can_change;
+        if hash(normalized(typed)) == code.hash && is_mac == (code.guest == Guest::Mac) {
+            let guest = code.guest;
             self.active = None;
-            return Try::Right { can_change };
+            return Try::Right(guest);
         }
         code.wrong_tries += 1;
         if code.wrong_tries < TRIES {
@@ -106,7 +113,7 @@ pub fn hash(content: impl AsRef<[u8]>) -> [u8; 32] {
     Sha256::digest(content).into()
 }
 
-/// A phone's secret. Only its hash is stored.
+/// The secret of a phone or a Mac. Only its hash is stored here.
 pub fn token() -> String {
     hex(&random::<32>())
 }
@@ -164,11 +171,14 @@ mod tests {
 
     const NOW: i64 = 1_798_340_400;
 
+    const PHONE: Guest = Guest::Phone { can_change: true };
+
     fn start(codes: &mut Codes) -> String {
-        match codes.start(true, NOW) {
+        match codes.start(PHONE, NOW) {
             Pairing::Code {
                 code,
                 can_change: true,
+                mac: false,
                 expires_at,
             } if expires_at == NOW + 600 => code,
             other => panic!("{other:?}"),
@@ -186,8 +196,8 @@ mod tests {
                 .bytes()
                 .all(|byte| ALPHABET.contains(&byte))
         );
-        assert_eq!(codes.check(&code), Try::Right { can_change: true });
-        assert_eq!(codes.check(&code), Try::NoCode);
+        assert_eq!(codes.check(&code, false), Try::Right(PHONE));
+        assert_eq!(codes.check(&code, false), Try::NoCode);
     }
 
     #[test]
@@ -195,20 +205,20 @@ mod tests {
         let mut codes = Codes::default();
         let code = start(&mut codes);
         for number in 1..=4 {
-            assert_eq!(codes.check("wrong"), Try::Wrong(number));
+            assert_eq!(codes.check("wrong", false), Try::Wrong(number));
         }
-        assert_eq!(codes.check(""), Try::Locked);
-        assert_eq!(codes.check(&code), Try::NoCode);
+        assert_eq!(codes.check("", false), Try::Locked);
+        assert_eq!(codes.check(&code, false), Try::NoCode);
     }
 
     #[test]
     fn a_new_code_replaces_the_old_one_and_its_tries() {
         let mut codes = Codes::default();
         let old = start(&mut codes);
-        assert_eq!(codes.check("wrong"), Try::Wrong(1));
+        assert_eq!(codes.check("wrong", false), Try::Wrong(1));
         let new = start(&mut codes);
-        assert_eq!(codes.check(&old), Try::Wrong(1));
-        assert_eq!(codes.check(&new), Try::Right { can_change: true });
+        assert_eq!(codes.check(&old, false), Try::Wrong(1));
+        assert_eq!(codes.check(&new, false), Try::Right(PHONE));
     }
 
     #[test]
@@ -274,5 +284,24 @@ mod tests {
             "Mac"
         );
         assert_eq!(device_name("curl/8"), "Browser");
+    }
+
+    #[test]
+    fn a_code_connects_only_what_it_was_made_for() {
+        let mut codes = Codes::default();
+        let code = start(&mut codes);
+        assert_eq!(codes.check(&code, true), Try::Wrong(1));
+        assert_eq!(codes.check(&code, false), Try::Right(PHONE));
+        let Pairing::Code {
+            code,
+            mac: true,
+            can_change: false,
+            ..
+        } = codes.start(Guest::Mac, NOW)
+        else {
+            panic!()
+        };
+        assert_eq!(codes.check(&code, false), Try::Wrong(1));
+        assert_eq!(codes.check(&code, true), Try::Right(Guest::Mac));
     }
 }

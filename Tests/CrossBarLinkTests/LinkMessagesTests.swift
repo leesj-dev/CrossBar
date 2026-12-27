@@ -20,7 +20,7 @@ final class LinkMessagesTests: XCTestCase {
         let mac = try XCTUnwrap(UUID(uuidString: "5F0C0B52-3C1E-4A0E-9D57-0D5C1C1F2A10"))
         try assertWritten(
             .hello(LinkHello(appVersion: "0.2.3", macID: mac, macName: "Test Mac", phone: true)),
-            #"{"type":"hello","protocol":1,"app_version":"0.2.3","mac":{"id":"5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10","name":"Test Mac"},"phone":true}"#)
+            #"{"type":"hello","protocol":1,"app_version":"0.2.3","mac":{"id":"5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10","name":"Test Mac"},"phone":true,"macs":false}"#)
     }
 
     func testLimits() throws {
@@ -84,7 +84,11 @@ final class LinkMessagesTests: XCTestCase {
         try assertWritten(.publish(origin: "https://test-mac.example.ts.net:8444"),
                           #"{"type":"publish","origin":"https://test-mac.example.ts.net:8444"}"#)
         try assertWritten(.publish(origin: nil), #"{"type":"publish","origin":null}"#)
-        try assertWritten(.pairStart(canChange: false), #"{"type":"pair_start","can_change":false}"#)
+        try assertWritten(.pairStart(.phone(canChange: false)), #"{"type":"pair_start","can_change":false}"#)
+        try assertWritten(.pairStart(.mac), #"{"type":"pair_start","mac":true}"#)
+        try assertWritten(
+            .change(id: id, LinkWish(mac: "m", app: .codex, account: work, confirmedSessions: 2)),
+            #"{"type":"change","id":"\#(id)","mac":"m","app":"codex","account_id":"claude:0123456789abcdef","confirmed_sessions":2}"#)
         try assertWritten(.pairCancel, #"{"type":"pair_cancel"}"#)
         try assertWritten(.deviceRole(id: "d", canChange: true), #"{"type":"device_role","id":"d","can_change":true}"#)
         try assertWritten(.deviceRemove(id: "d"), #"{"type":"device_remove","id":"d"}"#)
@@ -112,7 +116,7 @@ final class LinkMessagesTests: XCTestCase {
             .devices([LinkDevice(id: "0b6f8a3e-5a0e-4a53-8f0b-0f6f2c0f7f11", name: "iPhone", canChange: true,
                                  createdAt: 1_798_340_000, lastSeenAt: 1_798_340_400)]))
         try assertRead(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"expires_at":1798341000}"#,
-                       .pairing(.code("7K3M-Q9TD", canChange: false, expiresAt: 1_798_341_000)))
+                       .pairing(.code("7K3M-Q9TD", for: .phone(canChange: false), expiresAt: 1_798_341_000)))
         for (word, end) in [("used", LinkPairing.End.used), ("expired", .expired), ("locked", .locked), ("cancelled", .cancelled)] {
             try assertRead(#"{"type":"pairing","ended":"\#(word)"}"#, .pairing(.ended(end)))
         }
@@ -124,6 +128,28 @@ final class LinkMessagesTests: XCTestCase {
         try assertRead(
             #"{"type":"request","id":"\#(id)","kind":"change","expires_at":1798340430,"app":"claudeApp","account":"claude:fedcba9876543210"}"#,
             .request(LinkRequest(id: id, kind: .change(.claudeApp, to: personal, confirmedSessions: nil), expiresAt: 1_798_340_430)))
+    }
+
+    func testWhatTheServerSaysOfOtherMacs() throws {
+        try assertRead(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":1798341000}"#,
+                       .pairing(.code("7K3M-Q9TD", for: .mac, expiresAt: 1_798_341_000)))
+        try assertRead(
+            #"{"type":"devices","devices":[{"id":"d","name":"Mac mini","can_change":false,"mac":"m","created_at":1,"last_seen_at":2}]}"#,
+            .devices([LinkDevice(id: "d", name: "Mac mini", canChange: false, mac: "m", createdAt: 1, lastSeenAt: 2)]))
+        let seat = #"{"app":"codex","presence":"inUse","current":["codex:a"],"ready":["codex:a"],"effect":"restartsApp"}"#
+        let codex = AccountKey(rawValue: "codex:a")
+        try assertRead(
+            """
+            {"type":"macs","macs":[{"id":"m","name":"Mac mini","online":false,"last_seen_at":5,"names":{"codex:a":"Team"},
+              "busy":{"app":"codex","account":"codex:a"},"apps":[\(seat),{"app":"later","presence":"inUse"}]}],
+             "changes":[{"id":"c","mac":"m","app":"codex","account_id":"codex:a","state":"needs_confirmation","sessions":2,"title":"T","message":"M","confirm":"C"}]}
+            """,
+            .macs(LinkMacs(
+                macs: [LinkMac(
+                    id: "m", name: "Mac mini", isOnline: false, lastSeenAt: 5,
+                    apps: [SeatState(app: .codex, presence: .inUse, current: [codex], ready: [codex], effect: .restartsApp)],
+                    busy: LinkBusy(app: .codex, account: codex), names: [codex: "Team"])],
+                changes: [LinkChange(id: "c", state: .needsConfirmation, message: "M", sessions: 2, title: "T", confirm: "C")])))
     }
 
     func testUnknownTypesAreIgnoredAndBrokenLinesAreErrors() throws {

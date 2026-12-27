@@ -90,6 +90,10 @@ export interface MacApp {
 export interface Mac {
   id: string;
   name: string;
+  /** Another Mac that isn't shows as it was, and can't be changed. */
+  online: boolean;
+  /** Only while it isn't online. */
+  last_seen_at?: string;
   apps: MacApp[];
 }
 

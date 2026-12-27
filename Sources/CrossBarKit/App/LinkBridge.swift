@@ -3,8 +3,8 @@ import CrossBarSeats
 import CrossBarUsage
 import Foundation
 
-/// Tells the server what the stores know, and carries out what a phone asks for through them. Accounts are named by
-/// key and by the name CrossBar shows; no email address is sent that isn't an account's name.
+/// Tells the server and the main Mac what the stores know, and carries out what a phone or another Mac asks for.
+/// Accounts are named by key and by the name CrossBar shows; no email address is sent that isn't an account's name.
 @MainActor
 final class LinkBridge {
     /// The container owns the bridge.
@@ -125,14 +125,14 @@ final class LinkBridge {
             if let result = known.result { link.send(.result(id: request.id, result)) }
             return
         }
-        // The server has told the phone by now that nothing was done.
+        // Whoever asked has been told by now that nothing was done.
         guard now().timeIntervalSince1970 < TimeInterval(request.expiresAt) else { return }
         handled.append((request.id, nil))
         if handled.count > Self.handledLimit { handled.removeFirst() }
         link.send(.started(id: request.id))
         Task {
             let activity = ProcessInfo.processInfo.beginActivity(
-                options: .userInitiatedAllowingIdleSystemSleep, reason: "Answering a phone")
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Answering another device")
             defer { ProcessInfo.processInfo.endActivity(activity) }
             let result = await carryOut(request.kind)
             if let index = handled.firstIndex(where: { $0.id == request.id }) { handled[index].result = result }
@@ -144,14 +144,14 @@ final class LinkBridge {
     private func carryOut(_ kind: LinkRequest.Kind) async -> LinkResult {
         switch kind {
         case .refresh:
-            AppLog.notice(.link, "refresh requested from a phone")
+            AppLog.notice(.link, "refresh requested from another device")
             await container.refreshForRequest(accountIDs: container.layout.orderedProviders().map(\.id))
             await container.seats.refresh()
             sendLimits()
             sendSeats()
             return .done
         case .change(let app, let account, let confirmedSessions):
-            AppLog.notice(.link, "account change of \(app.displayName) requested from a phone")
+            AppLog.notice(.link, "account change of \(app.displayName) requested from another device")
             let change = await container.seats.changeForPhone(app, to: account, confirmedSessions: confirmedSessions)
             sendSeats()
             return result(change)

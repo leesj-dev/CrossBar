@@ -83,7 +83,7 @@ final class LinkIntegrationTests: XCTestCase {
         let stranger = try await send("GET", "/api/v1/apps")
         XCTAssertEqual(stranger.status, 401)
         link.isAddingPhone = true
-        link.createCode(canChange: false)
+        link.createCode(for: .phone(canChange: false))
         try await waitUntil { link.code != nil }
         let paired = try await send("POST", "/api/v1/pair", ["code": try XCTUnwrap(link.code).code])
         XCTAssertEqual(paired.status, 200, "\(paired.body)")
@@ -141,5 +141,101 @@ final class LinkIntegrationTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTFail("the server still answers")
+    }
+
+    /// What Tailscale does between two Macs: it takes the address of the main Mac to the server there.
+    private struct Tunnel: MacTransport {
+        let tailscale: FakeTailscale
+        let session = MacURLSession()
+
+        func send(_ request: URLRequest) async throws -> (status: Int, body: Data) {
+            guard let target = tailscale.target, let url = request.url,
+                  let there = URL(string: target + url.path() + (url.query().map { "?\($0)" } ?? "")) else { throw URLError(.cannotConnectToHost) }
+            var request = request
+            request.url = there
+            return try await session.send(request)
+        }
+    }
+
+    func testTwoMacsSeeAndChangeEachOther() async throws {
+        guard let path = ProcessInfo.processInfo.environment["CROSSBAR_SERVER"] else {
+            throw XCTSkip("CROSSBAR_SERVER names no server")
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkIntegrationTests-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let program = ServerProgram(locate: { URL(fileURLWithPath: path) }, dataFolder: folder)
+        let tailscale = FakeTailscale()
+        let work = AccountsFixture.Entry(kind: .claude, label: "Work", used: (42, 31))
+        let home = AccountsFixture.Entry(kind: .claude, label: "Personal", used: (5, 12))
+        let team = AccountsFixture.Entry(kind: .codex, label: "Team", used: (10, 20))
+
+        let miniCode = FakeSeat(.claudeCode, current: work.key, saved: [work.key, home.key])
+        let mini = try await AccountsFixture.make([work, home], seats: [miniCode], link: { defaults in
+            LinkStore(defaults: defaults, server: LinkServer(program: program, log: { _ in }), publisher: PhonePublisher(commands: tailscale))
+        }, in: self).container
+        let bookApp = FakeSeat(.claudeApp, current: work.key, saved: [work.key, home.key])
+        bookApp.set { $0.runningSessions = 2 }
+        let bookCodex = FakeSeat(.codex, current: team.key, saved: [team.key])
+        let book = try await AccountsFixture.make([work, team], seats: [bookApp, bookCodex], link: { defaults in
+            LinkStore(defaults: defaults, transport: Tunnel(tailscale: tailscale))
+        }, in: self).container
+        addTeardownBlock { @MainActor in
+            book.link.stop()
+            mini.link.stop()
+        }
+        mini.link.servesMacs = true
+        mini.link.start(macID: mini.accountKeys.macID)
+        book.link.start(macID: book.accountKeys.macID)
+        let (miniID, bookID) = (mini.accountKeys.macID.uuidString.lowercased(), book.accountKeys.macID.uuidString.lowercased())
+        try await waitUntil(timeout: .seconds(10)) { if case .working = mini.link.address { true } else { false } }
+
+        // Connecting
+        mini.link.createCode(for: .mac)
+        try await waitUntil { mini.link.pairingLink != nil }
+        book.link.typedLink = try XCTUnwrap(mini.link.pairingLink)
+        await book.link.connect()
+        XCTAssertNil(book.link.connectFailure)
+        try await waitUntil { mini.link.connectedMacs.count == 1 && mini.link.ended == .used }
+        try await waitUntil { book.link.otherMacs.first?.apps.isEmpty == false && mini.link.otherMacs.first?.apps.isEmpty == false }
+        XCTAssertEqual(book.link.mainMacStatus, .connected)
+        XCTAssertEqual(book.link.otherMacs.map(\.id), [miniID])
+        XCTAssertEqual(mini.link.otherMacs.map(\.id), [bookID])
+        XCTAssertEqual(mini.link.otherMacs.first?.isOnline, true)
+        XCTAssertEqual(mini.link.otherMacs.first?.names[team.key], "Team")
+
+        // From the other Mac to the main one
+        let code = OtherMacSeat(mac: miniID, app: .claudeCode)
+        book.link.change(code, to: home.key)
+        try await waitUntil { miniCode.now.changes == [home.key] && book.link.changesElsewhere.isEmpty }
+        try await waitUntil { book.link.otherMacs.first?.apps.first?.current == [home.key] }
+
+        // And back, with a question
+        let app = OtherMacSeat(mac: bookID, app: .claudeApp)
+        mini.link.change(app, to: home.key)
+        try await waitUntil { mini.link.changesElsewhere[app]?.question != nil }
+        XCTAssertEqual(mini.link.changesElsewhere[app]?.question?.sessions, 2)
+        XCTAssertEqual(bookApp.now.changes, [])
+        mini.link.change(app, to: home.key, confirmedSessions: 2)
+        try await waitUntil { bookApp.now.changes == [home.key] && mini.link.changesElsewhere.isEmpty }
+        try await waitUntil { mini.link.otherMacs.first?.apps.first { $0.app == .claudeApp }?.current == [home.key] }
+
+        // An account it isn't signed in to there
+        mini.link.change(OtherMacSeat(mac: bookID, app: .codex), to: AccountKey(rawValue: "codex:stranger"))
+        try await waitUntil { mini.link.changesElsewhere.values.first?.failure != nil }
+
+        // The main Mac's server starts over: the other one comes back by itself and tells everything again.
+        mini.link.recordsHistory = true
+        mini.link.servesMacs = false
+        try await waitUntil(timeout: .seconds(10)) { book.link.mainMacStatus != .connected }
+        XCTAssertEqual(book.link.otherMacs.first?.isOnline, false)
+        mini.link.servesMacs = true
+        try await waitUntil(timeout: .seconds(20)) { book.link.mainMacStatus == .connected && mini.link.otherMacs.first?.apps.count == 2 }
+
+        // Removed
+        mini.link.remove(try XCTUnwrap(mini.link.connectedMacs.first))
+        try await waitUntil(timeout: .seconds(10)) { book.link.mainMacStatus == .removed }
+        XCTAssertTrue(mini.link.otherMacs.isEmpty)
+        book.link.disconnect()
+        XCTAssertNil(book.link.mainMacName)
     }
 }

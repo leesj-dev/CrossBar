@@ -68,13 +68,19 @@ public struct LinkAccount: Codable, Equatable, Sendable {
 }
 
 /// US dollars spent in the 10 minutes from `start`.
-public struct LinkCost: Encodable, Equatable, Sendable {
+public struct LinkCost: Codable, Equatable, Sendable {
     public var start: Int
     public var dollars: Double
 
     public init(start: Int, dollars: Double) {
         self.start = start
         self.dollars = dollars
+    }
+
+    public init(from decoder: any Decoder) throws {
+        var pair = try decoder.unkeyedContainer()
+        start = try pair.decode(Int.self)
+        dollars = try pair.decode(Double.self)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -88,14 +94,46 @@ public struct LinkHello: Equatable, Sendable {
     public var appVersion: String
     public var macID: String
     public var macName: String
-    /// Whether phones can connect. Without it the server only records.
+    /// Whether phones can connect, and whether other Macs can. Without either the server only records.
     public var phone: Bool
+    public var macs: Bool
 
-    public init(appVersion: String, macID: UUID, macName: String, phone: Bool) {
+    public init(appVersion: String, macID: UUID, macName: String, phone: Bool, macs: Bool = false) {
         self.appVersion = appVersion
         self.macID = macID.uuidString.lowercased()
         self.macName = macName
         self.phone = phone
+        self.macs = macs
+    }
+}
+
+/// What a new code connects.
+public enum LinkGuest: Equatable, Sendable {
+    case phone(canChange: Bool)
+    case mac
+}
+
+/// A change of an app's account on another Mac.
+public struct LinkWish: Equatable, Sendable {
+    public var mac: String
+    public var app: SeatApp
+    public var account: AccountKey
+    /// The sessions the user agreed to end. Nil when nothing was confirmed yet.
+    public var confirmedSessions: Int?
+
+    public init(mac: String, app: SeatApp, account: AccountKey, confirmedSessions: Int? = nil) {
+        self.mac = mac
+        self.app = app
+        self.account = account
+        self.confirmedSessions = confirmedSessions
+    }
+}
+
+extension LinkWish: Encodable {
+    private enum CodingKeys: String, CodingKey {
+        case mac, app
+        case account = "account_id"
+        case confirmedSessions = "confirmed_sessions"
     }
 }
 
@@ -105,21 +143,43 @@ public enum LinkResult: Equatable, Sendable {
     case needsConfirmation(sessions: Int, title: String, message: String, confirm: String)
 }
 
+extension LinkResult: Encodable {
+    private enum CodingKeys: String, CodingKey { case status, message, sessions, title, confirm }
+
+    public func encode(to encoder: any Encoder) throws {
+        var result = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .done:
+            try result.encode("done", forKey: .status)
+        case .failed(let message):
+            try result.encode("failed", forKey: .status)
+            try result.encode(message, forKey: .message)
+        case .needsConfirmation(let sessions, let title, let message, let confirm):
+            try result.encode("needs_confirmation", forKey: .status)
+            try result.encode(sessions, forKey: .sessions)
+            try result.encode(title, forKey: .title)
+            try result.encode(message, forKey: .message)
+            try result.encode(confirm, forKey: .confirm)
+        }
+    }
+}
+
 public enum LinkMessage: Equatable, Sendable {
     case hello(LinkHello)
     case limits([LinkAccount])
     case seats([SeatState], busy: LinkBusy?)
     case costs([String: [LinkCost]])
     case publish(origin: String?)
-    case pairStart(canChange: Bool)
+    case pairStart(LinkGuest)
     case pairCancel
     case deviceRole(id: String, canChange: Bool)
     case deviceRemove(id: String)
     case started(id: String)
     case result(id: String, LinkResult)
+    case change(id: String, LinkWish)
 }
 
-public struct LinkBusy: Encodable, Equatable, Sendable {
+public struct LinkBusy: Codable, Equatable, Sendable {
     public var app: SeatApp
     public var account: AccountKey
 
@@ -131,7 +191,7 @@ public struct LinkBusy: Encodable, Equatable, Sendable {
 
 extension LinkMessage: Encodable {
     private enum CodingKeys: String, CodingKey {
-        case type, `protocol`, mac, phone, accounts, apps, busy, costs, origin, id, status, message, sessions, title, confirm
+        case type, `protocol`, mac, macs, phone, accounts, apps, busy, costs, origin, id
         case appVersion = "app_version"
         case canChange = "can_change"
     }
@@ -150,6 +210,7 @@ extension LinkMessage: Encodable {
             try line.encode(hello.appVersion, forKey: .appVersion)
             try line.encode(Mac(id: hello.macID, name: hello.macName), forKey: .mac)
             try line.encode(hello.phone, forKey: .phone)
+            try line.encode(hello.macs, forKey: .macs)
         case .limits(let accounts):
             try line.encode("limits", forKey: .type)
             try line.encode(accounts, forKey: .accounts)
@@ -164,9 +225,12 @@ extension LinkMessage: Encodable {
             try line.encode("publish", forKey: .type)
             // The only field that is null rather than missing.
             try line.encode(origin, forKey: .origin)
-        case .pairStart(let canChange):
+        case .pairStart(let guest):
             try line.encode("pair_start", forKey: .type)
-            try line.encode(canChange, forKey: .canChange)
+            switch guest {
+            case .phone(let canChange): try line.encode(canChange, forKey: .canChange)
+            case .mac: try line.encode(true, forKey: .mac)
+            }
         case .pairCancel:
             try line.encode("pair_cancel", forKey: .type)
         case .deviceRole(let id, let canChange):
@@ -182,19 +246,11 @@ extension LinkMessage: Encodable {
         case .result(let id, let result):
             try line.encode("result", forKey: .type)
             try line.encode(id, forKey: .id)
-            switch result {
-            case .done:
-                try line.encode("done", forKey: .status)
-            case .failed(let message):
-                try line.encode("failed", forKey: .status)
-                try line.encode(message, forKey: .message)
-            case .needsConfirmation(let sessions, let title, let message, let confirm):
-                try line.encode("needs_confirmation", forKey: .status)
-                try line.encode(sessions, forKey: .sessions)
-                try line.encode(title, forKey: .title)
-                try line.encode(message, forKey: .message)
-                try line.encode(confirm, forKey: .confirm)
-            }
+            try result.encode(to: encoder)
+        case .change(let id, let wish):
+            try line.encode("change", forKey: .type)
+            try line.encode(id, forKey: .id)
+            try wish.encode(to: encoder)
         }
     }
 
@@ -227,24 +283,27 @@ public struct LinkReady: Decodable, Equatable, Sendable {
     }
 }
 
-/// A phone that was paired with this Mac.
+/// A phone or a Mac that was connected to this Mac.
 public struct LinkDevice: Decodable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var canChange: Bool
+    /// The id of a Mac. Nil for a phone.
+    public var mac: String?
     public var createdAt: Int
     public var lastSeenAt: Int
 
-    public init(id: String, name: String, canChange: Bool, createdAt: Int, lastSeenAt: Int) {
+    public init(id: String, name: String, canChange: Bool, mac: String? = nil, createdAt: Int, lastSeenAt: Int) {
         self.id = id
         self.name = name
         self.canChange = canChange
+        self.mac = mac
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name
+        case id, name, mac
         case canChange = "can_change"
         case createdAt = "created_at"
         case lastSeenAt = "last_seen_at"
@@ -254,11 +313,11 @@ public struct LinkDevice: Decodable, Equatable, Identifiable, Sendable {
 public enum LinkPairing: Equatable, Sendable {
     public enum End: String, Decodable, Sendable { case used, expired, locked, cancelled }
 
-    case code(String, canChange: Bool, expiresAt: Int)
+    case code(String, for: LinkGuest, expiresAt: Int)
     case ended(End)
 }
 
-/// Something a phone asked for.
+/// Something a phone or another Mac asked for.
 public struct LinkRequest: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case refresh
@@ -268,7 +327,7 @@ public struct LinkRequest: Equatable, Sendable {
 
     public var id: String
     public var kind: Kind
-    /// Nothing may be started at this time or later.
+    /// Nothing may be started at this time or later, by this Mac's clock.
     public var expiresAt: Int
 
     public init(id: String, kind: Kind, expiresAt: Int) {
@@ -283,14 +342,14 @@ public enum LinkEvent: Equatable, Sendable {
     case devices([LinkDevice])
     case pairing(LinkPairing)
     case request(LinkRequest)
+    case macs(LinkMacs)
 }
 
 extension LinkEvent {
     private enum CodingKeys: String, CodingKey {
-        case type, `protocol`, devices, code, ended, id, kind, app, account
+        case type, `protocol`, devices, code, ended, mac
         case canChange = "can_change"
         case expiresAt = "expires_at"
-        case confirmedSessions = "confirmed_sessions"
     }
 
     /// `event` is nil for a type or a request this version doesn't know.
@@ -311,25 +370,17 @@ extension LinkEvent {
                 if let end = try line.decodeIfPresent(LinkPairing.End.self, forKey: .ended) {
                     event = .pairing(.ended(end))
                 } else {
+                    let isForMac = try line.decodeIfPresent(Bool.self, forKey: .mac) ?? false
                     event = .pairing(.code(
-                        try line.decode(String.self, forKey: .code), canChange: try line.decode(Bool.self, forKey: .canChange),
+                        try line.decode(String.self, forKey: .code),
+                        for: isForMac ? .mac : .phone(canChange: try line.decode(Bool.self, forKey: .canChange)),
                         expiresAt: try line.decode(Int.self, forKey: .expiresAt)))
                 }
             case "request":
-                let kind: LinkRequest.Kind
-                switch try line.decode(String.self, forKey: .kind) {
-                case "refresh":
-                    kind = .refresh
-                case "change":
-                    kind = .change(
-                        try line.decode(SeatApp.self, forKey: .app), to: try line.decode(AccountKey.self, forKey: .account),
-                        confirmedSessions: try line.decodeIfPresent(Int.self, forKey: .confirmedSessions))
-                default:
-                    return
-                }
-                event = .request(LinkRequest(
-                    id: try line.decode(String.self, forKey: .id), kind: kind,
-                    expiresAt: try line.decode(Int.self, forKey: .expiresAt)))
+                let expiresAt = try line.decode(Int.self, forKey: .expiresAt)
+                event = try LinkWaiting(from: decoder).request(expiresAt: expiresAt).map { .request($0) }
+            case "macs":
+                event = .macs(try LinkMacs(from: decoder))
             default:
                 break
             }

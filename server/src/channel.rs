@@ -1,4 +1,5 @@
 //! The messages between CrossBar and this program: one JSON object per line on stdin and stdout.
+use crate::changes::Wish;
 use crate::db::Device;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -23,9 +24,19 @@ pub enum Incoming {
         origin: Option<String>,
     },
     PairStart {
+        #[serde(default)]
         can_change: bool,
+        /// Whether the code is for another Mac.
+        #[serde(default)]
+        mac: bool,
     },
     PairCancel,
+    /// This Mac's user changes an app's account on another Mac.
+    Change {
+        id: String,
+        #[serde(flatten)]
+        wish: Wish,
+    },
     DeviceRole {
         id: String,
         can_change: bool,
@@ -49,10 +60,13 @@ pub struct Hello {
     pub protocol: u32,
     pub app_version: String,
     pub mac: Mac,
+    /// Whether phones can connect, and whether other Macs can.
     pub phone: bool,
+    #[serde(default)]
+    pub macs: bool,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Mac {
     pub id: String,
     pub name: String,
@@ -78,22 +92,24 @@ pub struct Seats {
     pub apps: Vec<Seat>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Busy {
     pub app: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
 }
 
 /// One app on the Mac: who is signed in and who it can change to.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Seat {
     pub app: String,
     pub presence: String,
     pub current: Vec<String>,
     pub ready: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ended: Vec<String>,
     pub effect: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }
 
@@ -137,6 +153,8 @@ pub enum Outgoing {
         kind: Kind,
         expires_at: i64,
     },
+    /// The other Macs, and the changes this Mac asked them for.
+    Macs(serde_json::Value),
 }
 
 #[derive(Debug, Serialize)]
@@ -145,6 +163,8 @@ pub enum Pairing {
     Code {
         code: String,
         can_change: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        mac: bool,
         expires_at: i64,
     },
     Ended {
@@ -285,7 +305,18 @@ pub mod tests {
         ));
         assert!(matches!(
             read(r#"{"type":"pair_start","can_change":false}"#),
-            Incoming::PairStart { can_change: false }
+            Incoming::PairStart {
+                can_change: false,
+                mac: false
+            }
+        ));
+        assert!(matches!(
+            read(r#"{"type":"pair_start","mac":true}"#),
+            Incoming::PairStart { mac: true, .. }
+        ));
+        assert!(matches!(
+            read(r#"{"type":"change","id":"a","mac":"m","app":"codex","account_id":"codex:a"}"#),
+            Incoming::Change { id, wish } if id == "a" && wish.mac == "m"
         ));
         assert!(matches!(
             read(r#"{"type":"pair_cancel"}"#),
@@ -353,6 +384,7 @@ pub mod tests {
             id: "0b6f8a3e-5a0e-4a53-8f0b-0f6f2c0f7f11".into(),
             name: "iPhone".into(),
             can_change: true,
+            mac: None,
             created_at: 1798340000,
             last_seen_at: 1798340400,
         };
@@ -365,6 +397,7 @@ pub mod tests {
         let code = Pairing::Code {
             code: "7K3M-Q9TD".into(),
             can_change: false,
+            mac: false,
             expires_at: 1798341000,
         };
         assert_eq!(

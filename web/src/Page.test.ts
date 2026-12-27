@@ -318,4 +318,62 @@ describe("accounts", () => {
       true,
     );
   });
+
+  describe("of several Macs", () => {
+    const both = (extra: object = {}) => {
+      const { can_change, macs } = appsAnswer();
+      return { can_change, macs: [...macs, { ...macs[0]!, id: "mac-2", name: "Mac mini", ...extra }] };
+    };
+    const region = (name: string) => screen.findByRole("region", { name });
+
+    it("changes the Mac whose card it is and says so", async () => {
+      const server = fakeServer({
+        "GET apps": () => both(),
+        "PUT changes": ({ body }) => ({
+          ...(body as object),
+          state: "needs_confirmation",
+          sessions: 0,
+          title: "Change Claude to Personal?",
+          message: "Claude will quit and reopen.",
+          confirm: "Quit and Reopen",
+        }),
+      });
+      render(Page);
+      const mini = within(await region("Mac mini"));
+      await fireEvent.click(mini.getByRole("button", { name: "Claude Work" }));
+      await fireEvent.click(mini.getByRole("button", { name: "Personal Reopens Claude" }));
+      expect(await screen.findByText("On Mac mini: Claude will quit and reopen.")).toBeTruthy();
+      expect(server.requests.findLast(({ name }) => name === "PUT changes")!.body).toMatchObject({
+        mac: "mac-2",
+      });
+    });
+
+    it("shows one that is off as it was, without changing it", async () => {
+      const last_seen_at = new Date(Date.now() - 3 * 3_600_000).toISOString();
+      fakeServer({ "GET apps": () => both({ online: false, last_seen_at }) });
+      render(Page);
+      const mini = within(await region("Mac mini"));
+      expect(mini.getByText("Last seen 3 hours ago")).toBeTruthy();
+      await fireEvent.click(mini.getByRole("button", { name: "Claude Work" }));
+      const items = mini.getAllByRole("listitem");
+      expect(items.every((item) => within(item).queryByRole("button") === null)).toBe(true);
+    });
+
+    it("says when one hasn't reported yet", async () => {
+      fakeServer({ "GET apps": () => both({ apps: [] }) });
+      render(Page);
+      expect(within(await region("Mac mini")).getByText(/hasn't reported/)).toBeTruthy();
+    });
+
+    it("names the Macs of the apps that use an account", async () => {
+      window.history.replaceState(null, "", "/");
+      fakeServer({ "GET apps": () => both() });
+      render(Page);
+      expect(
+        await screen.findByRole("img", {
+          name: "Used by Claude and Claude Code on Test Mac, Claude and Claude Code on Mac mini",
+        }),
+      ).toBeTruthy();
+    });
+  });
 });

@@ -34,7 +34,7 @@ final class FakeServer: ProgramRun {
         let isGreeting = state.withLock { $0.sent.append(line); return $0.sent.count == 1 }
         guard isGreeting, let hello = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], hello["type"] as? String == "hello"
         else { return }
-        let port = hello["phone"] as? Bool == true ? #","port":5000"# : ""
+        let port = hello["phone"] as? Bool == true || hello["macs"] as? Bool == true ? #","port":5000"# : ""
         say(#"{"type":"ready","protocol":1,"version":"0.1.0","history_since":1797033600\#(port)}"#)
         say(#"{"type":"devices","devices":[]}"#)
     }
@@ -90,13 +90,59 @@ final class FakeServers: Sendable {
     var current: FakeServer? { all.last }
 
     @MainActor
-    func store(_ defaults: UserDefaults, tailscaleApp: URL? = nil) -> LinkStore {
+    func store(
+        _ defaults: UserDefaults, tailscaleApp: URL? = nil, storage: MainMacStorage? = nil, transport: (any MacTransport)? = nil,
+        changeEnds: Duration = .seconds(220)
+    ) -> LinkStore {
         let program = ServerProgram(locate: { URL(fileURLWithPath: "/fake") }, dataFolder: URL(fileURLWithPath: "/fake-data"))
         let server = LinkServer(program: program, start: { [started] _ in
             let server = FakeServer()
             started.withLock { $0.append(server) }
             return server
         })
-        return LinkStore(defaults: defaults, server: server, publisher: PhonePublisher(commands: tailscale), tailscaleApp: { tailscaleApp })
+        return LinkStore(
+            defaults: defaults, server: server, publisher: PhonePublisher(commands: tailscale), tailscaleApp: { tailscaleApp },
+            storage: storage, transport: transport, changeEnds: changeEnds)
+    }
+}
+
+/// A main Mac that knows one code and one token, and has nothing new after its first answer.
+final class FakeMainMac: MacTransport {
+    static let token = "0123456789-secret"
+
+    struct State {
+        var requests: [String] = []
+        var isReachable = true
+        var macs = #"[{"id":"5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10","name":"Mac mini","online":true,"apps":[],"names":{}}]"#
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    func set(_ change: @Sendable (inout State) -> Void) { state.withLock(change) }
+    var requests: [String] { state.withLock { $0.requests } }
+
+    func send(_ request: URLRequest) async throws -> (status: Int, body: Data) {
+        let path = request.url!.path(), method = request.httpMethod!
+        let now = state.withLock { state in
+            state.requests.append("\(method) \(path)")
+            return state
+        }
+        guard now.isReachable else { throw URLError(.cannotConnectToHost) }
+        func answer(_ status: Int, _ body: String) -> (Int, Data) { (status, Data(body.utf8)) }
+        if path.hasSuffix("/pair") {
+            let body = String(decoding: request.httpBody!, as: UTF8.self)
+            guard body.contains("7K3M-Q9TD") else {
+                return answer(403, #"{"code":"wrong_code","error":"That code isn't right. Check it on your Mac."}"#)
+            }
+            return answer(200, #"{"token":"\#(Self.token)","mac":{"id":"5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10","name":"Mac mini"}}"#)
+        }
+        guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.token)" else {
+            return answer(401, #"{"code":"not_paired","error":"This Mac isn't connected."}"#)
+        }
+        guard path.hasSuffix("/updates") else { return answer(200, "{}") }
+        if request.url!.query() == "after=v1" {
+            try await Task.sleep(for: .milliseconds(50))
+            return answer(204, "")
+        }
+        return answer(200, #"{"version":"v1","wants_state":true,"macs":\#(now.macs),"changes":[],"requests":[]}"#)
     }
 }

@@ -8,6 +8,7 @@ mod db;
 mod http;
 mod import;
 mod limits;
+mod macs;
 mod pair;
 mod state;
 mod zone;
@@ -164,6 +165,7 @@ fn run(folder: &Path) -> Result<(), Exit> {
         app_version,
         mac,
         phone,
+        macs,
         ..
     } = hello;
     log(format_args!(
@@ -181,7 +183,7 @@ fn run(folder: &Path) -> Result<(), Exit> {
         .build()
         .map_err(|error| failed("start", error))?;
     LocalSet::new().block_on(&runtime, async {
-        let listener = if phone {
+        let listener = if phone || macs {
             Some(
                 TcpListener::bind(("127.0.0.1", 0))
                     .await
@@ -199,16 +201,34 @@ fn run(folder: &Path) -> Result<(), Exit> {
             ),
             None => None,
         };
-        let state = Rc::new(RefCell::new(State::new(db, mac, port)));
+        let mut state = State::new(db, mac, port);
+        (state.serves_phones, state.serves_macs) = (phone, macs);
+        let state = Rc::new(RefCell::new(state));
         state.borrow_mut().greet().map_err(OpenError::from)?;
         state.borrow_mut().flush();
         if let Some(listener) = listener {
             log(format_args!("listening on this Mac"));
             spawn_local(http::listen(listener, state.clone()));
         }
+        if macs {
+            spawn_local(watch_macs(state.clone()));
+        }
         receive(&mut lines, &state).await;
         Ok(())
     })
+}
+
+/// Notices Macs that went away and requests that nobody started.
+async fn watch_macs(state: Rc<RefCell<State>>) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let mut state = state.borrow_mut();
+        let now = zone::now();
+        state.requests.settle(now);
+        state.tell_macs(now);
+        state.flush();
+        state.news.notify_waiters();
+    }
 }
 
 /// Handles the app's messages. The thread that reads them ends the process when there are no more.
@@ -221,6 +241,7 @@ async fn receive(lines: &mut UnboundedReceiver<Line>, state: &Rc<RefCell<State>>
             Line::TooLong => log(format_args!("skipped a message that is too long")),
         }
         now.flush();
+        now.news.notify_waiters();
         if now.codes.is_active() && clock.as_ref().is_none_or(JoinHandle::is_finished) {
             clock = Some(spawn_local(end_code(state.clone())));
         }

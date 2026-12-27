@@ -15,13 +15,13 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let host: NSView
     }
 
-    private func make(tailscale: String = FakeTailscale.running, app: URL? = nil, conceals: Bool = false) -> Tab {
+    private func make(tailscale: String = FakeTailscale.running, app: URL? = nil, conceals: Bool = false, main: FakeMainMac? = nil) -> Tab {
         readsAccessibility()
         opened = []
         let servers = FakeServers()
         servers.tailscale.set(status: tailscale)
         let defaults = isolatedDefaults()
-        let link = servers.store(defaults, tailscaleApp: app)
+        let link = servers.store(defaults, tailscaleApp: app, transport: main)
         let container = AppContainer.forTesting(
             accounts: AccountStore(defaults: defaults, vault: InMemoryCredentialVault()), defaults: defaults, link: link)
         container.popover.screen = .settings
@@ -87,6 +87,41 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         try await waitFor("iPhone connected.", in: tab)
         XCTAssertFalse(accessibleTexts(in: tab.host).contains("7K3M-Q9TD"))
         XCTAssertNotNil(accessibleButton("Add Phone…", in: tab.host))
+    }
+
+    func testAddingAMac() async throws {
+        let tab = make()
+        tab.link.servesMacs = true
+        try await waitUntil { self.accessibleButton("Add Mac…", in: tab.host) != nil }
+        XCTAssertNil(accessibleButton("Connect to Another Mac…", in: tab.host), "a main Mac connects to no other")
+        try press("Add Mac…", in: tab)
+        try await waitUntil { tab.servers.current?.last("pair_start")?["mac"] as? Bool == true }
+
+        tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":4000000000}"#)
+        try await waitFor("https://test-mac.example.ts.net:8444/#7K3M-Q9TD", in: tab)
+        tab.servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
+        tab.servers.current?.say(#"{"type":"devices","devices":[{"id":"a","name":"MacBook Pro","can_change":false,"mac":"m2","created_at":2,"last_seen_at":2}]}"#)
+        try await waitUntil { self.accessibleButton("Remove MacBook Pro", in: tab.host) != nil }
+        XCTAssertFalse(accessibleTexts(in: tab.host).contains { $0.contains("7K3M") })
+    }
+
+    func testConnectingToTheMainMac() async throws {
+        let main = FakeMainMac()
+        let tab = make(main: main)
+        try await waitUntil { self.accessibleButton("Connect to Another Mac…", in: tab.host) != nil }
+        try press("Connect to Another Mac…", in: tab)
+        tab.link.typedLink = "https://mac-mini.example.ts.net:8444"
+        try await waitUntil { self.accessibleButton("Connect", in: tab.host)?.value(forKey: "isAccessibilityEnabled") as? Bool == true }
+        try press("Connect", in: tab)
+        try await waitFor("This isn't a link from CrossBar. On the other Mac, go to Settings > Devices and click Add Mac.", in: tab)
+
+        tab.link.typedLink = "https://mac-mini.example.ts.net:8444/#7K3M-Q9TD"
+        try press("Connect", in: tab)
+        try await waitFor("Connected to Mac mini", in: tab)
+        XCTAssertNotNil(accessibleButton("Disconnect…", in: tab.host))
+        main.set { $0.isReachable = false }
+        try await waitFor("Can't reach Mac mini. Make sure CrossBar is open on it and both Macs use Tailscale.", in: tab)
+        try await waitFor("Not connected to Mac mini", in: tab)
     }
 
     func testPrivacyModeHidesTheCodeAndTheAddress() async throws {

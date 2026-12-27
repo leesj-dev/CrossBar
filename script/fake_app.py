@@ -6,7 +6,10 @@ Refreshing raises the numbers after 3 seconds. Changing Codex works after 2 seco
 because of 2 sessions, and Claude Code fails. Uses a temporary folder and touches no real account. Stop it with
 Control-C; no process and no folder are left.
 
-Run as: python3 -I script/fake_app.py [--view-only] [--server PATH]
+With --second-mac a Mac mini is connected to it as well, which changes Codex after 2 seconds. Press Return to turn
+it off and on.
+
+Run as: python3 -I script/fake_app.py [--view-only] [--second-mac] [--server PATH]
 Without --server it takes CROSSBAR_SERVER or the last build in server/target.
 """
 import argparse
@@ -20,6 +23,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAC = '5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10'
@@ -87,9 +92,84 @@ def consumption(used, resets_at, window):
             'windowSeconds': window}
 
 
+class SecondMac:
+    """Another Mac's CrossBar, which connects to the server as the app does over Tailscale."""
+
+    TEAM = 'codex:aabbccddeeff0011'
+
+    def __init__(self, port, code):
+        self.base = f'http://127.0.0.1:{port}/api/v1/mac'
+        self.is_on, self.current = True, CHATGPT
+        self.token = None
+        mac = {'id': '9c2f6f0e-1111-4c55-8a7b-0d5c1c1f2a11', 'name': 'Mac mini'}
+        self.token = self.ask('POST', '/pair', {'protocol': 1, 'code': code, 'mac': mac})['token']
+
+    def ask(self, method, path, body=None):
+        request = urllib.request.Request(self.base + path, method=method,
+                                         data=None if body is None else json.dumps(body).encode())
+        if self.token:
+            request.add_header('Authorization', f'Bearer {self.token}')
+        with urllib.request.urlopen(request, timeout=40) as answer:
+            return json.loads(answer.read() or 'null')
+
+    def report(self, busy=None):
+        now = int(time.time())
+        apps = [{'app': 'codex', 'presence': 'inUse', 'current': [self.current], 'ready': [CHATGPT, self.TEAM],
+                 'effect': 'restartsApp'},
+                {'app': 'claudeCode', 'presence': 'inUse', 'current': [PERSONAL], 'ready': [PERSONAL],
+                 'effect': 'immediate'}]
+        accounts = [account(CHATGPT, 'ChatGPT', 'ChatGPT'), account(PERSONAL, 'Claude', 'Personal'),
+                    account(self.TEAM, 'ChatGPT', 'Team', now, plan='Business', resources={
+                        'session': consumption(12, now + 2 * HOUR, 5 * HOUR),
+                        'weekly': consumption(64, now + 50 * HOUR, WEEK)})]
+        self.ask('PUT', '/state', {'protocol': 1, 'now': now, 'name': 'Mac mini', 'is_all': True, 'accounts': accounts,
+                                   'seats': {'apps': apps, **({'busy': busy} if busy else {})}})
+
+    def carry_out(self, request):
+        path = f"/requests/{request['id']}"
+        self.ask('POST', path, {'status': 'started'})
+        if request['kind'] == 'change':
+            if request.get('confirmed_sessions') is None:
+                self.ask('POST', path, {'status': 'needs_confirmation', 'sessions': 0, 'title': 'Change Codex to Team?',
+                                        'message': 'Codex will quit and reopen. Tasks running in it will stop.',
+                                        'confirm': 'Quit and Reopen'})
+                return
+            self.report(busy={'app': 'codex', 'account': request['account']})
+            time.sleep(2)
+            self.current = request['account']
+        self.report()
+        self.ask('POST', path, {'status': 'done'})
+
+    def run(self):
+        version = ''
+        while True:
+            if not self.is_on:
+                time.sleep(0.2)
+                continue
+            try:
+                news = self.ask('GET', f'/updates?after={version}')
+            except (urllib.error.URLError, OSError):
+                return
+            if not news:
+                continue
+            version = news['version']
+            if news['wants_state']:
+                self.report()
+            for request in news['requests']:
+                print(f"Request to Mac mini: {request['kind']}", flush=True)
+                threading.Thread(target=self.carry_out, args=(request,), daemon=True).start()
+
+    def listen_for_return(self):
+        for _ in sys.stdin:
+            self.is_on = not self.is_on
+            print(f"Mac mini is {'on' if self.is_on else 'off, which shows after 40 seconds'}", flush=True)
+
+
 class App:
-    def __init__(self, server, folder, can_change):
+    def __init__(self, server, folder, can_change, has_second_mac=False):
         self.can_change = can_change
+        self.has_second_mac = has_second_mac
+        self.port = None
         self.lock = threading.Lock()
         self.process = subprocess.Popen(
             [server, 'run', '--data-dir', os.path.join(folder, 'Server')],
@@ -183,15 +263,21 @@ class App:
         if kind == 'ready':
             print('Making 28 days of readings…', flush=True)
             self.send_history()
-            print(f"\nOpen http://127.0.0.1:{message['port']}", flush=True)
-            self.tell('pair_start', can_change=self.can_change)
+            self.port = message['port']
+            print(f"\nOpen http://127.0.0.1:{self.port}", flush=True)
+            if self.has_second_mac:
+                self.tell('pair_start', mac=True)
+            else:
+                self.tell('pair_start', can_change=self.can_change)
+        elif kind == 'pairing' and message.get('mac'):
+            threading.Thread(target=self.connect_second_mac, args=(message['code'],), daemon=True).start()
         elif kind == 'pairing' and 'code' in message:
             print(f"Code: {message['code']}", flush=True)
         elif kind == 'pairing':
             print(f"The code ended: {message['ended']}. A new one:", flush=True)
             self.tell('pair_start', can_change=self.can_change)
         elif kind == 'devices':
-            print(f"Phones: {', '.join(device['name'] for device in message['devices']) or 'none'}", flush=True)
+            print(f"Devices: {', '.join(device['name'] for device in message['devices']) or 'none'}", flush=True)
         elif kind == 'request':
             print(f"Request: {message['kind']} {message.get('app', '')}", flush=True)
             self.tell('started', id=message['id'])
@@ -201,8 +287,14 @@ class App:
                 self.send_seats(busy={'app': message['app'], 'account': message['account']})
                 self.later(2, self.change, message)
 
+    def connect_second_mac(self, code):
+        mac = SecondMac(self.port, code)
+        threading.Thread(target=mac.listen_for_return, daemon=True).start()
+        mac.run()
+
     def run(self):
-        self.tell('hello', protocol=1, app_version='0.0.0', mac={'id': MAC, 'name': 'Test Mac'}, phone=True)
+        self.tell('hello', protocol=1, app_version='0.0.0', mac={'id': MAC, 'name': 'Test Mac'}, phone=True,
+                  macs=self.has_second_mac)
         for line in self.process.stdout:
             self.handle(json.loads(line))
         return self.process.wait()
@@ -230,11 +322,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--server', help='the crossbar-server to start')
     parser.add_argument('--view-only', action='store_true', help='pair phones that can only view')
+    parser.add_argument('--second-mac', action='store_true', help='connect an invented Mac mini')
     options = parser.parse_args()
     # Ends like Control-C, so that the folder is deleted.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     with tempfile.TemporaryDirectory(prefix='crossbar-fake-') as folder:
-        app = App(options.server or find_server(), folder, not options.view_only)
+        app = App(options.server or find_server(), folder, not options.view_only,
+                  options.second_mac)
         try:
             return app.run()
         except KeyboardInterrupt:

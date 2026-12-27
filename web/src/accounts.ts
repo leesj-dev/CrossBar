@@ -11,17 +11,32 @@ function list(names: string[]): string {
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** The apps that use each account, as one text by account id. */
+/** The apps that use each account, as one text by account id. With several Macs it says on which. */
 export function usedBy(macs: Mac[]): Map<string, string> {
-  const apps = new Map<string, Set<string>>();
-  for (const app of macs.flatMap((mac) => mac.apps)) {
-    for (const account of app.accounts) {
-      if (!account.in_use) continue;
-      const names = apps.get(account.account_id) ?? new Set();
-      apps.set(account.account_id, names.add(app.name));
+  const texts = new Map<string, string[]>();
+  for (const mac of macs) {
+    const apps = new Map<string, string[]>();
+    for (const app of mac.apps) {
+      for (const { account_id, in_use } of app.accounts) {
+        if (in_use) apps.set(account_id, [...(apps.get(account_id) ?? []), app.name]);
+      }
+    }
+    for (const [id, names] of apps) {
+      const text = macs.length > 1 ? m.used_on({ apps: list(names), mac: mac.name }) : list(names);
+      texts.set(id, [...(texts.get(id) ?? []), text]);
     }
   }
-  return new Map([...apps].map(([id, names]) => [id, list([...names])]));
+  return new Map([...texts].map(([id, parts]) => [id, parts.join(", ")]));
+}
+
+/** "3 hours ago" */
+export function ago(time: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(time)) / 60_000);
+  if (minutes < 1) return "just now";
+  const relative = new Intl.RelativeTimeFormat("en-US");
+  if (minutes < 60) return relative.format(-minutes, "minute");
+  if (minutes < 24 * 60) return relative.format(-Math.floor(minutes / 60), "hour");
+  return relative.format(-Math.floor(minutes / (24 * 60)), "day");
 }
 
 /** "Session 58% left · Weekly 69% left" by account id, for accounts that report either. */

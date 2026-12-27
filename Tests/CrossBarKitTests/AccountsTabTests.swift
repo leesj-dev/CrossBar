@@ -3,6 +3,7 @@ import CrossBarSeats
 import SwiftUI
 import XCTest
 @testable import CrossBarKit
+@testable import CrossBarLink
 
 @MainActor
 final class AccountsTabTests: QuietWindowTestCase {
@@ -44,6 +45,42 @@ final class AccountsTabTests: QuietWindowTestCase {
         pressAccessibly(try XCTUnwrap(accessibleButton("Show unused apps", in: hosted.host)))
         try await waitUntil { shows("Codex", hosted) }
         XCTAssertFalse(shows("Antigravity", hosted), "an app that isn't on this Mac can't be shown")
+    }
+
+    func testAnotherMacHasACardThatCanBeChangedOnlyWhileItIsOnline() async throws {
+        let servers = FakeServers()
+        let seat = FakeSeat(.claudeCode, current: personal.key, saved: [personal.key])
+        let fixture = try await AccountsFixture.make([personal, work], seats: [seat], link: { servers.store($0) }, in: self)
+        let link = fixture.container.link
+        addTeardownBlock { @MainActor in link.stop() }
+        link.servesMacs = true
+        link.start(macID: UUID())
+        try await waitUntil { link.isReady }
+        let hosted = open(fixture)
+        func say(_ state: String, changes: String = "") {
+            servers.current!.say("""
+            {"type":"macs","macs":[{"id":"m2","name":"Mac mini",\(state),"names":{},"apps":[{"app":"claudeCode","presence":"inUse",\
+            "current":["\(work.key.rawValue)"],"ready":["\(work.key.rawValue)","\(personal.key.rawValue)"],"effect":"immediate"}]}],"changes":[\(changes)]}
+            """)
+        }
+        let menu = "Claude Code Account on Mac mini"
+        func hasMenu() -> Bool {
+            accessibleNodes(in: hosted.host).contains { $0.value(forKey: "accessibilityLabel") as? String == menu }
+        }
+
+        say(#""online":true"#)
+        try await waitUntil { self.shows("Mac mini", hosted) && hasMenu() }
+        link.change(OtherMacSeat(mac: "m2", app: .claudeCode), to: personal.key)
+        let sent = try XCTUnwrap(servers.current?.last("change"))
+        XCTAssertEqual(sent["mac"] as? String, "m2")
+        try await waitUntil { !hasMenu() }
+        let id = try XCTUnwrap(sent["id"] as? String)
+        say(#""online":true"#, changes: #"{"id":"\#(id)","state":"failed","message":"Quit it, then try again."}"#)
+        try await waitUntil { self.shows("Warning: Quit it, then try again.", hosted) && hasMenu() }
+
+        say(#""online":false,"last_seen_at":\#(Int(Date().timeIntervalSince1970) - 7300)"#)
+        try await waitUntil { self.shows("Last seen 2 hours ago", hosted) && !hasMenu() }
+        XCTAssertTrue(seat.now.changes.isEmpty, "nothing changes on this Mac")
     }
 
     func testTheTabWorksWithNoAccountAndNoApp() async throws {

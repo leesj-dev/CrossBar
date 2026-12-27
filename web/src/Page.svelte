@@ -14,7 +14,7 @@
   import Pairing from "./Pairing.svelte";
   import { takeCode } from "./pairing.js";
   import SegGroup from "./SegGroup.svelte";
-  import { PageStore } from "./store.svelte.js";
+  import { PageStore, type Question } from "./store.svelte.js";
   import { m } from "./strings.js";
 
   let { store = new PageStore() }: { store?: PageStore } = $props();
@@ -92,6 +92,12 @@
   let macs = $derived(store.apps?.macs ?? []);
   let users = $derived(usedBy(macs));
   let left = $derived(accountsLeft(accounts));
+
+  /** The words come from the Mac that would change, so with several it has to say which. */
+  function question(asked: Question): Question {
+    const mac = macs.length > 1 ? macs.find(({ id }) => id === asked.request.mac) : undefined;
+    return mac ? { ...asked, message: m.change_on({ mac: mac.name, message: asked.message }) } : asked;
+  }
 
   const viewOptions = [
     { value: "used" as LimitView, label: m.history_used() },
@@ -195,6 +201,7 @@
               <AccountsCard
                 {mac}
                 {left}
+                {now}
                 canChange={store.apps!.can_change}
                 changing={store.changing}
                 problem={store.changeError}
@@ -251,7 +258,7 @@
 
   {#if store.question && !store.needsPairing}
     <ChangeDialog
-      question={store.question}
+      question={question(store.question)}
       onconfirm={() => store.confirmChange()}
       oncancel={() => store.dismissQuestion()}
     />

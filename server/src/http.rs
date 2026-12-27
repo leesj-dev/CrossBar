@@ -1,12 +1,14 @@
-//! The phone page and its API. Requests come from anyone in the tailnet and from any program on this Mac, and
-//! those from Tailscale arrive from 127.0.0.1 like all others: an address proves nothing here.
+//! The phone page, its API and the API of other Macs. Requests come from anyone in the tailnet and from any
+//! program on this Mac, and those from Tailscale arrive from 127.0.0.1 like all others: an address proves
+//! nothing here.
 use crate::assets::{ASSETS, Asset};
 use crate::burn;
-use crate::changes::{Change, Refresh, Wish};
-use crate::channel::{Account, End, Kind, Outgoing, Pairing, Seat};
+use crate::changes::Refresh;
+use crate::channel::{Account, End, Kind, Outgoing, Pairing, Seat, Seats};
 use crate::db::{Device, describe};
 use crate::limits::{self, LONG_WINDOW};
-use crate::pair::{self, Try};
+use crate::macs::MacRoute;
+use crate::pair::{self, Guest, Try};
 use crate::state::State;
 use crate::zone;
 use chrono_tz::Tz;
@@ -27,14 +29,20 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 const CONNECTIONS: usize = 32;
 const LONGEST_BODY: usize = 4096;
+/// What a Mac says about itself holds a month of costs.
+const LONGEST_REPORT: usize = 2 * 1024 * 1024;
+/// How long a Mac's request for news waits for some.
+const NEWS_WITHIN: Duration = Duration::from_secs(25);
 const LONGEST_REFUSED_BODY: usize = 64 * 1024;
 const DISCARD_WITHIN: Duration = Duration::from_secs(1);
 /// For the headers, and again for the body.
 const ARRIVE_WITHIN: Duration = Duration::from_secs(10);
+/// For what a Mac says about itself, which can take a while on a slow connection.
+const REPORT_WITHIN: Duration = Duration::from_secs(60);
 /// For a whole connection, so that one that never reads its answer doesn't keep its place.
 const CONNECTION_ENDS_AFTER: Duration = Duration::from_secs(120);
 /// 400 days, the longest that browsers keep a cookie.
@@ -45,8 +53,8 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'u
     img-src 'self' data:; font-src data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; \
     base-uri 'none'; frame-ancestors 'none'";
 
-type Reply = Response<Full<Bytes>>;
-type Answer = Result<Reply, Failure>;
+pub type Reply = Response<Full<Bytes>>;
+pub type Answer = Result<Reply, Failure>;
 
 // MARK: Connections
 
@@ -83,11 +91,14 @@ async fn serve(stream: TcpStream, state: Rc<RefCell<State>>) {
 async fn handle(request: Request<Incoming>, state: &RefCell<State>) -> Result<Reply, Infallible> {
     let (head, mut body) = request.into_parts();
     let mut content = Bytes::new();
+    if is_for_news(&head) {
+        return Ok(news(&head, state).await);
+    }
     if matches!(head.method, Method::POST | Method::PUT) {
         // Nobody unknown gets a body looked at.
-        let checked = state.borrow().check(&head).map(|_| ());
+        let checked = state.borrow().check(&head);
         let read = match checked {
-            Ok(()) => read(&mut body).await,
+            Ok(access) => read(&mut body, &access.route).await,
             Err(failure) => Err(failure),
         };
         match read {
@@ -101,11 +112,54 @@ async fn handle(request: Request<Incoming>, state: &RefCell<State>) -> Result<Re
     let mut state = state.borrow_mut();
     let reply = state.respond(&head, &content, zone::now());
     state.flush();
+    state.news.notify_waiters();
     Ok(reply)
 }
 
-async fn read(body: &mut Incoming) -> Result<Bytes, Failure> {
-    match timeout(ARRIVE_WITHIN, Limited::new(body, LONGEST_BODY).collect()).await {
+fn is_for_news(head: &Parts) -> bool {
+    matches!(
+        route(&head.method, head.uri.path()),
+        Ok(Route::Mac(MacRoute::Updates))
+    )
+}
+
+/// Answers a Mac as soon as there is something it doesn't know.
+async fn news(head: &Parts, state: &RefCell<State>) -> Reply {
+    let until = Instant::now() + NEWS_WITHIN;
+    let news = state.borrow().news.clone();
+    let mut is_first = true;
+    loop {
+        // Listens before it looks, or it could miss what happens in between.
+        let mut next = std::pin::pin!(news.notified());
+        next.as_mut().enable();
+        let reply = {
+            let mut state = state.borrow_mut();
+            let now = zone::now();
+            if is_first && let Ok(access) = state.check(head) {
+                let mac = access.from.and_then(|(device, _)| device.mac);
+                state.is_waiting(&mac.unwrap_or_default(), now);
+            }
+            let reply = state.respond(head, &[], now);
+            state.flush();
+            reply
+        };
+        if is_first {
+            // The others learn that it is there. This wakes itself too, and it looks once more.
+            is_first = false;
+            news.notify_waiters();
+        }
+        if reply.status() != StatusCode::NO_CONTENT || timeout_at(until, next).await.is_err() {
+            return reply;
+        }
+    }
+}
+
+async fn read(body: &mut Incoming, route: &Route) -> Result<Bytes, Failure> {
+    let (longest, within) = match route {
+        Route::Mac(MacRoute::State) => (LONGEST_REPORT, REPORT_WITHIN),
+        _ => (LONGEST_BODY, ARRIVE_WITHIN),
+    };
+    match timeout(within, Limited::new(body, longest).collect()).await {
         Ok(Ok(body)) => Ok(body.to_bytes()),
         Ok(Err(error)) if error.is::<http_body_util::LengthLimitError>() => Err(TOO_LARGE),
         _ => Err(BAD_REQUEST),
@@ -132,10 +186,10 @@ async fn discard(body: &mut Incoming) {
 
 /// Why a request gets nothing. The page decides by `code`; `text` is for the user.
 #[derive(Debug)]
-struct Failure {
+pub struct Failure {
     status: StatusCode,
     code: &'static str,
-    text: &'static str,
+    pub text: &'static str,
 }
 
 const fn failure(status: StatusCode, code: &'static str, text: &'static str) -> Failure {
@@ -167,6 +221,11 @@ const NOT_PAIRED: Failure = failure(
     "not_paired",
     "This phone isn't connected.",
 );
+const NOT_CONNECTED: Failure = failure(
+    StatusCode::UNAUTHORIZED,
+    "not_paired",
+    "This Mac isn't connected.",
+);
 const VIEW_ONLY: Failure = failure(
     StatusCode::FORBIDDEN,
     "view_only",
@@ -177,7 +236,7 @@ const TOO_LARGE: Failure = failure(
     "too_large",
     "This request is too large.",
 );
-const BAD_REQUEST: Failure = failure(
+pub const BAD_REQUEST: Failure = failure(
     StatusCode::BAD_REQUEST,
     "bad_request",
     "This request can't be read.",
@@ -197,30 +256,56 @@ const NO_CODE: Failure = failure(
     "no_code",
     "This code no longer works. Create a new one on your Mac.",
 );
-const ID_REUSED: Failure = failure(
+pub const ID_REUSED: Failure = failure(
     StatusCode::CONFLICT,
     "id_reused",
     "This change was already sent.",
 );
-const STARTING: Failure = failure(
+pub const STARTING: Failure = failure(
     StatusCode::SERVICE_UNAVAILABLE,
     "starting",
     "CrossBar is still starting. Try again in a moment.",
 );
-const NOT_FOUND: Failure = failure(
+pub const NOT_FOUND: Failure = failure(
     StatusCode::NOT_FOUND,
     "not_found",
     "This isn't there any more.",
 );
-const NOT_READY: Failure = failure(
+pub const NOT_READY: Failure = failure(
     StatusCode::UNPROCESSABLE_ENTITY,
     "not_ready",
     "Sign in to this account on your Mac first.",
 );
-const BUSY: Failure = failure(
+pub const BUSY: Failure = failure(
     StatusCode::CONFLICT,
     "busy",
     "This app's account is already being changed.",
+);
+
+pub const OFFLINE: Failure = failure(
+    StatusCode::CONFLICT,
+    "offline",
+    "That Mac isn't connected now.",
+);
+pub const TOO_LATE: Failure = failure(
+    StatusCode::CONFLICT,
+    "too_late",
+    "This request is no longer waiting.",
+);
+pub const SAME_MAC: Failure = failure(
+    StatusCode::CONFLICT,
+    "same_mac",
+    "This is the code of this Mac. Enter it on the other one.",
+);
+pub const OTHER_VERSION: Failure = failure(
+    StatusCode::CONFLICT,
+    "other_version",
+    "The Macs have different versions of CrossBar. Update it on both.",
+);
+const MACS_OFF: Failure = failure(
+    StatusCode::FORBIDDEN,
+    "macs_off",
+    "Other Macs can't connect to this one.",
 );
 
 impl From<rusqlite::Error> for Failure {
@@ -247,7 +332,7 @@ impl From<Failure> for Reply {
     }
 }
 
-fn json(status: StatusCode, value: &impl Serialize) -> Reply {
+pub fn json(status: StatusCode, value: &impl Serialize) -> Reply {
     let body = serde_json::to_vec(value).expect("answers have only text as keys");
     let mut reply = Response::new(Full::from(body));
     *reply.status_mut() = status;
@@ -257,6 +342,12 @@ fn json(status: StatusCode, value: &impl Serialize) -> Reply {
         HeaderValue::from_static("application/json; charset=utf-8"),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    reply
+}
+
+pub fn nothing_new() -> Reply {
+    let mut reply = Response::new(Full::default());
+    *reply.status_mut() = StatusCode::NO_CONTENT;
     reply
 }
 
@@ -313,6 +404,21 @@ enum Route {
     BurnRate,
     Apps,
     Change(String),
+    Mac(MacRoute),
+}
+
+fn mac_route(path: &str) -> Option<MacRoute> {
+    let id = |id: &str| (!id.is_empty() && !id.contains('/')).then(|| id.to_string());
+    Some(match path {
+        "" => MacRoute::Leave,
+        "/pair" => MacRoute::Pair,
+        "/state" => MacRoute::State,
+        "/updates" => MacRoute::Updates,
+        _ => match path.strip_prefix("/requests/") {
+            Some(rest) => MacRoute::Request(id(rest)?),
+            None => MacRoute::Change(id(path.strip_prefix("/changes/")?)?),
+        },
+    })
 }
 
 fn route(method: &Method, path: &str) -> Result<Route, Failure> {
@@ -327,13 +433,22 @@ fn route(method: &Method, path: &str) -> Result<Route, Failure> {
         (None, Some("apps")) => Route::Apps,
         (None, Some(path)) => match path.strip_prefix("changes/") {
             Some(id) if !id.is_empty() && !id.contains('/') => Route::Change(id.into()),
-            _ => return Err(UNKNOWN_PATH),
+            _ => match path.strip_prefix("mac").and_then(mac_route) {
+                Some(route) => Route::Mac(route),
+                None => return Err(UNKNOWN_PATH),
+            },
         },
         (None, None) => return Err(UNKNOWN_PATH),
     };
     let reads = matches!(*method, Method::GET | Method::HEAD);
-    let allowed = match route {
+    let allowed = match &route {
         Route::Pair | Route::Refresh => method == Method::POST,
+        Route::Mac(route) => match route {
+            MacRoute::Pair | MacRoute::Request(_) => method == Method::POST,
+            MacRoute::State | MacRoute::Change(_) => method == Method::PUT,
+            MacRoute::Updates => method == Method::GET,
+            MacRoute::Leave => method == Method::DELETE,
+        },
         Route::Change(_) => reads || method == Method::PUT,
         _ => reads,
     };
@@ -372,8 +487,8 @@ impl Address {
 struct Access {
     route: Route,
     address: Address,
-    /// The phone and its token. Only pairing goes without.
-    phone: Option<(Device, String)>,
+    /// The phone or the Mac, and its token. Only pairing goes without.
+    from: Option<(Device, String)>,
 }
 
 /// The one value of a header. Two could be read differently by whoever passed the request on.
@@ -415,11 +530,21 @@ impl State {
         };
 
         let route = route(&head.method, head.uri.path())?;
+        if let Route::Mac(_) = route {
+            return Ok(Access {
+                from: self.check_mac(&route, &head.headers)?,
+                route,
+                address,
+            });
+        }
+        if !self.serves_phones {
+            return Err(UNKNOWN_PATH);
+        }
         if let Route::File(_) = route {
             return Ok(Access {
                 route,
                 address,
-                phone: None,
+                from: None,
             });
         }
 
@@ -443,6 +568,7 @@ impl State {
             Some(token) => self
                 .db
                 .device_by_token(&pair::hash(token))?
+                .filter(|device| device.mac.is_none())
                 .map(|device| (device, token.to_string())),
             None => None,
         };
@@ -452,25 +578,51 @@ impl State {
             _ => Ok(Access {
                 route,
                 address,
-                phone,
+                from: phone,
             }),
         }
     }
 
+    /// The Mac a request comes from. It has a token and never comes from a browser.
+    fn check_mac(
+        &self,
+        route: &Route,
+        headers: &HeaderMap,
+    ) -> Result<Option<(Device, String)>, Failure> {
+        if headers.contains_key("sec-fetch-site") || headers.contains_key(header::ORIGIN) {
+            return Err(FORBIDDEN_ORIGIN);
+        }
+        if !self.serves_macs {
+            return Err(MACS_OFF);
+        }
+        if let Route::Mac(MacRoute::Pair) = route {
+            return Ok(None);
+        }
+        let token = single(headers, header::AUTHORIZATION)
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .ok_or(NOT_CONNECTED)?;
+        let device = self.db.device_by_token(&pair::hash(token))?;
+        let device = device
+            .filter(|device| device.mac.is_some())
+            .ok_or(NOT_CONNECTED)?;
+        Ok(Some((device, token.into())))
+    }
+
     /// Answers a request whose body has arrived. Checks it again: the phone may have been removed since.
     pub fn respond(&mut self, head: &Parts, body: &[u8], now: i64) -> Reply {
-        secured(
-            self.check(head)
-                .and_then(|access| self.answer(access, head, body, now))
-                .unwrap_or_else(Into::into),
-        )
+        let reply = self
+            .check(head)
+            .and_then(|access| self.answer(access, head, body, now))
+            .unwrap_or_else(Into::into);
+        self.tell_macs(now);
+        secured(reply)
     }
 
     fn answer(&mut self, access: Access, head: &Parts, body: &[u8], now: i64) -> Answer {
         if let Route::File(index) = access.route {
             return Ok(file(&ASSETS[index], &head.headers));
         }
-        if let Some((device, _)) = &access.phone
+        if let Some((device, _)) = &access.from
             && self.db.saw(device, now)?
         {
             self.send_devices()?;
@@ -478,8 +630,17 @@ impl State {
         self.requests.settle(now);
         let query = head.uri.query().unwrap_or_default();
         match access.route {
+            Route::Mac(MacRoute::Pair) => self.connect_mac(body, now),
+            Route::Mac(route) => {
+                let (device, _) = access.from.ok_or(NOT_CONNECTED)?;
+                self.answer_mac(route, device, query, body, now)
+            }
             Route::Pair => self.pair(&access, &head.headers, body, now),
-            Route::Limits => Ok(json(StatusCode::OK, &self.limits(zone_of(query)?, now)?)),
+            Route::Limits => {
+                let accounts = self.all_accounts();
+                let limits = self.limits(&accounts, zone_of(query)?, now)?;
+                Ok(json(StatusCode::OK, &limits))
+            }
             Route::Refresh => {
                 let zone = zone_of(query)?;
                 let refreshing = self.refresh(now);
@@ -488,9 +649,10 @@ impl State {
                 } else {
                     StatusCode::OK
                 };
-                let mut reply = json(status, &self.limits(zone, now)?);
+                let accounts = self.all_accounts();
+                let mut reply = json(status, &self.limits(&accounts, zone, now)?);
                 // The same cookie again, so that a phone in use stays connected.
-                if let Some((_, token)) = &access.phone {
+                if let Some((_, token)) = &access.from {
                     set_cookie(&mut reply, access.address, token);
                 }
                 Ok(reply)
@@ -516,24 +678,31 @@ impl State {
                 struct Rates {
                     providers: Vec<burn::Rate>,
                 }
-                let plans: HashMap<&str, &str> = self
-                    .accounts
+                let accounts = self.all_accounts();
+                let plans: HashMap<&str, &str> = accounts
                     .iter()
                     .filter_map(|account| Some((account.key.as_str(), account.plan.as_deref()?)))
                     .collect();
-                let providers = burn::rates(&self.db, &self.costs, &plans, now, zone_of(query)?)?;
+                let providers =
+                    burn::rates(&self.db, &self.all_costs(), &plans, now, zone_of(query)?)?;
                 Ok(json(StatusCode::OK, &Rates { providers }))
             }
             Route::Apps => {
-                let can_change = access.phone.is_some_and(|(device, _)| device.can_change);
-                Ok(json(StatusCode::OK, &self.apps(can_change)))
+                let can_change = access.from.is_some_and(|(device, _)| device.can_change);
+                Ok(json(StatusCode::OK, &self.apps(can_change, now)))
             }
             Route::Change(id) if head.method == Method::PUT => {
                 let wish = serde_json::from_slice(body)
                     .ok()
                     .filter(|_| pair::is_uuid(&id))
                     .ok_or(BAD_REQUEST)?;
-                self.start_change(id, wish, now)
+                let (is_new, change) = self.ask(&id, wish, None, now)?;
+                let status = if is_new {
+                    StatusCode::ACCEPTED
+                } else {
+                    StatusCode::OK
+                };
+                Ok(json(status, change))
             }
             Route::Change(id) => {
                 let change = self.requests.change(&id).ok_or(NOT_FOUND)?;
@@ -577,7 +746,7 @@ fn zone_of(query: &str) -> Result<Tz, Failure> {
 }
 
 /// A field of the query as `URLSearchParams` writes it, or nothing if it is missing or not text.
-fn parameter(query: &str, name: &str) -> Option<String> {
+pub fn parameter(query: &str, name: &str) -> Option<String> {
     let value = query
         .split('&')
         .find_map(|field| field.strip_prefix(name)?.strip_prefix('='))?;
@@ -599,6 +768,25 @@ fn parameter(query: &str, name: &str) -> Option<String> {
 // MARK: Pairing
 
 impl State {
+    /// Uses up the code if it is right and made for this kind of device.
+    pub fn enter_code(&mut self, typed: &str, is_mac: bool, now: i64) -> Result<Guest, Failure> {
+        self.expire_code(now);
+        let (result, ended) = match self.codes.check(typed, is_mac) {
+            Try::Right(guest) => (Ok(guest), End::Used),
+            Try::Wrong(tries) => {
+                crate::log(format_args!("wrong code, try {tries}"));
+                return Err(WRONG_CODE);
+            }
+            Try::Locked => {
+                crate::log(format_args!("too many wrong codes"));
+                (Err(NO_CODE), End::Locked)
+            }
+            Try::NoCode => return Err(NO_CODE),
+        };
+        self.out.push(Outgoing::Pairing(Pairing::Ended { ended }));
+        result
+    }
+
     fn pair(&mut self, access: &Access, headers: &HeaderMap, body: &[u8], now: i64) -> Answer {
         #[derive(Deserialize)]
         struct Typed {
@@ -609,23 +797,8 @@ impl State {
             can_change: bool,
         }
         let typed: Typed = serde_json::from_slice(body).map_err(|_| BAD_REQUEST)?;
-        self.expire_code(now);
-        let can_change = match self.codes.check(&typed.code) {
-            Try::Right { can_change } => can_change,
-            Try::Wrong(tries) => {
-                crate::log(format_args!("wrong code, try {tries}"));
-                return Err(WRONG_CODE);
-            }
-            Try::Locked => {
-                crate::log(format_args!("too many wrong codes"));
-                self.out
-                    .push(Outgoing::Pairing(Pairing::Ended { ended: End::Locked }));
-                return Err(NO_CODE);
-            }
-            Try::NoCode => return Err(NO_CODE),
-        };
-        self.out
-            .push(Outgoing::Pairing(Pairing::Ended { ended: End::Used }));
+        let guest = self.enter_code(&typed.code, false, now)?;
+        let can_change = guest == Guest::Phone { can_change: true };
         let token = pair::token();
         let agent = headers
             .get(header::USER_AGENT)
@@ -635,11 +808,12 @@ impl State {
             id: pair::uuid(),
             name: pair::device_name(agent).into(),
             can_change,
+            mac: None,
             created_at: now,
             last_seen_at: now,
         };
         // Pairing a phone again leaves no second entry.
-        let replaced = access.phone.as_ref().map(|(device, _)| device.id.as_str());
+        let replaced = access.from.as_ref().map(|(device, _)| device.id.as_str());
         self.db.add_device(&device, &pair::hash(&token), replaced)?;
         crate::log(format_args!("paired phone {}", &device.id[..8]));
         self.send_devices()?;
@@ -676,9 +850,13 @@ struct AccountLimits<'a> {
 }
 
 impl State {
-    fn limits(&self, zone: Tz, now: i64) -> rusqlite::Result<Limits<'_>> {
-        let accounts = self
-            .accounts
+    fn limits<'a>(
+        &self,
+        accounts: &'a [Account],
+        zone: Tz,
+        now: i64,
+    ) -> rusqlite::Result<Limits<'a>> {
+        let accounts = accounts
             .iter()
             .map(|account| self.account_limits(account, zone, now));
         Ok(Limits {
@@ -730,7 +908,7 @@ impl State {
             }
         }
         let id = pair::uuid();
-        self.requests.refresh = Some(Refresh::new(id.clone(), now));
+        self.requests.refresh = Some(Refresh::new(id.clone(), self.readers(now), now));
         self.request(id, Kind::Refresh, now);
         true
     }
@@ -748,6 +926,10 @@ struct Apps<'a> {
 struct MacApps<'a> {
     id: &'a str,
     name: &'a str,
+    /// Another Mac shows as it was when it isn't online, and can't be changed.
+    online: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_seen_at: Option<String>,
     apps: Vec<App<'a>>,
 }
 
@@ -789,50 +971,66 @@ fn short_key(key: &str) -> &str {
 }
 
 impl State {
-    fn apps(&self, can_change: bool) -> Apps<'_> {
-        let macs = self.seats.iter().map(|seats| {
-            let changing = |app: &str| {
-                seats
-                    .busy
-                    .as_ref()
-                    .filter(|busy| busy.app == app)?
-                    .account
-                    .as_deref()
-            };
-            let apps = seats
-                .apps
-                .iter()
-                .filter(|seat| seat.presence != "notInstalled")
-                .filter_map(|seat| {
-                    let (name, provider) = app_name(&seat.app)?;
-                    Some(App {
-                        app: &seat.app,
-                        name,
-                        presence: &seat.presence,
-                        effect: &seat.effect,
-                        changing_to: changing(&seat.app),
-                        problem: seat.problem.as_deref(),
-                        accounts: self.choices(seat, provider),
-                    })
-                });
+    fn apps(&self, can_change: bool, now: i64) -> Apps<'_> {
+        let own = self.seats.iter().map(|seats| MacApps {
+            id: &self.mac.id,
+            name: &self.mac.name,
+            online: true,
+            last_seen_at: None,
+            apps: self.apps_of(seats, &self.accounts),
+        });
+        let others = self.others.iter().map(|(id, other)| {
+            let online = other.is_online(now);
+            let seats = other.seats.as_ref();
             MacApps {
-                id: &self.mac.id,
-                name: &self.mac.name,
-                apps: apps.collect(),
+                id,
+                name: other.name(),
+                online,
+                last_seen_at: (!online).then(|| zone::utc_text(other.last_seen_at())),
+                apps: seats.map_or(vec![], |seats| self.apps_of(seats, &other.accounts)),
             }
         });
         Apps {
             can_change,
-            macs: macs.collect(),
+            macs: own.chain(others).collect(),
         }
+    }
+
+    /// The apps of a Mac that has these accounts.
+    fn apps_of<'a>(&self, seats: &'a Seats, accounts: &'a [Account]) -> Vec<App<'a>> {
+        let changing = |app: &str| {
+            let busy = seats.busy.as_ref().filter(|busy| busy.app == app)?;
+            busy.account.as_deref()
+        };
+        seats
+            .apps
+            .iter()
+            .filter(|seat| seat.presence != "notInstalled")
+            .filter_map(|seat| {
+                let (name, provider) = app_name(&seat.app)?;
+                Some(App {
+                    app: &seat.app,
+                    name,
+                    presence: &seat.presence,
+                    effect: &seat.effect,
+                    changing_to: changing(&seat.app),
+                    problem: seat.problem.as_deref(),
+                    accounts: self.choices(seat, provider, accounts),
+                })
+            })
+            .collect()
     }
 
     /// The accounts of an app in the order of CrossBar's own list: those it can use, then those that need a
     /// sign-in.
-    fn choices<'a>(&'a self, seat: &'a Seat, provider: &str) -> Vec<Choice<'a>> {
+    fn choices<'a>(
+        &self,
+        seat: &'a Seat,
+        provider: &str,
+        accounts: &'a [Account],
+    ) -> Vec<Choice<'a>> {
         let mut registered: Vec<&str> = Vec::new();
-        for account in self
-            .accounts
+        for account in accounts
             .iter()
             .filter(|account| account.provider == provider)
         {
@@ -878,7 +1076,9 @@ impl State {
     }
 
     fn account_name(&self, key: &str) -> String {
-        match self.accounts.iter().find(|account| account.key == key) {
+        let others = self.others.values().flat_map(|other| &other.accounts);
+        let mut accounts = self.accounts.iter().chain(others);
+        match accounts.find(|account| account.key == key) {
             Some(account) => account.name.clone(),
             None => format!(
                 "Account {}",
@@ -886,41 +1086,10 @@ impl State {
             ),
         }
     }
-
-    fn start_change(&mut self, id: String, wish: Wish, now: i64) -> Answer {
-        if let Some(change) = self.requests.change(&id) {
-            return if change.wish == wish {
-                Ok(json(StatusCode::OK, change))
-            } else {
-                Err(ID_REUSED)
-            };
-        }
-        let seats = self.seats.as_ref().ok_or(STARTING)?;
-        let seat = seats
-            .apps
-            .iter()
-            .find(|seat| seat.app == wish.app)
-            .filter(|_| wish.mac == self.mac.id);
-        if !seat.ok_or(NOT_FOUND)?.ready.contains(&wish.account_id) {
-            return Err(NOT_READY);
-        }
-        if self.requests.is_changing(&wish.app) {
-            return Err(BUSY);
-        }
-        crate::log(format_args!("change {}: sent", &id[..8]));
-        let kind = Kind::Change {
-            app: wish.app.clone(),
-            account: wish.account_id.clone(),
-            confirmed_sessions: wish.confirmed_sessions,
-        };
-        self.request(id.clone(), kind, now);
-        let change: &Change = self.requests.add(id, wish, now);
-        Ok(json(StatusCode::ACCEPTED, change))
-    }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::channel::Mac;
     use crate::channel::tests::{LIMITS, SEATS};
@@ -929,31 +1098,31 @@ mod tests {
     use serde_json::json;
 
     const PORT: u16 = 49210;
-    const LOCAL: &str = "127.0.0.1:49210";
-    const REMOTE: &str = "test-mac.example.ts.net:8444";
-    const MAC: &str = "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10";
-    const ID: &str = "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b01";
-    const NOW: i64 = 1_798_340_401;
-    const SEOUL: &str = "timezone=Asia%2FSeoul";
+    pub const LOCAL: &str = "127.0.0.1:49210";
+    pub const REMOTE: &str = "test-mac.example.ts.net:8444";
+    pub const MAC: &str = "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10";
+    pub const ID: &str = "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b01";
+    pub const NOW: i64 = 1_798_340_401;
+    pub const SEOUL: &str = "timezone=Asia%2FSeoul";
 
     /// A server with its clock, and what it sent to the app.
-    struct Server {
-        state: State,
-        now: i64,
+    pub struct Server {
+        pub state: State,
+        pub now: i64,
     }
 
-    struct Got {
-        status: u16,
+    pub struct Got {
+        pub status: u16,
         headers: HeaderMap,
-        body: Vec<u8>,
+        pub body: Vec<u8>,
     }
 
     impl Got {
-        fn json(&self) -> Value {
+        pub fn json(&self) -> Value {
             serde_json::from_slice(&self.body).unwrap()
         }
 
-        fn code(&self) -> (u16, String) {
+        pub fn code(&self) -> (u16, String) {
             (
                 self.status,
                 self.json()["code"].as_str().unwrap_or_default().into(),
@@ -967,7 +1136,7 @@ mod tests {
         }
     }
 
-    fn fails(status: u16, code: &str) -> (u16, String) {
+    pub fn fails(status: u16, code: &str) -> (u16, String) {
         (status, code.into())
     }
 
@@ -983,7 +1152,7 @@ mod tests {
             }
         }
 
-        fn new() -> Self {
+        pub fn new() -> Self {
             let mut server = Self::empty();
             server.tell(LIMITS);
             server.tell(SEATS);
@@ -993,12 +1162,12 @@ mod tests {
             server
         }
 
-        fn tell(&mut self, message: &str) {
+        pub fn tell(&mut self, message: &str) {
             self.state.receive(message.as_bytes(), self.now);
         }
 
         /// The messages to the app since the last call.
-        fn sent(&mut self) -> Vec<Value> {
+        pub fn sent(&mut self) -> Vec<Value> {
             self.state
                 .out
                 .drain(..)
@@ -1006,7 +1175,13 @@ mod tests {
                 .collect()
         }
 
-        fn send(&mut self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
+        pub fn send(
+            &mut self,
+            method: &str,
+            path: &str,
+            headers: &[(&str, &str)],
+            body: &str,
+        ) -> Got {
             let mut request = Request::builder().method(method).uri(path);
             for (name, value) in headers {
                 request = request.header(*name, *value);
@@ -1028,11 +1203,11 @@ mod tests {
             }
         }
 
-        fn get(&mut self, path: &str, cookie: &str) -> Got {
+        pub fn get(&mut self, path: &str, cookie: &str) -> Got {
             self.send("GET", path, &[("host", LOCAL), ("cookie", cookie)], "")
         }
 
-        fn write(&mut self, method: &str, path: &str, cookie: &str, body: &str) -> Got {
+        pub fn write(&mut self, method: &str, path: &str, cookie: &str, body: &str) -> Got {
             let headers = [
                 ("host", LOCAL),
                 ("origin", "http://127.0.0.1:49210"),
@@ -1041,7 +1216,7 @@ mod tests {
             self.send(method, path, &headers, body)
         }
 
-        fn code(&mut self, can_change: bool) -> String {
+        pub fn code(&mut self, can_change: bool) -> String {
             self.sent();
             self.tell(&format!(
                 r#"{{"type":"pair_start","can_change":{can_change}}}"#
@@ -1049,7 +1224,7 @@ mod tests {
             self.sent()[0]["code"].as_str().unwrap().into()
         }
 
-        fn enter(&mut self, code: &str, cookie: &str) -> Got {
+        pub fn enter(&mut self, code: &str, cookie: &str) -> Got {
             self.write(
                 "POST",
                 "/api/v1/pair",
@@ -1059,7 +1234,7 @@ mod tests {
         }
 
         /// Pairs a phone and returns its cookie.
-        fn pair(&mut self, can_change: bool) -> String {
+        pub fn pair(&mut self, can_change: bool) -> String {
             let code = self.code(can_change);
             let got = self.enter(&code, "");
             assert_eq!(
@@ -1073,7 +1248,7 @@ mod tests {
             self.state.db.devices().unwrap().pop().unwrap()
         }
 
-        fn wish(&mut self, id: &str, cookie: &str, app: &str, account: &str) -> Got {
+        pub fn wish(&mut self, id: &str, cookie: &str, app: &str, account: &str) -> Got {
             let body = json!({"mac": MAC, "app": app, "account_id": account}).to_string();
             self.write("PUT", &format!("/api/v1/changes/{id}"), cookie, &body)
         }
@@ -1760,7 +1935,7 @@ mod tests {
         server.tell(SEATS);
         assert_eq!(
             server.get("/api/v1/apps", &cookie).json(),
-            json!({"can_change":true,"macs":[{"id":MAC,"name":"Test Mac","apps":[
+            json!({"can_change":true,"macs":[{"id":MAC,"name":"Test Mac","online":true,"apps":[
               {"app":"claudeApp","name":"Claude","presence":"inUse","effect":"restartsApp","accounts":[
                  {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
                  {"account_id":"claude:fedcba9876543210","name":"Personal","in_use":false,"state":"ready"}]},
