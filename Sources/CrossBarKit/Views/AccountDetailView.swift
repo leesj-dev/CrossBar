@@ -50,8 +50,6 @@ struct AccountDetailView: View {
                 guard !Task.isCancelled else { return }
                 keyAccountID = usesKey ? providerID : nil
             }
-        } else {
-            EmptyView()
         }
     }
 

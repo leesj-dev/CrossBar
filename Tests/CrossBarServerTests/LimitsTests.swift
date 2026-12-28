@@ -54,7 +54,7 @@ final class LimitsTests: XCTestCase {
             ([(-30, 10, r1), (9, 25, r1), (18, 31, r1)], 6),
             ([(-30, 10, r1), (9, 25, r1)], nil),
             ([(-12, 10, r1), (9, 25, r1)], 15),
-            ([], nil),
+            ([], nil)
         ]
         for (index, (readings, expected)) in cases.enumerated() {
             let samples = readings.map { hours, used, resetsAt in
@@ -206,7 +206,7 @@ final class LimitsTests: XCTestCase {
             key: AccountKey(rawValue: "claude:a"), provider: "claude", providerName: "Claude", name: "A", fetchedAt: 1_798_340_400,
             resources: [
                 "a": resource("consumption", 1, nil), "b": resource("consumption", 1, 0), "e": e,
-                "f": resource("balance", 1, 100), "g": resource("consumption", .nan, 100),
+                "f": resource("balance", 1, 100), "g": resource("consumption", .nan, 100)
             ])
         let database = try Database.inMemory()
         try database.record([account], mac: "m")
@@ -222,7 +222,7 @@ final class LimitsTests: XCTestCase {
     func testTimesAtTheEndsOfNumbersEndNothing() throws {
         let utc = try XCTUnwrap(Clock.zone("UTC"))
         let database = try filled([
-            reading(Int.min, 1, Int.min, Int.max), reading(0, 2, Int.max, Int.max), reading(Int.max, 3, Int.min, Int.max),
+            reading(Int.min, 1, Int.min, Int.max), reading(0, 2, Int.max, Int.max), reading(Int.max, 3, Int.min, Int.max)
         ])
         for now in [Int.min, 0, Int.max] {
             _ = try database.history(account: "codex:a", resource: "weekly", now: now, zone: utc)

@@ -16,7 +16,7 @@ final class ProviderSnapshotCacheTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         ProviderSnapshotCache(userDefaults: defaults, storageKey: "k").save([
             "alpha": snapshot("alpha", used: 10, now: now),
-            "beta": snapshot("beta", used: 20, now: now),
+            "beta": snapshot("beta", used: 20, now: now)
         ])
 
         let reloaded = ProviderSnapshotCache(userDefaults: defaults, storageKey: "k").load()

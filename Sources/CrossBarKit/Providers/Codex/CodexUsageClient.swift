@@ -92,5 +92,4 @@ struct CodexUsageClient: Sendable {
         }
         return headers
     }
-
 }

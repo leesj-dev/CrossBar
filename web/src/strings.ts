@@ -57,8 +57,7 @@ export const m = {
     "This device can only view. To allow changes, open CrossBar on your Mac and go to Settings > Devices.",
   show_unused: () => "Show Unused Apps",
   hide_unused: () => "Hide Unused Apps",
-  change_unknown: () =>
-    "CrossBar didn't say how this ended. Check which account is in use.",
+  change_unknown: () => "CrossBar didn't say how this ended. Check which account is in use.",
   cancel: () => "Cancel",
 
   pair_title: () => "Connect to CrossBar",

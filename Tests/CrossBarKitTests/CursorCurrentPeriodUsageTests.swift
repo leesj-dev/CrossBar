@@ -23,17 +23,17 @@ final class CursorCurrentPeriodUsageTests: XCTestCase {
         try vault.save(.oauth(OAuthTokens(accessToken: "access", refreshToken: "refresh")), for: account.id)
         let http = RoutingHTTPClient { request in
             switch request.url {
-            case CursorUsageClient.usageURL: return usage
+            case CursorUsageClient.usageURL: usage
             case CursorUsageClient.refreshURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"access_token":"renewed"}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"access_token":"renewed"}"#.utf8))
             case CursorUsageClient.planURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"planInfo":{"planName":"Pro"}}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"planInfo":{"planName":"Pro"}}"#.utf8))
             case CursorUsageClient.creditsURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"hasCreditGrants":false}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"hasCreditGrants":false}"#.utf8))
             case CursorUsageClient.grokBotUsageURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(Self.sandUsage.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(Self.sandUsage.utf8))
             default:
-                return HTTPResponse(statusCode: 404, headers: [:], body: Data())
+                HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
         return AccountProviderRuntime(account: account, vault: vault, http: http)

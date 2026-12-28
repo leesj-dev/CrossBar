@@ -176,7 +176,6 @@ struct RateLimitResetsDetail: View {
     private var firstLineCenterY: CGFloat { nodeTopPadding + firstLineHeight / 2 }
     private let confirmCardPadding: CGFloat = 10
 
-    @ViewBuilder
     private func row(_ entry: Entry) -> some View {
         Group {
             if let item = entry.item {
@@ -220,7 +219,6 @@ struct RateLimitResetsDetail: View {
         .accessibilityLabel(entry.accessibilityLabel)
     }
 
-    @ViewBuilder
     private func trailing(_ entry: Entry) -> some View {
         Group {
             if let item = usableItem(entry), showsActions || hovered == entry.key, !claimInProgress {

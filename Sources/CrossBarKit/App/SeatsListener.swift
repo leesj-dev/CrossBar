@@ -16,7 +16,7 @@ final class SeatsListener: NSObject {
         answer: @escaping @MainActor (SeatsRequest) async -> SeatsReply
     ) {
         self.center = center
-        self.replyName = SeatsSignal.replyName(bundleIdentifier: bundleIdentifier)
+        replyName = SeatsSignal.replyName(bundleIdentifier: bundleIdentifier)
         self.answer = answer
         super.init()
         // A menu bar app is never active, so a request must not wait for activation.

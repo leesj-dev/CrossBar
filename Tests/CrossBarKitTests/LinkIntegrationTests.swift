@@ -1,9 +1,9 @@
 import CrossBarSeats
+import CrossBarServer
 import CrossBarUsage
 import XCTest
 @testable import CrossBarKit
 @testable import CrossBarLink
-import CrossBarServer
 
 /// The app's side with the real server. The accounts and the apps are made up, the folders are temporary, and nothing
 /// is published.
@@ -227,7 +227,7 @@ final class LinkIntegrationTests: XCTestCase {
             let storage = storages[name] ?? MainMacStorage.memory(defaults)
             storages[name] = storage
             return LinkStore(
-                defaults: defaults, server: self.server(root.appendingPathComponent(name), page: page),
+                defaults: defaults, server: server(root.appendingPathComponent(name), page: page),
                 publisher: PhonePublisher(commands: tailscales["\(name).example.ts.net"]!), storage: storage,
                 transport: Net(macs: tailscales), computerName: name)
         }
@@ -273,11 +273,11 @@ final class LinkIntegrationTests: XCTestCase {
         mini.servesPhone = true
         try await waitUntil(timeout: .seconds(20)) { mini.isReady && book.mainMacStatus == .connected && studio.mainMacStatus == .connected }
         _ = try sql("""
-            INSERT INTO series(account, resource, mac) VALUES ('claude:old', 'weekly', '\(ids["mini"]!)');
-            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
-            INSERT INTO sample(series, fetched_at, used, limit_value)
-            SELECT (SELECT id FROM series WHERE account = 'claude:old'), 1700000000 + i * 60, i % 100, 100 FROM n;
-            """, in: miniData)
+        INSERT INTO series(account, resource, mac) VALUES ('claude:old', 'weekly', '\(ids["mini"]!)');
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+        INSERT INTO sample(series, fetched_at, used, limit_value)
+        SELECT (SELECT id FROM series WHERE account = 'claude:old'), 1700000000 + i * 60, i % 100, 100 FROM n;
+        """, in: miniData)
         for container in containers.values { await container.usageHistory.refresh() }
         try await waitUntil(timeout: .seconds(10)) { mini.usageElsewhere.macs.count == 2 && book.usageElsewhere.macs.count == 2 }
 

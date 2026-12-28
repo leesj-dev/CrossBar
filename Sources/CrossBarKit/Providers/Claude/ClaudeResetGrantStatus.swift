@@ -23,8 +23,8 @@ struct ClaudeResetGrantStatus: Hashable, Sendable, Codable {
             }
             let session = clears.contains("five_hour")
             let other = clears.contains { $0 != "five_hour" }
-            if session && !other { return .session }
-            if other && !session { return .weekly }
+            if session, !other { return .session }
+            if other, !session { return .weekly }
             return .full
         }
 

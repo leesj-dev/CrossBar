@@ -277,7 +277,7 @@ final class ModelsTabModelTests: XCTestCase {
             hourRow("gpt-5.5", "2026-11-10T00:15:00Z", day: "2026-11-10", zone: utc, input: 4),
             hourRow("gpt-5.5", "2026-11-10T14:59:00Z", day: "2026-11-10", zone: utc, input: 6),
             hourRow("claude-opus-4-6", "2026-11-10T14:01:00Z", day: "2026-11-10", zone: utc, input: 3),
-            hourRow("gpt-5.5", "2026-11-11T14:00:00Z", day: "2026-11-11", zone: utc, input: 100),
+            hourRow("gpt-5.5", "2026-11-11T14:00:00Z", day: "2026-11-11", zone: utc, input: 100)
         ]
         let m = hourly(rows, day: "2026-11-10", zone: utc)
         XCTAssertTrue(m.isHourly)
@@ -295,7 +295,7 @@ final class ModelsTabModelTests: XCTestCase {
     func test_hourlyHiddenModelsAndUnpricedCostFollowTheDailyRules() {
         let rows = [
             hourRow("gpt-5.5", "2026-11-10T09:00:00Z", day: "2026-11-10", zone: utc, input: 10),
-            hourRow("not-a-model", "2026-11-10T09:10:00Z", day: "2026-11-10", zone: utc, input: 10, requests: 2),
+            hourRow("not-a-model", "2026-11-10T09:10:00Z", day: "2026-11-10", zone: utc, input: 10, requests: 2)
         ]
         let hidden = hourly(rows, day: "2026-11-10", zone: utc, hidden: ["gpt-5.5"])
         XCTAssertEqual(hidden.models.count, 2)
@@ -309,7 +309,7 @@ final class ModelsTabModelTests: XCTestCase {
         // 2026-03-08: 02:00 EST jumps to 03:00 EDT, so the day has 23 hours.
         let rows = [
             hourRow("gpt-5.5", "2026-03-08T06:30:00Z", day: "2026-03-08", zone: ny, input: 1), // 01:30 EST
-            hourRow("gpt-5.5", "2026-03-08T07:30:00Z", day: "2026-03-08", zone: ny, input: 2), // 03:30 EDT
+            hourRow("gpt-5.5", "2026-03-08T07:30:00Z", day: "2026-03-08", zone: ny, input: 2) // 03:30 EDT
         ]
         let m = hourly(rows, day: "2026-03-08", zone: ny)
         XCTAssertEqual(m.days.count, 24)
@@ -325,7 +325,7 @@ final class ModelsTabModelTests: XCTestCase {
         let rows = [
             hourRow("gpt-5.5", "2026-11-01T05:30:00Z", day: "2026-11-01", zone: ny, input: 1), // 01:30 EDT
             hourRow("gpt-5.5", "2026-11-01T06:30:00Z", day: "2026-11-01", zone: ny, input: 2), // 01:30 EST
-            hourRow("gpt-5.5", "2026-11-01T07:30:00Z", day: "2026-11-01", zone: ny, input: 4), // 02:30 EST
+            hourRow("gpt-5.5", "2026-11-01T07:30:00Z", day: "2026-11-01", zone: ny, input: 4) // 02:30 EST
         ]
         XCTAssertNotEqual(rows[0].hourStart, rows[1].hourStart)
         let m = hourly(rows, day: "2026-11-01", zone: ny)
@@ -382,7 +382,7 @@ final class ModelsTabModelTests: XCTestCase {
             row("claude-opus-4-6", "2026-11-10", sessionKeys: ["claude:s1"]),
             row("claude-sonnet-4-6", "2026-11-10", sessionKeys: ["claude:s1"]),
             row("claude-opus-4-6", "2026-11-11", sessionKeys: ["claude:s1"]),
-            row("claude-sonnet-4-6", "2026-11-11", sessionKeys: ["claude:s2"]),
+            row("claude-sonnet-4-6", "2026-11-11", sessionKeys: ["claude:s2"])
         ]
         let m = make(rows, metric: .sessions, range: .days7)
         // Total distinct sessions in period: s1 and s2 = 2 (not 1+1+1+1 = 4).
@@ -390,7 +390,7 @@ final class ModelsTabModelTests: XCTestCase {
         // Per-model distinct sessions in period: opus has [s1] = 1, sonnet has [s1, s2] = 2.
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: m.models.map { ($0.modelID, $0.value) }), [
             "claude-sonnet-4.6": 2,
-            "claude-opus-4.6": 1,
+            "claude-opus-4.6": 1
         ])
         // Nov 10 had 1 distinct session (s1), Nov 11 had 2 distinct sessions (s1, s2); 7-day average = 3 / 7.
         XCTAssertEqual(m.days[5].values, ["claude-opus-4.6": 1, "claude-sonnet-4.6": 1])
@@ -413,7 +413,7 @@ final class ModelsTabModelTests: XCTestCase {
         let rows = [
             hourRow("gpt-5.5", "2026-11-10T16:10:00Z", day: "2026-11-10", zone: utc, input: 40),
             hourRow("gpt-5.5", "2026-11-10T15:10:00Z", day: "2026-11-10", zone: utc, input: 99),
-            hourRow("gpt-5.5", "2026-11-11T14:05:00Z", day: "2026-11-11", zone: utc, input: 60),
+            hourRow("gpt-5.5", "2026-11-11T14:05:00Z", day: "2026-11-11", zone: utc, input: 60)
         ]
         let m = ModelsTabModel(
             report: report(rows), metric: .total, range: .hours24, hiddenModels: [],
@@ -440,7 +440,7 @@ final class ModelsTabModelTests: XCTestCase {
             hourRow("gpt-5.5", "2026-11-08T02:00:00Z", day: earlier.rawValue, zone: utc, input: 30),
             hourRow("gpt-5.5", "2026-11-08T03:00:00Z", day: earlier.rawValue, zone: utc, input: 30),
             hourRow("gpt-5.5", "2026-11-10T10:00:00Z", day: yesterday.rawValue, zone: utc, input: 60),
-            hourRow("gpt-5.5", "2026-11-11T09:00:00Z", day: today.rawValue, zone: utc, input: 20),
+            hourRow("gpt-5.5", "2026-11-11T09:00:00Z", day: today.rawValue, zone: utc, input: 20)
         ]
         for focus in [today, yesterday, earlier] {
             let m = ModelsTabModel(

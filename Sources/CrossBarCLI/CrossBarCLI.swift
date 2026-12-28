@@ -1,7 +1,7 @@
-import Darwin
-import Foundation
 import CrossBarKit
 import CrossBarServer
+import Darwin
+import Foundation
 
 @main
 struct CrossBarCLI {

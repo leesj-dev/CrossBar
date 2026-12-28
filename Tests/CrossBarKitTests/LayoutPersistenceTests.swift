@@ -10,7 +10,7 @@ final class LayoutPersistenceTests: XCTestCase {
             "pinnedMetricIDs": ["claude.session", "codex.session"],
             "providerOrder": ["codex", "claude", "claude2"],
             "metricOrderByProvider": ["claude": ["claude.today", "claude.session"]],
-            "seededProviderIDs": ["claude", "codex", "claude2"],
+            "seededProviderIDs": ["claude", "codex", "claude2"]
         ]
         defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: LayoutPersistence.key)
 
@@ -27,7 +27,7 @@ final class LayoutPersistenceTests: XCTestCase {
         let saved: [String: Any] = [
             "providerOrder": ["codex", "claude", "claude2"],
             "metricOrderByProvider": ["claude": ["claude.today", "claude.session"]],
-            "seededProviderIDs": ["claude", "codex", "claude2"],
+            "seededProviderIDs": ["claude", "codex", "claude2"]
         ]
         defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: LayoutPersistence.key)
 

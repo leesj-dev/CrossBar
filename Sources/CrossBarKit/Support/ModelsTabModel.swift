@@ -94,7 +94,7 @@ struct ModelsTabModel: Equatable {
         /// Cost metric only: requests with no published price on this day, hidden models excluded.
         var unpricedRequests = 0
         /// The local clock hour (0–23) in an hourly model; nil in a daily one.
-        var hour: Int? = nil
+        var hour: Int?
         /// Sessions metric only: distinct session keys for visible models in this bin and per model.
         var sessionKeys: Set<String> = []
         var modelSessionKeys: [String: Set<String>] = [:]
@@ -138,7 +138,7 @@ struct ModelsTabModel: Equatable {
         }
 
         let rolling24h = focusDay == nil && range == .hours24
-        self.isRolling24h = rolling24h
+        isRolling24h = rolling24h
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
 
@@ -159,7 +159,7 @@ struct ModelsTabModel: Equatable {
         let first = focusDay ?? start
         let last = focusDay ?? today
         self.start = first
-        self.end = last
+        end = last
         // Day arithmetic goes through Calendar, so each distinct day's index is computed once.
         var dayIndices: [CrossBarUsage.UsageDay: Int] = [:]
         func bin(_ row: UsageRow) -> Int {
@@ -183,9 +183,9 @@ struct ModelsTabModel: Equatable {
         var unpricedPerBin: [Int: Int] = [:]
         for row in report.rows {
             if rolling24h {
-                guard row.hourStart >= startHour && row.hourStart <= endHour else { continue }
+                guard row.hourStart >= startHour, row.hourStart <= endHour else { continue }
             } else {
-                guard row.date >= first && row.date <= last else { continue }
+                guard row.date >= first, row.date <= last else { continue }
             }
             let id = modelID(row.model)
             if id == ModelIdentity.autoReviewID { continue }
@@ -303,7 +303,7 @@ struct ModelsTabModel: Equatable {
         guard let baseTop, baseTop > 0 else { return dayMax }
         if dayMax > baseTop { return dayMax }
         let floor = baseTop * lowRatio
-        if dayMax > 0 && dayMax <= floor { return floor }
+        if dayMax > 0, dayMax <= floor { return floor }
         return baseTop
     }
 
@@ -458,7 +458,7 @@ enum ModelsAxis {
     /// steps with at least 4 intervals when possible and the smallest ceiling above `maximum`,
     /// breaking ties toward cleaner step multiples.
     static func step(for maximum: Double, unit: Double, maxIntervals: Int) -> Double {
-        let magnitude = pow(10, (log10(maximum / Double(maxIntervals))).rounded(.down))
+        let magnitude = pow(10, log10(maximum / Double(maxIntervals)).rounded(.down))
         var best: (step: Double, top: Double, tooFew: Int, rank: Int, count: Int)?
         for candidate in stepCandidates {
             let step = max(unit, candidate.multiplier * magnitude)
@@ -468,17 +468,16 @@ enum ModelsAxis {
             if count > maxIntervals { continue }
             let top = Double(count) * step
             let tooFew = count >= 4 ? 0 : 4 - count
-            let isBetter: Bool
-            if let current = best {
+            let isBetter: Bool = if let current = best {
                 if tooFew != current.tooFew {
-                    isBetter = tooFew < current.tooFew
+                    tooFew < current.tooFew
                 } else if abs(top - current.top) > 1e-9 {
-                    isBetter = top < current.top
+                    top < current.top
                 } else {
-                    isBetter = (candidate.rank, count) < (current.rank, current.count)
+                    (candidate.rank, count) < (current.rank, current.count)
                 }
             } else {
-                isBetter = true
+                true
             }
             if isBetter {
                 best = (step, top, tooFew, candidate.rank, count)

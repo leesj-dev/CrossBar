@@ -2,7 +2,7 @@ import Foundation
 
 /// Reads the account the Claude app loaded from `main.log`.
 enum ClaudeAppLog {
-    // The app logs this when an account finishes loading its Code sessions.
+    /// The app logs this when an account finishes loading its Code sessions.
     private static let pattern = try! NSRegularExpression(
         pattern: #"\[LocalSessionManager\] Initialization succeeded — accountId=([0-9a-f-]{36}), orgId=([0-9a-f-]{36})"#)
 

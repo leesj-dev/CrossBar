@@ -60,9 +60,9 @@ final class AppContainer {
     ) {
         self.accounts = accounts
         self.defaults = defaults
-        self.hideFromScreenShare = HideFromScreenShareSetting(defaults: defaults)
-        self.launchAtLogin = LaunchAtLoginSetting(initialStatus: false)
-        self.commandLineTool = CommandLineToolInstaller(initialStatus: .notInstalled)
+        hideFromScreenShare = HideFromScreenShareSetting(defaults: defaults)
+        launchAtLogin = LaunchAtLoginSetting(initialStatus: false)
+        commandLineTool = CommandLineToolInstaller(initialStatus: .notInstalled)
         let claudeSessions = ClaudeSessions(defaults: defaults)
         self.claudeSessions = claudeSessions
         let makeRuntimes: RuntimeFactory = runtimeFactory ?? { currentAccounts, existing in
@@ -84,7 +84,7 @@ final class AppContainer {
         self.providers = providers
         self.layout = layout
         self.dataStore = dataStore
-        self.renaming = AccountRenameStore(accounts: accounts)
+        renaming = AccountRenameStore(accounts: accounts)
         self.usageHistory = usageHistory
         // Constructing these reads nothing and starts nothing: the app starts the watcher, and the screens
         // refresh the rest.
@@ -346,14 +346,14 @@ final class AppContainer {
                 let history = usageHistory
                 switch pass {
                 case .launch: Task { [weak self] in
-                    await history.refresh()
-                    self?.refreshManualLimitsIfUsed()
-                }
+                        await history.refresh()
+                        self?.refreshManualLimitsIfUsed()
+                    }
                 case .panelOpened: break
                 case .intervalChanged, nil: Task { [weak self] in
-                    await history.refreshIfStale()
-                    self?.refreshManualLimitsIfUsed()
-                }
+                        await history.refreshIfStale()
+                        self?.refreshManualLimitsIfUsed()
+                    }
                 }
                 let maxAge = pass == .panelOpened ? RefreshSetting.panelOpenMaxAge : nil
                 pass = nil

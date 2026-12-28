@@ -14,8 +14,8 @@ struct SessionUsageSummary: Equatable {
     init(_ usage: SessionUsage) {
         cost = usage.pricedRequests > 0 ? usage.cost : nil
         isPartial = usage.pricedRequests > 0 && usage.pricedRequests < usage.requests
-        self.tokens = usage.tokens.total
-        self.lastModel = usage.lastModel
+        tokens = usage.tokens.total
+        lastModel = usage.lastModel
     }
 
     static func key(for session: SessionSummary) -> String {
@@ -62,7 +62,7 @@ extension UsageHistoryStore {
         cachedSessionUsage(forKey: SessionUsageSummary.key(for: session)) {
             session.tool == .antigravity
                 ? AntigravitySubagents.childIDs(of: session.sessionID, geminiHome: geminiHome)
-                    .map { "antigravity:\($0)" }
+                .map { "antigravity:\($0)" }
                 : []
         }
     }

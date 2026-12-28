@@ -1,5 +1,5 @@
-import SwiftUI
 import Observation
+import SwiftUI
 
 @MainActor
 @Observable
@@ -14,7 +14,7 @@ final class LayoutStore {
 
     init(registry: WidgetRegistry, defaults: UserDefaults = .standard) {
         self.registry = registry
-        self.persistence = LayoutPersistence(defaults: defaults)
+        persistence = LayoutPersistence(defaults: defaults)
         loadLayout()
     }
 

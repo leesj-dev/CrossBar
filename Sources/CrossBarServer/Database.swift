@@ -149,10 +149,10 @@ final class Database {
         if !isNew, onConflict == .update {
             // The app sends every account each time, so most readings are unchanged and need no write.
             try connection.run("""
-                UPDATE sample SET (used, limit_value, resets_at, window_seconds, plan) = (?3, ?4, ?5, ?6, ?7)
-                WHERE series = ?1 AND fetched_at = ?2
-                  AND (used, limit_value, resets_at, window_seconds, plan) IS NOT (?3, ?4, ?5, ?6, ?7)
-                """, values)
+            UPDATE sample SET (used, limit_value, resets_at, window_seconds, plan) = (?3, ?4, ?5, ?6, ?7)
+            WHERE series = ?1 AND fetched_at = ?2
+              AND (used, limit_value, resets_at, window_seconds, plan) IS NOT (?3, ?4, ?5, ?6, ?7)
+            """, values)
         }
         return isNew
     }
@@ -161,11 +161,11 @@ final class Database {
     /// from the Mac with the most readings on it.
     func samples(account: String, resource: String, from: Int, to: Int) throws -> [Sample] {
         let rows = try connection.all("""
-            SELECT mac, fetched_at, used, limit_value, resets_at, window_seconds, plan
-            FROM series JOIN sample ON series = id
-            WHERE account = ?1 AND resource = ?2 AND fetched_at BETWEEN ?3 AND ?4
-            ORDER BY fetched_at
-            """, [account, resource, from, to]) { row in
+        SELECT mac, fetched_at, used, limit_value, resets_at, window_seconds, plan
+        FROM series JOIN sample ON series = id
+        WHERE account = ?1 AND resource = ?2 AND fetched_at BETWEEN ?3 AND ?4
+        ORDER BY fetched_at
+        """, [account, resource, from, to]) { row in
             (mac: try row.text(0), sample: Sample(
                 fetchedAt: try row.int(1), used: try row.double(2), limit: try row.double(3), resetsAt: try row.intOrNil(4),
                 windowSeconds: try row.intOrNil(5), plan: try row.textOrNil(6)))
@@ -180,11 +180,11 @@ final class Database {
     /// The length of a limit's window as last read, 0 if that was never known, or nil without readings.
     func windowSeconds(account: String, resource: String, now: Int) throws -> Int? {
         try connection.first("""
-            SELECT coalesce(window_seconds, 0)
-            FROM series JOIN sample ON series = id
-            WHERE account = ?1 AND resource = ?2 AND fetched_at <= ?3
-            ORDER BY window_seconds IS NULL, fetched_at DESC LIMIT 1
-            """, [account, resource, now]) { try $0.int(0) }
+        SELECT coalesce(window_seconds, 0)
+        FROM series JOIN sample ON series = id
+        WHERE account = ?1 AND resource = ?2 AND fetched_at <= ?3
+        ORDER BY window_seconds IS NULL, fetched_at DESC LIMIT 1
+        """, [account, resource, now]) { try $0.int(0) }
     }
 
     /// Every account that has a series of the resource, also those removed from CrossBar.
@@ -220,12 +220,12 @@ final class Database {
             if let replaced { try connection.run("DELETE FROM device WHERE id = ?1", [replaced]) }
             try connection.run("DELETE FROM device WHERE mac = ?1", [device.mac])
             try connection.run("""
-                INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at, named_at)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                """, [
-                    device.id, device.name, tokenHash, device.mac == nil ? Self.role(device.canChange) : "mac", device.mac,
-                    device.createdAt, device.lastSeenAt, device.namedAt
-                ])
+            INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at, named_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            """, [
+                device.id, device.name, tokenHash, device.mac == nil ? Self.role(device.canChange) : "mac", device.mac,
+                device.createdAt, device.lastSeenAt, device.namedAt
+            ])
         }
     }
 

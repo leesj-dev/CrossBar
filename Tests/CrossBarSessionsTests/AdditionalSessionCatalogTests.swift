@@ -82,10 +82,10 @@ final class AdditionalSessionCatalogTests: XCTestCase {
         XCTAssertEqual(sqlite3_open(ocDB.path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
         XCTAssertEqual(sqlite3_exec(db, """
-            CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, directory TEXT, time_updated INTEGER, parent_id TEXT);
-            INSERT INTO session VALUES ('oc-1', 'Debug SQLite', '/Users/dev/App', 1795000100000, NULL);
-            INSERT INTO session VALUES ('oc-child', 'Child task', '/Users/dev/App', 1795000200000, 'oc-1');
-            """, nil, nil, nil), SQLITE_OK)
+        CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, directory TEXT, time_updated INTEGER, parent_id TEXT);
+        INSERT INTO session VALUES ('oc-1', 'Debug SQLite', '/Users/dev/App', 1795000100000, NULL);
+        INSERT INTO session VALUES ('oc-child', 'Child task', '/Users/dev/App', 1795000200000, 'oc-1');
+        """, nil, nil, nil), SQLITE_OK)
 
         // Grok
         let grokRoot = tempDir.appendingPathComponent("grok", isDirectory: true)

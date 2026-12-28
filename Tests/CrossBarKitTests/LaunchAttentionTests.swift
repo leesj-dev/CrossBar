@@ -23,7 +23,7 @@ final class LaunchAttentionTests: XCTestCase {
         cache.save([claude.id: reading(claude, at: now.addingTimeInterval(-3 * 3600))])
         let runtimes = [
             StubRuntime(provider: claude, descriptors: [weekly(claude)], results: answers),
-            StubRuntime(provider: chatGPT, descriptors: [weekly(chatGPT)], snapshot: reading(chatGPT, at: now)),
+            StubRuntime(provider: chatGPT, descriptors: [weekly(chatGPT)], snapshot: reading(chatGPT, at: now))
         ]
         return WidgetDataStore.forTesting(runtimes, cache: cache, defaults: defaults, now: { self.now })
     }

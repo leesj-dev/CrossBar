@@ -57,7 +57,7 @@ final class StalenessLabelTests: XCTestCase {
             sample: WidgetData(title: "Weekly", kind: .percent, used: 0, limit: 100)
         )
         let runtime = StubRuntime(provider: provider, descriptors: [descriptor],
-                                          snapshot: snapshot(refreshedAt: now))
+                                  snapshot: snapshot(refreshedAt: now))
         return WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { self.now })
     }
 }

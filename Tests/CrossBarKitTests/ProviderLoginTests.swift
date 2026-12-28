@@ -43,7 +43,7 @@ final class ProviderLoginTests: XCTestCase {
     func testClaudeLoginFailsWhenItCannotReadTheProfile() async throws {
         let profiles = [
             Self.response(#"{"type":"error","error":{"type":"rate_limit_error"}}"#, status: 429),
-            Self.response(#"{"account":{"email":"claude@example.com"}}"#),
+            Self.response(#"{"account":{"email":"claude@example.com"}}"#)
         ]
         for profile in profiles {
             let http = RoutingHTTPClient { request in
@@ -439,13 +439,13 @@ private final class PromptCapture: @unchecked Sendable {
     }
 }
 
-private extension LoginPrompt {
-    var browserURL: URL? {
+extension LoginPrompt {
+    fileprivate var browserURL: URL? {
         guard case .browser(let url, _) = self else { return nil }
         return url
     }
 
-    var deviceCode: (userCode: String, verificationURL: URL)? {
+    fileprivate var deviceCode: (userCode: String, verificationURL: URL)? {
         guard case .deviceCode(let userCode, let verificationURL) = self else { return nil }
         return (userCode, verificationURL)
     }

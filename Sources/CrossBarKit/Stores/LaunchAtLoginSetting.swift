@@ -18,11 +18,11 @@ final class LaunchAtLoginSetting {
 
     /// System-backed instance that avoids synchronous `SMAppService` XPC on the main thread during init.
     init(initialStatus: Bool = false) {
-        self.currentStatus = { SMAppService.mainApp.status == .enabled }
-        self.setSystemEnabled = Self.systemSetEnabled
-        self.backgroundStatus = { SMAppService.mainApp.status == .enabled }
-        self.backgroundSetEnabled = Self.systemSetEnabled
-        self.isEnabled = initialStatus
+        currentStatus = { SMAppService.mainApp.status == .enabled }
+        setSystemEnabled = Self.systemSetEnabled
+        backgroundStatus = { SMAppService.mainApp.status == .enabled }
+        backgroundSetEnabled = Self.systemSetEnabled
+        isEnabled = initialStatus
     }
 
     init(
@@ -30,10 +30,10 @@ final class LaunchAtLoginSetting {
         setEnabled: @escaping (Bool) throws -> Void
     ) {
         self.currentStatus = currentStatus
-        self.setSystemEnabled = setEnabled
-        self.backgroundStatus = nil
-        self.backgroundSetEnabled = nil
-        self.isEnabled = currentStatus()
+        setSystemEnabled = setEnabled
+        backgroundStatus = nil
+        backgroundSetEnabled = nil
+        isEnabled = currentStatus()
     }
 
     init(
@@ -41,11 +41,11 @@ final class LaunchAtLoginSetting {
         backgroundStatus: @escaping @Sendable () -> Bool,
         backgroundSetEnabled: @escaping @Sendable (Bool) throws -> Void
     ) {
-        self.currentStatus = backgroundStatus
-        self.setSystemEnabled = backgroundSetEnabled
+        currentStatus = backgroundStatus
+        setSystemEnabled = backgroundSetEnabled
         self.backgroundStatus = backgroundStatus
         self.backgroundSetEnabled = backgroundSetEnabled
-        self.isEnabled = initialStatus
+        isEnabled = initialStatus
     }
 
     deinit {
@@ -70,8 +70,8 @@ final class LaunchAtLoginSetting {
             let enabled = await Task.detached(priority: .userInitiated) {
                 backgroundStatus()
             }.value
-            guard !Task.isCancelled, let self, self.generation == expected else { return }
-            self.applyRefreshedStatus(enabled)
+            guard !Task.isCancelled, let self, generation == expected else { return }
+            applyRefreshedStatus(enabled)
         }
     }
 
@@ -108,17 +108,17 @@ final class LaunchAtLoginSetting {
                     return (backgroundStatus(), error.localizedDescription)
                 }
             }.value
-            guard !Task.isCancelled, let self, self.generation == expected else { return }
+            guard !Task.isCancelled, let self, generation == expected else { return }
             if let failure = outcome.failed {
                 AppLog.error(
                     .config,
                     "Launch at Login \(enabled ? "register" : "unregister") failed: \(failure)"
                 )
-                self.isEnabled = outcome.enabled
-                self.errorMessage = Self.failureMessage
+                isEnabled = outcome.enabled
+                errorMessage = Self.failureMessage
             } else {
-                self.isEnabled = outcome.enabled
-                self.errorMessage = nil
+                isEnabled = outcome.enabled
+                errorMessage = nil
             }
         }
     }

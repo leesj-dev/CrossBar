@@ -146,7 +146,7 @@ struct AntigravityCLI: Sendable {
         guard kill(pid, SIGKILL) == 0 else { return }
         // Process.waitUntilExit can stall a worker's run loop. Leave reaping to Foundation.
         var info = siginfo_t()
-        while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1 && errno == EINTR {}
+        while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
     }
 
     private static func drain(_ handle: FileHandle, into data: inout Data) throws {
@@ -154,7 +154,7 @@ struct AntigravityCLI: Sendable {
         while true {
             let count = read(handle.fileDescriptor, &bytes, bytes.count)
             if count == 0 || (count < 0 && errno == EAGAIN) { return }
-            if count < 0 && errno == EINTR { continue }
+            if count < 0, errno == EINTR { continue }
             guard count > 0, data.count + count <= 4_194_304 else { throw failed }
             data.append(contentsOf: bytes.prefix(count))
         }

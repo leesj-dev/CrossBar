@@ -1,6 +1,6 @@
 import Foundation
-import XCTest
 import libzstd
+import XCTest
 @testable import CrossBarUsage
 
 final class LineReaderTests: XCTestCase {

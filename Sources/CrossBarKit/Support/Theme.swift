@@ -1,14 +1,14 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 enum Theme {
     static let iconGray = AnyShapeStyle(.secondary)
 
     static func severityColor(_ severity: WidgetData.MeterSeverity) -> Color {
         switch severity {
-        case .normal: return Color(nsColor: .systemBlue)
-        case .warning: return Color(nsColor: .systemOrange)
-        case .critical: return Color(nsColor: .systemRed)
+        case .normal: Color(nsColor: .systemBlue)
+        case .warning: Color(nsColor: .systemOrange)
+        case .critical: Color(nsColor: .systemRed)
         }
     }
 

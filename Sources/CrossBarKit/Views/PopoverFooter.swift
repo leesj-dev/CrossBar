@@ -9,7 +9,6 @@ struct PopoverFooter: View {
     @Environment(\.colorScheme) private var colorScheme
     let screen: PopoverScreen
 
-    @ViewBuilder
     var body: some View {
         Group {
             if screen == .dashboard {
@@ -19,8 +18,6 @@ struct PopoverFooter: View {
                     optionsMenu
                 }
                 .padding(.horizontal, 4)
-            } else {
-                EmptyView()
             }
         }
         .frame(minHeight: 26)

@@ -24,9 +24,9 @@ enum OpenRouterFixtures {
 
     static func managementAccount(_ request: HTTPRequest) -> HTTPResponse {
         switch request.url.path() {
-        case "/api/v1/key": return response(200, managementKey)
-        case "/api/v1/credits": return response(200, credits)
-        default: return response(404)
+        case "/api/v1/key": response(200, managementKey)
+        case "/api/v1/credits": response(200, credits)
+        default: response(404)
         }
     }
 

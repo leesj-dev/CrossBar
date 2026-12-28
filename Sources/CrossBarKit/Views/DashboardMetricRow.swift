@@ -115,11 +115,11 @@ struct DashboardMetricRow: View {
     }
 }
 
-private extension View {
+extension View {
     /// A display toggle on a row figure. Not a `Button`: a dashboard row carries two of these, and each
     /// `Button` brings focus, key-equivalent and window-activation machinery that made building the
     /// Usage tab measurably slower, none of which a click-to-toggle figure needs.
-    func tapToToggle(_ action: @escaping () -> Void) -> some View {
+    fileprivate func tapToToggle(_ action: @escaping () -> Void) -> some View {
         contentShape(Rectangle())
             .onTapGesture(perform: action)
             .accessibilityAddTraits(.isButton)

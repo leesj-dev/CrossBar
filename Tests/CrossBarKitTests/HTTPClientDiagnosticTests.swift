@@ -10,7 +10,7 @@ final class HTTPClientDiagnosticTests: XCTestCase {
         var poll = try XCTUnwrap(URLComponents(string: "https://api2.cursor.sh/auth/poll"))
         poll.queryItems = [
             URLQueryItem(name: "uuid", value: "7f3c2a90"),
-            URLQueryItem(name: "verifier", value: verifier),
+            URLQueryItem(name: "verifier", value: verifier)
         ]
         let request = HTTPRequest(
             method: "GET",

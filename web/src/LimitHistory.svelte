@@ -95,9 +95,7 @@
 
   function valueText(i: number): string {
     const value = slots[i] && slotValue(slots[i], shown, view);
-    return value === undefined
-      ? m.history_none()
-      : formatHistoryValue(value, shown);
+    return value === undefined ? m.history_none() : formatHistoryValue(value, shown);
   }
 
   function onkeydown(event: KeyboardEvent, i: number): void {
@@ -341,11 +339,7 @@
   /* Nothing was read: hatched, so it cannot pass for 0%. */
   .gap {
     height: 100%;
-    background: repeating-linear-gradient(
-      135deg,
-      var(--am-hair) 0 1px,
-      transparent 1px 5px
-    );
+    background: repeating-linear-gradient(135deg, var(--am-hair) 0 1px, transparent 1px 5px);
   }
 
   .x {

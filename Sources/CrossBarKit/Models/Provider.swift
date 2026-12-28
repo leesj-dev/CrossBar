@@ -3,14 +3,14 @@ import Foundation
 struct Provider: Identifiable, Hashable {
     let id: String
     let kind: ProviderKind
-    var accountLabel: String? = nil
-    var organization: String? = nil
+    var accountLabel: String?
+    var organization: String?
     /// The GHE.com domain a Copilot account signs in at; github.com accounts have none.
-    var domain: String? = nil
-    var antigravityProfileID: UUID? = nil
+    var domain: String?
+    var antigravityProfileID: UUID?
     var needsAntigravitySignIn: Bool { kind == .antigravity && antigravityProfileID == nil }
     /// The letter of the account's name on its menu bar mark. `WidgetRegistry` sets it for every account of a kind with several.
-    var badge: String? = nil
+    var badge: String?
 
     var displayName: String { kind.displayName }
     var icon: String { kind.rawValue }

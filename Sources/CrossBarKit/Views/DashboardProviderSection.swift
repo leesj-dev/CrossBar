@@ -94,7 +94,6 @@ struct DashboardAccountCaption: View {
         hasSiblingAccounts || account.provider.labelBesideName != nil || renaming?.edit?.providerID == account.id
     }
 
-    @ViewBuilder
     var body: some View {
         if showsName || account.provider.domain != nil || plan != nil || status.isShowing || !apps.isEmpty {
             caption.padding(.bottom, DashboardGrid.captionGap)

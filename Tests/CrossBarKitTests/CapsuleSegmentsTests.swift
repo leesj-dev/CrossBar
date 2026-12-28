@@ -1,6 +1,6 @@
+import os
 import SwiftUI
 import XCTest
-import os
 @testable import CrossBarKit
 
 @MainActor

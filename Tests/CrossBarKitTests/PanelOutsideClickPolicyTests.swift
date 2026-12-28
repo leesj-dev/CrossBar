@@ -16,7 +16,7 @@ final class PanelOutsideClickPolicyTests: XCTestCase {
             .init(isInsidePanel: true),
             .init(isMorphing: true, isInsidePanel: true),
             .init(eventWindowTypeName: "NSMenuWindow"),
-            .init(eventWindowTypeName: "_NSPopoverWindow"),
+            .init(eventWindowTypeName: "_NSPopoverWindow")
         ]
 
         for context in contexts {

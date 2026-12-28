@@ -183,9 +183,9 @@ struct ModelsTabView: View {
         return "\(day.rawValue.replacingOccurrences(of: "-", with: "/")) \(weekday)"
     }
 
-    private func picker<T: Identifiable & Equatable>(
+    private func picker<T: Identifiable & Equatable & RawRepresentable>(
         _ title: String, _ options: [T], selected: T, label: String, set: @escaping (T) -> Void
-    ) -> some View where T: RawRepresentable, T.RawValue == String {
+    ) -> some View where T.RawValue == String {
         Menu {
             ForEach(options) { option in
                 Button {

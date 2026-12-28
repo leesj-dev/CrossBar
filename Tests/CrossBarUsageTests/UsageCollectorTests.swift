@@ -70,7 +70,7 @@ final class UsageCollectorTests: XCTestCase {
             Event(id: 0xab, harness: "codex", timestamp: hour, session: rollout, cost: 0.5),
             Event(id: 2, harness: "codex", timestamp: hour + 60_000, session: rollout),
             Event(id: 3, harness: "codex", timestamp: hour + 3_600_000, session: rollout, cost: 0),
-            Event(id: 4, harness: "aside", timestamp: hour, session: "x", cost: 9),
+            Event(id: 4, harness: "aside", timestamp: hour, session: "x", cost: 9)
         ]))
         let report = try await UsageCollector(engine: engine(script)).collect(timeZone: utc)
         XCTAssertEqual(report.skipped, 2)
@@ -97,12 +97,12 @@ final class UsageCollectorTests: XCTestCase {
             Event(id: 3, harness: "claude", timestamp: (step + 600) * 1000, session: "s", cost: 1),
             Event(id: 4, harness: "claude", timestamp: (step + 1_200) * 1000, session: "s", cost: 0),
             Event(id: 5, harness: "codex", timestamp: step * 1000, session: "s"),
-            Event(id: 6, harness: "codex", timestamp: (step - 32 * 86_400) * 1000, session: "s", cost: 2),
+            Event(id: 6, harness: "codex", timestamp: (step - 32 * 86_400) * 1000, session: "s", cost: 2)
         ]))
         let report = try await UsageCollector(engine: engine(script)).collect(timeZone: utc, includeEvents: false)
         XCTAssertEqual(report.tenMinuteCosts, ["claude": [step: 0.75, step + 600: 1]])
         XCTAssertEqual(report.lastUse, [
-            .claude: Date(timeIntervalSince1970: TimeInterval(step + 1_200)), .codex: Date(timeIntervalSince1970: TimeInterval(step)),
+            .claude: Date(timeIntervalSince1970: TimeInterval(step + 1_200)), .codex: Date(timeIntervalSince1970: TimeInterval(step))
         ])
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains("tenMinute"))
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains("lastUse"))

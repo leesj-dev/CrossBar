@@ -21,7 +21,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
         let lines = try OpenCodeUsageMapper.meterLines(body: sampleBody)
         XCTAssertEqual(lines.map(\.label), ["Session", "Weekly", "Monthly"])
 
-        guard case let .progress(_, sessionUsed, sessionLimit, sessionFormat, sessionReset, sessionPeriod) = lines[0] else {
+        guard case .progress(_, let sessionUsed, let sessionLimit, let sessionFormat, let sessionReset, let sessionPeriod) = lines[0] else {
             return XCTFail("session is not a progress line")
         }
         XCTAssertEqual(sessionUsed, 12)
@@ -30,7 +30,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
         XCTAssertEqual(sessionReset, CrossBarISO8601.date(from: "2026-07-12T13:30:00.662Z"))
         XCTAssertEqual(sessionPeriod, MetricPeriod.sessionMs)
 
-        guard case let .progress(_, weeklyUsed, _, weeklyFormat, weeklyReset, weeklyPeriod) = lines[1] else {
+        guard case .progress(_, let weeklyUsed, _, let weeklyFormat, let weeklyReset, let weeklyPeriod) = lines[1] else {
             return XCTFail("weekly is not a progress line")
         }
         XCTAssertEqual(weeklyUsed, 8)
@@ -38,7 +38,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
         XCTAssertEqual(weeklyReset, CrossBarISO8601.date(from: "2026-07-13T00:00:00.662Z"))
         XCTAssertEqual(weeklyPeriod, MetricPeriod.weekMs)
 
-        guard case let .progress(_, monthlyUsed, _, monthlyFormat, _, monthlyPeriod) = lines[2] else {
+        guard case .progress(_, let monthlyUsed, _, let monthlyFormat, _, let monthlyPeriod) = lines[2] else {
             return XCTFail("monthly is not a progress line")
         }
         XCTAssertEqual(monthlyUsed, 100)
@@ -55,7 +55,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
             ]
         ]
         let lines = try OpenCodeUsageMapper.meterLines(body: body)
-        guard case let .progress(_, used, limit, format, _, _) = lines[0] else {
+        guard case .progress(_, let used, let limit, let format, _, _) = lines[0] else {
             return XCTFail("session is not a progress line")
         }
         XCTAssertEqual(used, 0)
@@ -77,7 +77,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
             ]
         ]
         let lines = try OpenCodeUsageMapper.meterLines(body: body, capturedAt: capturedAt)
-        guard case let .progress(_, used, _, _, resetsAt, _) = lines[0] else {
+        guard case .progress(_, let used, _, _, let resetsAt, _) = lines[0] else {
             return XCTFail("session is not a progress line")
         }
         XCTAssertEqual(used, 0)
@@ -97,7 +97,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
                 ]
             ]
             let lines = try OpenCodeUsageMapper.meterLines(body: body, capturedAt: capturedAt)
-            guard case let .progress(_, used, _, _, resetsAt, _) = lines[0] else {
+            guard case .progress(_, let used, _, _, let resetsAt, _) = lines[0] else {
                 return XCTFail("session is not a progress line")
             }
             XCTAssertEqual(used, 0)
@@ -119,7 +119,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
                 ]
             ]
             let lines = try OpenCodeUsageMapper.meterLines(body: body, capturedAt: capturedAt)
-            guard case let .progress(_, _, _, _, resetsAt, _) = lines[0] else {
+            guard case .progress(_, _, _, _, let resetsAt, _) = lines[0] else {
                 XCTFail("session is not a progress line")
                 return nil
             }
@@ -152,7 +152,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
             response,
             capturedAt: serverDate.addingTimeInterval(2 * 60)
         )
-        guard case let .progress(_, _, _, _, resetsAt, _) = lines[0] else {
+        guard case .progress(_, _, _, _, let resetsAt, _) = lines[0] else {
             return XCTFail("session is not a progress line")
         }
         XCTAssertNil(resetsAt)
@@ -172,7 +172,7 @@ final class OpenCodeUsageMapperTests: XCTestCase {
         for headers in [[:], ["date": "not-an-http-date"]] {
             let response = HTTPResponse(statusCode: 200, headers: headers, body: data)
             let lines = try OpenCodeUsageMapper.meterLines(response, capturedAt: capturedAt)
-            guard case let .progress(_, _, _, _, resetsAt, _) = lines[0] else {
+            guard case .progress(_, _, _, _, let resetsAt, _) = lines[0] else {
                 return XCTFail("session is not a progress line")
             }
             XCTAssertNil(resetsAt)
@@ -191,8 +191,8 @@ final class OpenCodeUsageMapperTests: XCTestCase {
             ]
         ]
         let lines = try OpenCodeUsageMapper.meterLines(body: body, capturedAt: capturedAt)
-        guard case let .progress(_, _, _, _, weekly, _) = lines[1],
-              case let .progress(_, _, _, _, monthly, _) = lines[2] else {
+        guard case .progress(_, _, _, _, let weekly, _) = lines[1],
+              case .progress(_, _, _, _, let monthly, _) = lines[2] else {
             return XCTFail("expected progress lines")
         }
         XCTAssertEqual(weekly, weeklyReset)
@@ -230,8 +230,8 @@ final class OpenCodeUsageMapperTests: XCTestCase {
             ]
         ]
         let lines = try OpenCodeUsageMapper.meterLines(body: body)
-        guard case let .progress(_, rolling, _, _, _, _) = lines[0],
-              case let .progress(_, weekly, _, _, _, _) = lines[1] else {
+        guard case .progress(_, let rolling, _, _, _, _) = lines[0],
+              case .progress(_, let weekly, _, _, _, _) = lines[1] else {
             return XCTFail("expected progress lines")
         }
         XCTAssertEqual(rolling, 100)

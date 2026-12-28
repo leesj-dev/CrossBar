@@ -6,9 +6,7 @@ import { m } from "./strings.js";
 
 /** "Claude", "Claude Desktop and Claude CLI", "Claude Desktop, Claude CLI and Codex" */
 function list(names: string[]): string {
-  return names.length < 2
-    ? names.join("")
-    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 /** The apps that use each account, as one text by account id. With several Macs it says on which. */

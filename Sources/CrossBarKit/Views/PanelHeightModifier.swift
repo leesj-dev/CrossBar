@@ -1,5 +1,5 @@
-import SwiftUI
 import os
+import SwiftUI
 
 /// Built as a `GeometryEffect` rather than a plain `ViewModifier`: a custom
 /// `ViewModifier` that implements `body` is inferred `@MainActor` (because `ViewModifier.body` is), which

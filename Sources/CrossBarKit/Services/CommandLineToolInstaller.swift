@@ -48,7 +48,7 @@ final class CommandLineToolInstaller {
                 destinationPath: destination
             )
         }
-        self.status = initialStatus ?? Self.currentStatus(
+        status = initialStatus ?? Self.currentStatus(
             sourcePath: sourcePath,
             destinationPath: destinationPath,
             fileManager: fileManager
@@ -73,8 +73,8 @@ final class CommandLineToolInstaller {
     func refreshStatusInBackground() {
         generation += 1
         let expected = generation
-        let sourcePath = self.sourcePath
-        let destinationPath = self.destinationPath
+        let sourcePath = sourcePath
+        let destinationPath = destinationPath
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
             let updated = await Task.detached(priority: .userInitiated) {
@@ -84,8 +84,8 @@ final class CommandLineToolInstaller {
                     fileManager: FileManager()
                 )
             }.value
-            guard !Task.isCancelled, let self, self.generation == expected else { return }
-            if updated != self.status { self.status = updated }
+            guard !Task.isCancelled, let self, generation == expected else { return }
+            if updated != status { status = updated }
         }
     }
 

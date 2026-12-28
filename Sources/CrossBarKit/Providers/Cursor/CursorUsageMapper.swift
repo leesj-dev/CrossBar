@@ -63,11 +63,10 @@ enum CursorUsageMapper {
 
         let reset = (usage["nextResetTimestampUtc"] as? String).flatMap(CrossBarISO8601.date(from:))
         let start = (usage["currentPeriodStart"] as? String).flatMap(CrossBarISO8601.date(from:))
-        let periodDurationMs: Int
-        if let start, let reset, reset > start {
-            periodDurationMs = Int(reset.timeIntervalSince(start) * 1000)
+        let periodDurationMs: Int = if let start, let reset, reset > start {
+            Int(reset.timeIntervalSince(start) * 1000)
         } else {
-            periodDurationMs = MetricPeriod.weekMs
+            MetricPeriod.weekMs
         }
 
         return .percent("Grok Bot usage", ProviderParse.clampPercent(percent), resetsAt: reset, periodMs: periodDurationMs)
@@ -113,7 +112,7 @@ enum CursorUsageMapper {
         let spendLimitUsage = usage["spendLimitUsage"] as? [String: Any]
         let isTeamAccount = normalizedPlan == "team" || facts.isTeamByShape
 
-        if isTeamAccount && facts.hasModelPools {
+        if isTeamAccount, facts.hasModelPools {
             // Modern Teams seats still report the old $20 allowance. Structured pool data wins;
             // never synthesize a total from stale dollars when Cursor omits totalPercentUsed.
             if let percent = facts.totalPercentUsed {
@@ -182,7 +181,7 @@ enum CursorUsageMapper {
                     values: [MetricValue(number: ProviderParse.centsToDollars(spent), kind: .dollars)]
                 ))
             }
-            if individualLimit == nil && facts.isTeamByShape && (limit > 0 || spent > 0) {
+            if individualLimit == nil, facts.isTeamByShape, limit > 0 || spent > 0 {
                 lineTitles["On-demand"] = "Team Spend"
             }
         }
@@ -208,17 +207,17 @@ enum CursorUsageMapper {
 
         let normalizedPlan = planName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
 
-        if facts.planUsageUnusable && !facts.hasTotalUsagePercent && normalizedPlan == "enterprise" {
+        if facts.planUsageUnusable, !facts.hasTotalUsagePercent, normalizedPlan == "enterprise" {
             return (true, "Enterprise usage data unavailable. Try again later.")
         }
-        if facts.planUsageUnusable && !facts.hasTotalUsagePercent && normalizedPlan == "team" {
+        if facts.planUsageUnusable, !facts.hasTotalUsagePercent, normalizedPlan == "team" {
             return (true, "Team request-based usage data unavailable. Try again later.")
         }
-        if facts.planUsageUnusable && !facts.hasTotalUsagePercent && normalizedPlan.isEmpty && planName == nil {
+        if facts.planUsageUnusable, !facts.hasTotalUsagePercent, normalizedPlan.isEmpty, planName == nil {
             return (true, "Grok Build request-based usage data unavailable. Try again later.")
         }
 
-        if facts.isTeamByShape && facts.planUsageLimitMissing && !facts.hasModelPools {
+        if facts.isTeamByShape, facts.planUsageLimitMissing, !facts.hasModelPools {
             return (true, "Grok Build request-based usage data unavailable. Try again later.")
         }
 

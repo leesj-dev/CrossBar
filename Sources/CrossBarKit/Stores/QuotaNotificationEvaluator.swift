@@ -53,10 +53,10 @@ final class QuotaNotificationEvaluator {
                 }
             }
             let held = PaceNotificationLogic.carriedOver(previous, resetsAt: data.resetsAt, now: now)
-            if result.fire.contains(where: \.isPace) && !paceDelivered {
+            if result.fire.contains(where: \.isPace), !paceDelivered {
                 next.previousBucket = held.previousBucket
             }
-            if result.fire.contains(where: \.isLevel) && !levelDelivered {
+            if result.fire.contains(where: \.isLevel), !levelDelivered {
                 next.previousSeverity = held.previousSeverity
             }
             if !result.fire.isEmpty {

@@ -4,10 +4,10 @@ import SwiftUI
 extension View {
     /// SwiftUI does not expose the backing `NSPopover.animates` flag, so reduced motion crosses the
     /// AppKit boundary only for presentation. The normal path stays on SwiftUI's standard popover.
-    func motionAwareHoverPopover<PopoverContent: View>(
+    func motionAwareHoverPopover(
         isPresented: Binding<Bool>,
         reduceAnimations: Bool,
-        @ViewBuilder content: @escaping () -> PopoverContent
+        @ViewBuilder content: @escaping () -> some View
     ) -> some View {
         modifier(MotionAwareHoverPopoverModifier(
             isPresented: isPresented,
@@ -22,7 +22,6 @@ private struct MotionAwareHoverPopoverModifier<PopoverContent: View>: ViewModifi
     let reduceAnimations: Bool
     @ViewBuilder let popoverContent: () -> PopoverContent
 
-    @ViewBuilder
     func body(content: Content) -> some View {
         if reduceAnimations {
             content.background {
@@ -88,7 +87,7 @@ final class ReducedMotionPopoverController: NSObject, NSPopoverDelegate {
 
     init(isPresented: Binding<Bool>) {
         self.isPresented = isPresented
-        self.popover = NSPopover()
+        popover = NSPopover()
         super.init()
         popover.animates = false
         popover.behavior = .transient

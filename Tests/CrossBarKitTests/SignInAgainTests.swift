@@ -25,7 +25,7 @@ final class SignInAgainTests: XCTestCase {
         do {
             try await container.replaceCredential(refused, for: account.cardID)
             XCTFail("Replacement reported success for the provider-rejected access and refresh tokens.")
-        } catch { }
+        } catch {}
         XCTAssertTrue(try vault.load(account.id) == old, "A rejected candidate overwrote the working login.")
     }
 
@@ -66,7 +66,7 @@ final class SignInAgainTests: XCTestCase {
             if request.url == CodexLogin.tokenURL {
                 await grant.hold()
                 return .init(statusCode: 200, headers: [:],
-                    body: Data(#"{"access_token":"rotated-old","refresh_token":"rotated-old-r","expires_in":7200}"#.utf8))
+                             body: Data(#"{"access_token":"rotated-old","refresh_token":"rotated-old-r","expires_in":7200}"#.utf8))
             }
             return Self.usage(request)
         }
@@ -94,12 +94,12 @@ final class SignInAgainTests: XCTestCase {
         let http = RoutingHTTPClient { request in
             switch request.url {
             case CursorUsageClient.refreshURL:
-                return .init(statusCode: 200, headers: [:], body: Data(#"{"access_token":"legacy-rotation"}"#.utf8))
+                .init(statusCode: 200, headers: [:], body: Data(#"{"access_token":"legacy-rotation"}"#.utf8))
             case CursorUsageClient.usageURL:
-                return .init(statusCode: 200, headers: [:], body: Data(#"{"billingCycleEnd":"1764547200000","billingCycleStart":"1761955200000","enabled":true,"planUsage":{"limit":2000,"remaining":1500,"totalPercentUsed":25}}"#.utf8))
+                .init(statusCode: 200, headers: [:], body: Data(#"{"billingCycleEnd":"1764547200000","billingCycleStart":"1761955200000","enabled":true,"planUsage":{"limit":2000,"remaining":1500,"totalPercentUsed":25}}"#.utf8))
             case CursorUsageClient.planURL:
-                return .init(statusCode: 200, headers: [:], body: Data(#"{"planInfo":{"planName":"Pro"}}"#.utf8))
-            default: return .init(statusCode: 404, headers: [:], body: Data("{}".utf8))
+                .init(statusCode: 200, headers: [:], body: Data(#"{"planInfo":{"planName":"Pro"}}"#.utf8))
+            default: .init(statusCode: 404, headers: [:], body: Data("{}".utf8))
             }
         }
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
@@ -178,7 +178,7 @@ final class SignInAgainClaudeTests: XCTestCase {
         let account = accounts.add(kind: .claude, label: "Work", credential: login(token: "old", identity: identity))
         let limited = TestSwitch(false)
         let http = RoutingHTTPClient { _ in
-            if limited.value { return HTTPResponse(statusCode: 429, headers: ["retry-after":"3600"], body: Data()) }
+            if limited.value { return HTTPResponse(statusCode: 429, headers: ["retry-after": "3600"], body: Data()) }
             return Self.successfulUsage()
         }
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
@@ -319,6 +319,4 @@ private final class SlowCursorWriteVault: CredentialVault, @unchecked Sendable {
     func delete(_ id: UUID) throws { try inner.delete(id) }
 }
 
-extension SignInAgainRaceTests {
-}
-
+extension SignInAgainRaceTests {}

@@ -49,7 +49,7 @@ final class AddAccountSheetTests: QuietWindowTestCase {
         let store = AccountStore(defaults: isolatedDefaults(), vault: InMemoryCredentialVault())
         let url = try XCTUnwrap(URL(string: "https://example.com/authorize"))
         let steps: [(provider: ProviderKind, prompt: LoginPrompt, masked: Bool)] = [
-            (.claude, .browser(url, acceptsPastedCode: true), false),
+            (.claude, .browser(url, acceptsPastedCode: true), false)
         ]
         for (provider, prompt, masked) in steps {
             let flow = AddAccountFlow(store: store, openURL: { _ in }) { _, _, _, _ in SlowLogin(prompt: prompt) }

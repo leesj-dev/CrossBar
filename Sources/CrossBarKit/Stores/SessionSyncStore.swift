@@ -109,8 +109,8 @@ final class SessionSyncStore {
         debounceTask = Task { [weak self, debounce] in
             try? await Task.sleep(for: debounce)
             guard !Task.isCancelled, let self else { return }
-            self.debounceTask = nil
-            await self.runNow()
+            debounceTask = nil
+            await runNow()
         }
     }
 
@@ -120,8 +120,8 @@ final class SessionSyncStore {
         markTask = Task { [weak self, debounce] in
             try? await Task.sleep(for: debounce)
             guard !Task.isCancelled, let self else { return }
-            self.markTask = nil
-            if await self.engine.noteAcknowledgements() { await self.runNow() }
+            markTask = nil
+            if await engine.noteAcknowledgements() { await runNow() }
         }
     }
 

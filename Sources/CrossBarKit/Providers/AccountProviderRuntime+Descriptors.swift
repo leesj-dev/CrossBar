@@ -55,7 +55,7 @@ extension AccountProviderRuntime {
                               periodDurationMs: CursorUsageMapper.billingPeriodMs)
                     .exportingLimit("requests", unit: "requests"),
                 .values(key: "credits", provider: provider, title: "Credits", valueWord: "left")
-                    .exportingLimit("credits", kind: .balance, unit: "usd", source: .value(kind: .dollars)),
+                    .exportingLimit("credits", kind: .balance, unit: "usd", source: .value(kind: .dollars))
             ]
         case .amp:
             [
@@ -123,7 +123,7 @@ extension AccountProviderRuntime {
                 .percent(key: "monthly", provider: provider, title: "Monthly")
                     .exportingLimit("monthly", unit: "percent"),
                 .values(key: "purchasedCredits", provider: provider, title: "Extra Usage", metricLabel: "Purchased Credits", valueWord: "left")
-                    .exportingLimit("purchasedCredits", kind: .balance, unit: "usd", source: .value(kind: .dollars)),
+                    .exportingLimit("purchasedCredits", kind: .balance, unit: "usd", source: .value(kind: .dollars))
             ]
         case .opencodeGo:
             [

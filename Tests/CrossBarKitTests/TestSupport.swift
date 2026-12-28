@@ -1,11 +1,11 @@
+import AppKit
 import CrossBarSeats
 import CrossBarSessions
 import CrossBarUsage
-import AppKit
+import os
 import SwiftUI
 import Vision
 import XCTest
-import os
 @testable import CrossBarKit
 
 /// List prices per MTok for the models the usage tests name; nil for any other.
@@ -110,7 +110,7 @@ final class StubRuntime: ProviderRuntime {
 
     init(provider: Provider, descriptors: [WidgetDescriptor], answer: @escaping @MainActor (Int) -> Result<ProviderSnapshot, RefreshFailure>) {
         self.provider = provider
-        self.widgetDescriptors = descriptors
+        widgetDescriptors = descriptors
         self.answer = answer
     }
 
@@ -146,7 +146,7 @@ final class HangingProviderRuntime: ProviderRuntime {
 
     init(provider: Provider, descriptors: [WidgetDescriptor]) {
         self.provider = provider
-        self.widgetDescriptors = descriptors
+        widgetDescriptors = descriptors
     }
 
     func refresh() async -> Result<ProviderSnapshot, RefreshFailure> {

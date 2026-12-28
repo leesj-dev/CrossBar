@@ -301,10 +301,10 @@ final class HubArchiveTests: XCTestCase {
 
     func testAPageLooksAsEarlierVersionsWriteIt() throws {
         let page = """
-            {"phone":true,"macs":[{"id":"\(studio)","name":"Studio","named_at":5,"token_hash":"ab","created_at":1,"last_seen_at":2}],
-             "samples":[["claude:a","weekly","\(studio)",10,42.5,100.0,null,604800,null]],
-             "usage":[["\(studio)",20000,[["new tool",1.5,18446744073709551615,null,true,{"a":"/"}]]],["x",1,[]]],"next":null}
-            """
+        {"phone":true,"macs":[{"id":"\(studio)","name":"Studio","named_at":5,"token_hash":"ab","created_at":1,"last_seen_at":2}],
+         "samples":[["claude:a","weekly","\(studio)",10,42.5,100.0,null,604800,null]],
+         "usage":[["\(studio)",20000,[["new tool",1.5,18446744073709551615,null,true,{"a":"/"}]]],["x",1,[]]],"next":null}
+        """
         let archive = try decode(page)
         XCTAssertEqual(archive.samples.first?.sample, Sample(fetchedAt: 10, used: 42.5, limit: 100, windowSeconds: 604800))
         XCTAssertEqual(archive.usage.map(\.parts), [#"[["new tool",1.5,18446744073709551615,null,true,{"a":"/"}]]"#, "[]"])

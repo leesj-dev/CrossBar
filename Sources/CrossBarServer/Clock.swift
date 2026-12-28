@@ -144,8 +144,8 @@ enum Clock {
         }
 
         guard let year = number(4), take("-") != nil, let month = number(2), take("-") != nil, let day = number(2),
-            take("Tt ") != nil, let hour = number(2), take(":") != nil, let minute = number(2), take(":") != nil,
-            let second = number(2)
+              take("Tt ") != nil, let hour = number(2), take(":") != nil, let minute = number(2), take(":") != nil,
+              let second = number(2)
         else { return nil }
         guard (1...12).contains(month), day >= 1, hour < 24, minute < 60, second <= 60 else { return nil }
         let date = days(year: year, month: month, day: day)

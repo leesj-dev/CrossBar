@@ -19,7 +19,7 @@ final class AccountSkeletonTests: XCTestCase {
         let groups = [
             ProviderMetrics(provider: personal, metrics: [session, weekly]),
             ProviderMetrics(provider: chatGPT, metrics: [codex]),
-            ProviderMetrics(provider: work, metrics: [broken]),
+            ProviderMetrics(provider: work, metrics: [broken])
         ]
         _ = await store.refresh(providerID: work.id, force: true)
         func skeletons() -> [[String]] { store.accounts(in: groups).map(\.waitingMetricIDs) }

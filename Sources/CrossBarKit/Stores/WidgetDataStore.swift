@@ -76,26 +76,26 @@ final class WidgetDataStore {
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = Date.init,
         providerRefreshTimeout: TimeInterval = WidgetDataStore.defaultProviderRefreshTimeout,
-        offlineRetryDelays: [TimeInterval] = RefreshSetting.offlineRetryDelays,
+        offlineRetryDelays: [TimeInterval] = RefreshSetting.offlineRetryDelays
     ) {
         precondition(providerRefreshTimeout > 0)
         self.registry = registry
-        self.providersByID = Dictionary(uniqueKeysWithValues: providers.map { ($0.provider.id, $0) })
+        providersByID = Dictionary(uniqueKeysWithValues: providers.map { ($0.provider.id, $0) })
         self.cache = cache
         self.defaults = defaults
         self.now = now
         self.providerRefreshTimeout = providerRefreshTimeout
         self.offlineRetryDelays = offlineRetryDelays
-        self.meterStyle = defaults.enumValue(forKey: Self.meterStyleKey, default: .remaining)
-        self.resetDisplayMode = defaults.enumValue(forKey: Self.resetDisplayModeKey, default: .relative)
-        self.menuBarHiddenAccountIDs = Set(defaults.stringArray(forKey: Self.menuBarHiddenAccountsKey) ?? [])
-        self.menuBarMergesSameKind = defaults.object(forKey: Self.menuBarMergesKey) as? Bool ?? false
-        self.priorityLimits = PriorityLimits(
+        meterStyle = defaults.enumValue(forKey: Self.meterStyleKey, default: .remaining)
+        resetDisplayMode = defaults.enumValue(forKey: Self.resetDisplayModeKey, default: .relative)
+        menuBarHiddenAccountIDs = Set(defaults.stringArray(forKey: Self.menuBarHiddenAccountsKey) ?? [])
+        menuBarMergesSameKind = defaults.object(forKey: Self.menuBarMergesKey) as? Bool ?? false
+        priorityLimits = PriorityLimits(
             warning: defaults.object(forKey: Self.priorityWarningKey) as? Int ?? PriorityLimits.standard.warning,
             critical: defaults.object(forKey: Self.priorityCriticalKey) as? Int ?? PriorityLimits.standard.critical
         )
-        self.showsPaceMarks = defaults.object(forKey: Self.paceMarksKey) as? Bool ?? false
-        self.snapshots = cache.load(for: registry.providers)
+        showsPaceMarks = defaults.object(forKey: Self.paceMarksKey) as? Bool ?? false
+        snapshots = cache.load(for: registry.providers)
         for (id, snapshot) in snapshots { providersByID[id]?.restore(snapshot) }
     }
 
@@ -159,7 +159,6 @@ final class WidgetDataStore {
         }
         return outcomes
     }
-
 
     enum RefreshOutcome: Sendable { case refreshed, failed, cacheHit, skipped, backedOff }
 
@@ -404,5 +403,4 @@ final class WidgetDataStore {
             return data
         }
     }
-
 }

@@ -1,5 +1,5 @@
-import Foundation
 import CrossBarKit
+import Foundation
 
 struct AppBundleLocator: Sendable {
     let bundleIdentifier: String

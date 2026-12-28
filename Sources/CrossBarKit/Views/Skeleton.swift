@@ -11,7 +11,6 @@ private struct Shimmer: ViewModifier {
     @Environment(\.reduceAnimations) private var reduceAnimations
     @State private var progress: CGFloat = 0
 
-    @ViewBuilder
     func body(content: Content) -> some View {
         if reduceAnimations {
             content
@@ -24,7 +23,7 @@ private struct Shimmer: ViewModifier {
                             stops: [
                                 .init(color: .black, location: 0.35),
                                 .init(color: .black.opacity(0.4), location: 0.5),
-                                .init(color: .black, location: 0.65),
+                                .init(color: .black, location: 0.65)
                             ],
                             startPoint: .leading, endPoint: .trailing
                         )

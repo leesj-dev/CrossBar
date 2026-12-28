@@ -1,8 +1,8 @@
 import AppKit
 import CoreImage
+import CrossBarServer
 import SwiftUI
 import XCTest
-import CrossBarServer
 @testable import CrossBarKit
 @testable import CrossBarLink
 

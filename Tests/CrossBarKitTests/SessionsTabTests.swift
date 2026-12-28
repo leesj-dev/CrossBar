@@ -42,10 +42,10 @@ final class SessionsTabTests: QuietWindowTestCase {
 
     private func syncStore(gate: PassGate? = nil) -> SessionSyncStore {
         SessionSyncStore(engine: SessionSyncEngine(paths: paths, isClaudeRunning: {
-                             await gate?.enter()
-                             return false
-                         }),
-                         sessionsRoot: paths.sessionsRoot, interval: .seconds(3600))
+            await gate?.enter()
+            return false
+        }),
+        sessionsRoot: paths.sessionsRoot, interval: .seconds(3600))
     }
 
     private func sid(_ n: Int) -> String {
@@ -106,7 +106,7 @@ final class SessionsTabTests: QuietWindowTestCase {
 
     private func press(_ node: NSObject) { node.perform(NSSelectorFromString("accessibilityPerformPress")) }
 
-    private func render<V: View>(_ view: V, list: SessionListStore? = nil, sync: SessionSyncStore? = nil) -> NSView {
+    private func render(_ view: some View, list: SessionListStore? = nil, sync: SessionSyncStore? = nil) -> NSView {
         let environment = view
             .environment(\.sessionActions, recorder.actions)
             .environment(list)
@@ -155,7 +155,7 @@ final class SessionsTabTests: QuietWindowTestCase {
             SessionSummary(id: "2", tool: .claudeCode, sessionID: "s2", title: "CC 1",
                            projectPath: "/Users/dev/Code/CrossBar", lastActivity: now.addingTimeInterval(-60), isRunning: false),
             SessionSummary(id: "3", tool: .codex, sessionID: "s3", title: "CX 1",
-                           projectPath: "/Users/dev/Code/JBL", lastActivity: now.addingTimeInterval(-120), isRunning: false),
+                           projectPath: "/Users/dev/Code/JBL", lastActivity: now.addingTimeInterval(-120), isRunning: false)
         ]
         let folderNames = SessionFolderNamer.shortNames(for: sessions.map(\.projectPath))
 

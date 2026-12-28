@@ -81,9 +81,9 @@ struct WidgetData: Hashable {
 
     private func roundedAtDisplayPrecision(_ value: Double) -> Double {
         switch kind {
-        case .percent: return value.rounded()
-        case .count: return (value * 10).rounded() / 10
-        case .dollars: return (value * 100).rounded() / 100
+        case .percent: value.rounded()
+        case .count: (value * 10).rounded() / 10
+        case .dollars: (value * 100).rounded() / 100
         }
     }
 

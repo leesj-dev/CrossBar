@@ -180,7 +180,9 @@ describe("LimitsCard", () => {
 
   it("says why an account has no new readings", () => {
     render(LimitsCard, {
-      provider: cardFor([account("claude:a", "Work", {}, { problem: "Sign in again to read usage." })]),
+      provider: cardFor([
+        account("claude:a", "Work", {}, { problem: "Sign in again to read usage." }),
+      ]),
     });
     expect(screen.getByText("Sign in again to read usage.")).toBeTruthy();
   });
@@ -189,7 +191,8 @@ describe("LimitsCard", () => {
     const usedBy = new Map([["claude:a", "Claude Desktop and Claude CLI"]]);
     const work = account("claude:a", "Work", { session: session(95, 1) });
     const home = account("claude:b", "Home", { session: session(10, 3) });
-    const marks = () => screen.queryAllByRole("img", { name: "Used by Claude Desktop and Claude CLI" });
+    const marks = () =>
+      screen.queryAllByRole("img", { name: "Used by Claude Desktop and Claude CLI" });
 
     it("is marked where the provider has several", () => {
       render(LimitsCard, { provider: cardFor([work, home]), usedBy });

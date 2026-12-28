@@ -31,9 +31,7 @@
   let apps = $derived(mac.apps.filter((app) => app.presence !== "unused" || showsUnused));
 
   function isChanging(app: MacApp): boolean {
-    return (
-      app.changing_to !== undefined || (changing?.mac === mac.id && changing.app === app.app)
-    );
+    return app.changing_to !== undefined || (changing?.mac === mac.id && changing.app === app.app);
   }
 
   function inUse(app: MacApp): string {
@@ -44,7 +42,9 @@
 
 {#snippet content(app: MacApp, account: AppAccount)}
   {@const detail = accountDetail(app, account, left.get(account.account_id))}
-  <span class="check">{#if account.in_use}<Icon name="check" size={14} />{/if}</span>
+  <span class="check">
+    {#if account.in_use}<Icon name="check" size={14} />{/if}
+  </span>
   <span class="text">
     <span class="name">{account.name}</span>
     {#if detail}<span class="detail num">{detail}</span>{/if}

@@ -154,7 +154,7 @@ final class UsageTests: XCTestCase {
             #"{"days":[],"all_days":[9223372036854775808]}"#, #"{"days":[[1,[1e999]]],"all_days":[]}"#,
             #"{"days":[[1,[01]]],"all_days":[]}"#, #"{"days":[[1,["\ud800"]]],"all_days":[]}"#,
             "{\"days\":[[1,[\"\n\"]]],\"all_days\":[]}", #"{"days":[[1,[nul]]],"all_days":[]}"#, #"{"days":[[1,["a"#,
-            #"{"days":[[1,\#(deep)"#,
+            #"{"days":[[1,\#(deep)"#
         ] {
             XCTAssertThrowsError(try StoredUsage(body: Data(body.utf8)), String(body.prefix(80))) {
                 XCTAssertEqual($0 as? Failure, .badRequest, String(body.prefix(80)))

@@ -141,7 +141,7 @@ final class StatusItemController: NSObject {
             height: PanelHeightController.defaultHeight
         ))
         self.panel = panel
-        self.heightController = PanelHeightController(
+        heightController = PanelHeightController(
             panel: panel,
             currentScreen: { container.popover.screen },
             currentTab: { container.popover.dashboardTab }
@@ -308,5 +308,4 @@ final class StatusItemController: NSObject {
         statusItem.button?.highlight(false)
         heightController.finishClosing()
     }
-
 }

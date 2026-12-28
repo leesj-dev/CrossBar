@@ -310,7 +310,9 @@ describe("accounts", () => {
     await fireEvent.click(await row("Claude Desktop Work"));
     const personal = () => screen.getByRole("button", { name: "Personal Reopens Claude Desktop" });
     await fireEvent.click(personal());
-    const dialog = await screen.findByRole("dialog", { name: "Change Claude Desktop to Personal?" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Change Claude Desktop to Personal?",
+    });
     await fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.count("PUT changes")).toBe(1);
@@ -353,7 +355,10 @@ describe("accounts", () => {
   describe("of several Macs", () => {
     const both = (extra: object = {}) => {
       const { can_change, macs } = appsAnswer();
-      return { can_change, macs: [...macs, { ...macs[0]!, id: "mac-2", name: "Mac mini", ...extra }] };
+      return {
+        can_change,
+        macs: [...macs, { ...macs[0]!, id: "mac-2", name: "Mac mini", ...extra }],
+      };
     };
     const region = (name: string) => screen.findByRole("region", { name });
 
@@ -373,7 +378,9 @@ describe("accounts", () => {
       const mini = within(await region("Mac mini"));
       await fireEvent.click(mini.getByRole("button", { name: "Claude Desktop Work" }));
       await fireEvent.click(mini.getByRole("button", { name: "Personal Reopens Claude Desktop" }));
-      expect(await screen.findByText("On Mac mini: Claude Desktop will quit and reopen.")).toBeTruthy();
+      expect(
+        await screen.findByText("On Mac mini: Claude Desktop will quit and reopen."),
+      ).toBeTruthy();
       expect(server.requests.findLast(({ name }) => name === "PUT changes")!.body).toMatchObject({
         mac: "mac-2",
       });

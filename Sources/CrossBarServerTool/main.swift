@@ -15,9 +15,9 @@ private enum ExitCode {
 }
 
 private let help = """
-    usage: crossbar-server run --data-dir <folder> [--page <folder>]
-           crossbar-server --version
-    """
+usage: crossbar-server run --data-dir <folder> [--page <folder>]
+       crossbar-server --version
+"""
 
 /// Without its end. A page of a hub's history has about 1 MiB.
 private let longestLine = 4 << 20

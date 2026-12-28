@@ -1,5 +1,5 @@
-import CryptoKit
 @_exported import CrossBarMessages
+import CryptoKit
 import Foundation
 
 extension AccountKey {
@@ -89,12 +89,12 @@ public protocol SeatAdapter: Sendable {
     /// screen only: it must not reach a report, the settings or a log. Only reads.
     func address(of account: AccountKey) async -> String?
 
-    // Apps that sign in on a screen of their own
+    /// Apps that sign in on a screen of their own
     /// Opens the app signed out, with its sign-in saved first: the app's own Log Out would end that one on the
     /// server, and its copy with it.
     func beginSignIn(_ account: AccountKey) async throws
 
-    // Apps that sign in through the browser
+    /// Apps that sign in through the browser
     /// Refuses what `adopt` would refuse, before anybody goes to the browser, and saves the current sign-in.
     func prepareSignIn(_ account: AccountKey) async throws
     /// Puts a new sign-in in place, as a change does. It can be the account's that is in use. Unless `mayQuit`,
@@ -124,7 +124,7 @@ extension SeatApp {
     }
 }
 
-// Shown under the app's row, so these don't name the app.
+/// Shown under the app's row, so these don't name the app.
 extension SeatError {
     static let damagedCopy = SeatError("The saved sign-in is damaged. Sign in again.")
     static let noCopy = SeatError("You haven't signed in to this account.")

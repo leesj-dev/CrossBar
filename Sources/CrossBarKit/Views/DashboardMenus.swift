@@ -22,7 +22,7 @@ enum DashboardMenus {
         [
             [DashboardMenuItem(title: "Refresh", command: .refresh(family.accountIDs))],
             [DashboardMenuItem(title: "Manage Accounts…", command: .manageAccounts)],
-            links(family.provider),
+            links(family.provider)
         ].filter { !$0.isEmpty }
     }
 
@@ -40,9 +40,9 @@ enum DashboardMenus {
             [
                 DashboardMenuItem(title: "Refresh", command: .refresh([account.id])),
                 DashboardMenuItem(title: "Rename", command: .rename(account.id)),
-                DashboardMenuItem(title: "Edit Account…", command: .editAccount(account.id)),
+                DashboardMenuItem(title: "Edit Account…", command: .editAccount(account.id))
             ],
-            account.provider.organizationBillingPage.map { [DashboardMenuItem(title: "Organization Billing", command: .open($0))] } ?? [],
+            account.provider.organizationBillingPage.map { [DashboardMenuItem(title: "Organization Billing", command: .open($0))] } ?? []
         ].filter { !$0.isEmpty }
     }
 }

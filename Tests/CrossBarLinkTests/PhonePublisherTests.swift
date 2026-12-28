@@ -173,11 +173,11 @@ final class PhonePublisherTests: XCTestCase {
 
     func testPortsInUseAreNeverChosen() throws {
         let text = """
-            {"TCP":{"443":{"HTTPS":true},"8443":{"TCPForward":"127.0.0.1:1"}},
-             "Web":{"test-mac.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}},"test-mac.example.ts.net:8446":{"Handlers":{"/":{"Path":"/x"}}}},
-             "AllowFunnel":{"test-mac.example.ts.net:8445":true},
-             "Foreground":{"abc":{"TCP":{"8444":{"HTTPS":true}},"Web":{"test-mac.example.ts.net:8444":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}}}}}
-            """
+        {"TCP":{"443":{"HTTPS":true},"8443":{"TCPForward":"127.0.0.1:1"}},
+         "Web":{"test-mac.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}},"test-mac.example.ts.net:8446":{"Handlers":{"/":{"Path":"/x"}}}},
+         "AllowFunnel":{"test-mac.example.ts.net:8445":true},
+         "Foreground":{"abc":{"TCP":{"8444":{"HTTPS":true}},"Web":{"test-mac.example.ts.net:8444":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5000"}}}}}}}
+        """
         let services = try JSONDecoder().decode(TailscaleServices.self, from: Data(text.utf8))
         XCTAssertEqual(services.usedPorts, [443, 8_443, 8_444, 8_445, 8_446])
         XCTAssertEqual(services.port(saved: nil), 8_447)
@@ -209,13 +209,13 @@ final class PhonePublisherTests: XCTestCase {
 
     func testReadingLeavesOutTheOtherDevices() async throws {
         let program = try script("""
-            [ "$TAILSCALE_BE_CLI" = 1 ] || exit 1
-            case "$*" in
-              "status --json --peers=false") echo '\(Self.running)' ;;
-              "serve status --json") echo '{}' ;;
-              *) exit 1 ;;
-            esac
-            """)
+        [ "$TAILSCALE_BE_CLI" = 1 ] || exit 1
+        case "$*" in
+          "status --json --peers=false") echo '\(Self.running)' ;;
+          "serve status --json") echo '{}' ;;
+          *) exit 1 ;;
+        esac
+        """)
         let tailscale = Tailscale(apps: { [] }, folders: [program.deletingLastPathComponent()])
         XCTAssertEqual(tailscale.find()?.path, program.path)
         let status = await tailscale.status(program)

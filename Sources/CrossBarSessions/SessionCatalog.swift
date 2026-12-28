@@ -130,13 +130,12 @@ public struct SessionCatalogSources: Sendable {
             if let value = environment[key], !value.isEmpty { return URL(fileURLWithPath: value, isDirectory: true) }
             return home.appendingPathComponent(fallback, isDirectory: true)
         }
-        let opencode: URL
-        if let custom = environment["OPENCODE_DATA_DIR"], !custom.isEmpty {
-            opencode = URL(fileURLWithPath: custom, isDirectory: true)
+        let opencode: URL = if let custom = environment["OPENCODE_DATA_DIR"], !custom.isEmpty {
+            URL(fileURLWithPath: custom, isDirectory: true)
         } else if let xdg = environment["XDG_DATA_HOME"], !xdg.isEmpty {
-            opencode = URL(fileURLWithPath: xdg, isDirectory: true).appendingPathComponent("opencode", isDirectory: true)
+            URL(fileURLWithPath: xdg, isDirectory: true).appendingPathComponent("opencode", isDirectory: true)
         } else {
-            opencode = home.appendingPathComponent(".local/share/opencode", isDirectory: true)
+            home.appendingPathComponent(".local/share/opencode", isDirectory: true)
         }
         return Self(
             desktopSessionsRoot: home.appendingPathComponent("Library/Application Support/Claude/claude-code-sessions", isDirectory: true),
@@ -174,12 +173,12 @@ public struct SessionCatalog: Sendable {
 
     public func load() -> [SessionSummary] {
         let runningClaude = runningClaudeSessionIDs()
-        var rows: [String: SessionSummary] = [:]  // keyed by session ID
+        var rows: [String: SessionSummary] = [:] // keyed by session ID
 
         var desktopTitleMissing = Set<String>()
         var seenPaths: [String: String] = [:]
         let desktop = desktopRecords(maxFiles: limit)
-        for record in desktop.records {  // sorted newest first, ties by path, so the first copy of an ID wins
+        for record in desktop.records { // sorted newest first, ties by path, so the first copy of an ID wins
             guard seenPaths[record.sessionID] == nil else { continue }
             seenPaths[record.sessionID] = record.path
             if record.title == nil { desktopTitleMissing.insert(record.sessionID) }
@@ -338,7 +337,7 @@ public struct SessionCatalog: Sendable {
             }
         }
         let picked = maxFiles.map { newest(files, count: $0) } ?? files
-        var newestByID: [String: (record: DesktopRecord, at: Double, archived: Bool)] = [:]  // by the record's own sessionId
+        var newestByID: [String: (record: DesktopRecord, at: Double, archived: Bool)] = [:] // by the record's own sessionId
         var parsedCount = 0
         for file in picked {
             let outcome = desktopCache.parsed(file.url.path, modified: file.modified, parse: {
@@ -382,7 +381,7 @@ public struct SessionCatalog: Sendable {
         var allTranscriptMaxDate: [String: Date] = [:]
         for project in subdirectories(of: projects, fm) {
             for file in (try? fm.contentsOfDirectory(at: project, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            where file.pathExtension == "jsonl" {
+                where file.pathExtension == "jsonl" {
                 let id = file.deletingPathExtension().lastPathComponent
                 if desktop.archivedIDs.contains(id) { continue }
                 let modified = modificationDate(file)
@@ -477,7 +476,7 @@ public struct SessionCatalog: Sendable {
         var files: [(url: URL, modified: Date)] = []
         for project in subdirectories(of: projects, fm) {
             for file in (try? fm.contentsOfDirectory(at: project, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            where file.pathExtension == "jsonl" {
+                where file.pathExtension == "jsonl" {
                 let id = file.deletingPathExtension().lastPathComponent
                 if archivedIDs.contains(id) { continue }
                 files.append((file, modificationDate(file)))
@@ -531,7 +530,7 @@ public struct SessionCatalog: Sendable {
         let dir = sources.claudeConfigDir.appendingPathComponent("sessions", isDirectory: true)
         var running = Set<String>()
         for file in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        where file.pathExtension == "json" {
+            where file.pathExtension == "json" {
             guard let data = try? Data(contentsOf: file),
                   let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let pid = (object["pid"] as? NSNumber)?.int32Value,
@@ -650,11 +649,11 @@ public struct SessionCatalog: Sendable {
                 if cols.contains("agent_name") { filters.append("(agent_name IS NULL OR agent_name = '')") }
                 let whereClause = filters.isEmpty ? "" : "WHERE " + filters.joined(separator: " AND ")
                 let sql = """
-                    SELECT conversation_id, \(titleExpr), \(previewExpr), last_modified_time, \(wsExpr), \(statusExpr), \(idleExpr)
-                    FROM conversation_summaries
-                    \(whereClause)
-                    ORDER BY last_modified_time DESC
-                    """
+                SELECT conversation_id, \(titleExpr), \(previewExpr), last_modified_time, \(wsExpr), \(statusExpr), \(idleExpr)
+                FROM conversation_summaries
+                \(whereClause)
+                ORDER BY last_modified_time DESC
+                """
 
                 var stmt: OpaquePointer?
                 guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
@@ -715,7 +714,7 @@ public struct SessionCatalog: Sendable {
         for ws in subdirectories(of: root, fm) {
             let chatDir = ws.appendingPathComponent("chatSessions", isDirectory: true)
             for file in (try? fm.contentsOfDirectory(at: chatDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            where file.pathExtension == "json" || file.pathExtension == "jsonl" {
+                where file.pathExtension == "json" || file.pathExtension == "jsonl" {
                 let modified = modificationDate(file)
                 if let cursor, modified > cursor.lastActivity { continue }
                 files.append((file, ws, modified))

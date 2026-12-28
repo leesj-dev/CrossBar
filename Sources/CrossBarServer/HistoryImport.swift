@@ -105,9 +105,9 @@ public enum HistoryImport {
         } ?? 0
         var summary = Summary()
         try source.forEach("""
-            SELECT account_id, resource_key, fetched_at, used, limit_value, resets_at, window_seconds, \(plans > 0 ? "plan" : "NULL")
-            FROM plan_limit_samples ORDER BY account_id, resource_key, fetched_at
-            """) { row in
+        SELECT account_id, resource_key, fetched_at, used, limit_value, resets_at, window_seconds, \(plans > 0 ? "plan" : "NULL")
+        FROM plan_limit_samples ORDER BY account_id, resource_key, fetched_at
+        """) { row in
             summary.read += 1
             guard let (card, resource, sample) = reading(row) else {
                 summary.skipped += 1
@@ -141,7 +141,7 @@ public enum HistoryImport {
     private static func reading(_ row: SQLiteRow) -> (card: String, resource: String, sample: Sample)? {
         func time(_ column: Int32) -> Int? { (try? row.text(column)).flatMap(Clock.parse) }
         guard let fetchedAt = time(2), let used = try? row.double(3), let limit = try? row.double(4), limit > 0,
-            let card = try? row.text(0), let resource = try? row.text(1)
+              let card = try? row.text(0), let resource = try? row.text(1)
         else { return nil }
         let seconds = (try? row.int(6)).flatMap { $0 >= 1 && $0 < Clock.endOfTime ? $0 : nil }
         let plan = (try? row.text(7)).flatMap { $0.isEmpty ? nil : $0 }

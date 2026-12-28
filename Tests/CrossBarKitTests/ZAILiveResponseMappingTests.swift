@@ -10,8 +10,8 @@ final class ZAILiveResponseMappingTests: XCTestCase {
     ],"level":"pro"},"success":true}
     """#
 
-    // Captured from a GLM Coding Lite plan on 2026-08-13. Z.ai renamed the percentage quota type
-    // from TOKENS_LIMIT to CREDIT_LIMIT and no longer includes reset time for the active 5-hour window.
+    /// Captured from a GLM Coding Lite plan on 2026-08-13. Z.ai renamed the percentage quota type
+    /// from TOKENS_LIMIT to CREDIT_LIMIT and no longer includes reset time for the active 5-hour window.
     private let liveCreditQuota = #"""
     {"code":200,"msg":"Operation successful","data":{"limits":[
       {"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":0,"remaining":2000,"percentage":0},

@@ -30,7 +30,7 @@ final class MetricMenuTests: QuietWindowTestCase {
             providerID: account, displayName: "Claude", plan: "Ultra",
             lines: [
                 .progress(label: "Session", used: 10, limit: 100, format: .percent),
-                .progress(label: "Weekly", used: 100, limit: 100, format: .percent),
+                .progress(label: "Weekly", used: 100, limit: 100, format: .percent)
             ]
         )
         let metrics = try XCTUnwrap(container.layout.displayGroups.first { $0.id == account }).metrics

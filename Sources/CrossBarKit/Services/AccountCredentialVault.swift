@@ -1,5 +1,5 @@
-import os
 import Foundation
+import os
 import Security
 
 protocol CredentialVault: Sendable {

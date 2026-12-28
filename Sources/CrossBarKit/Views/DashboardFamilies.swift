@@ -23,7 +23,7 @@ struct DashboardLine: Identifiable {
     let data: WidgetData
     var id: String { descriptor.id }
 
-    // Spent reset grants remain available to CLI clients.
+    /// Spent reset grants remain available to CLI clients.
     var isVisible: Bool {
         guard data.hasData else { return false }
         if data.showsResetExpiries { return data.resetCreditCount > 0 }

@@ -122,12 +122,15 @@
                 <span class="tick" class:on={tick < filled}></span>
               {/each}
               {#if row.pace !== undefined}
-                <span class="pace" style:left={`calc(${viewPercent(row.pace, view)}% - 1px)`}></span>
+                <span
+                  class="pace"
+                  style:left={`calc(${viewPercent(row.pace, view)}% - 1px)`}
+                ></span>
               {/if}
             </span>
-            <span class="pct num" style:color={percentColor(row, account.stale)}
-              >{Math.round(percent)}%</span
-            >
+            <span class="pct num" style:color={percentColor(row, account.stale)}>
+              {Math.round(percent)}%
+            </span>
             <span class="reset num">
               {#if row.reset !== undefined}
                 <span class="sr-only">{m.resets_in()}</span>{row.reset}
@@ -136,7 +139,11 @@
               {/if}
             </span>
             {#if row.todayDelta !== undefined && !account.stale}
-              <span class="today num">{m.today_delta({ delta: `${view === "left" ? "−" : "+"}${Math.round(row.todayDelta)}` })}</span>
+              <span class="today num">
+                {m.today_delta({
+                  delta: `${view === "left" ? "−" : "+"}${Math.round(row.todayDelta)}`,
+                })}
+              </span>
             {/if}
           </div>
           {#if open}

@@ -129,10 +129,10 @@ extension Database {
     /// Stores one day's JSON array under the next revision, unless it is known like this.
     func writeUsage(mac: String, day: Int, parts: String) throws {
         try connection.run("""
-            INSERT INTO usage(mac, day, parts, revision)
-            VALUES (?1, ?2, ?3, (SELECT coalesce(max(revision), 0) + 1 FROM usage))
-            ON CONFLICT DO UPDATE SET parts = excluded.parts, revision = excluded.revision
-            WHERE parts <> excluded.parts
-            """, [mac, day, parts])
+        INSERT INTO usage(mac, day, parts, revision)
+        VALUES (?1, ?2, ?3, (SELECT coalesce(max(revision), 0) + 1 FROM usage))
+        ON CONFLICT DO UPDATE SET parts = excluded.parts, revision = excluded.revision
+        WHERE parts <> excluded.parts
+        """, [mac, day, parts])
     }
 }

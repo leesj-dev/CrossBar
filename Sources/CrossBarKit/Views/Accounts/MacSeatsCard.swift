@@ -229,9 +229,9 @@ extension SeatRow {
     }
 }
 
-private extension SeatChoice {
+extension SeatChoice {
     /// A menu item is named after what it does. Only the account's name is enough when choosing it uses it.
-    var menuTitle: String { action == .signIn ? "Sign In to \(title)…" : title }
+    fileprivate var menuTitle: String { action == .signIn ? "Sign In to \(title)…" : title }
 }
 
 /// The accounts an app can use, each with what is left of its limits and what choosing it does.
@@ -272,8 +272,8 @@ struct SeatMenuItems: View {
 /// nothing moves.
 private let hitMargin: CGFloat = 5
 
-private extension View {
-    func easierToHit() -> some View { padding(hitMargin).contentShape(Rectangle()) }
+extension View {
+    fileprivate func easierToHit() -> some View { padding(hitMargin).contentShape(Rectangle()) }
 }
 
 /// A line under an app's row, with its text below the app's name and its mark below the app's icon.

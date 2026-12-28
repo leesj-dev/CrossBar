@@ -1,6 +1,6 @@
 import AppKit
-import Foundation
 import CrossBarKit
+import Foundation
 
 /// Exit codes of the command line tool, as its help lists them.
 enum ExitCode {

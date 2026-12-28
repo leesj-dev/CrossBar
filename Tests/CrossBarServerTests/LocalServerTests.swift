@@ -382,9 +382,9 @@ final class LocalServerTests: XCTestCase {
         // A month of costs is much larger than what a phone may send.
         let costs = (0..<13_000).map { "[\($0 * 600),1.234567]" }.joined(separator: ",")
         let report = """
-            {"protocol":1,"now":1798340400,"name":"Mac mini","costs":{"claude":[\(costs)]},"accounts":[],
-             "seats":{"apps":[{"app":"codex","presence":"inUse","current":[],"ready":["codex:a"],"effect":"immediate"}]}}
-            """
+        {"protocol":1,"now":1798340400,"name":"Mac mini","costs":{"claude":[\(costs)]},"accounts":[],
+         "seats":{"apps":[{"app":"codex","presence":"inUse","current":[],"ready":["codex:a"],"effect":"immediate"}]}}
+        """
         XCTAssertGreaterThan(report.utf8.count, 200_000)
         var answer = server.asMac("PUT /api/v1/mac/state", token, report)
         XCTAssertEqual(Client.status(answer), 200, answer)
@@ -471,7 +471,7 @@ final class LocalServerTests: XCTestCase {
 /// What a server said, as its one reader got it.
 private final class Events: Sendable {
     private struct Line: @unchecked Sendable {
-        // A JSON object that nothing changes.
+        /// A JSON object that nothing changes.
         let value: NSObject
     }
 

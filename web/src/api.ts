@@ -114,14 +114,7 @@ export interface ChangeRequest {
 
 export interface Change extends ChangeRequest {
   id: string;
-  state:
-    | "waiting"
-    | "running"
-    | "done"
-    | "needs_confirmation"
-    | "failed"
-    | "expired"
-    | "unknown";
+  state: "waiting" | "running" | "done" | "needs_confirmation" | "failed" | "expired" | "unknown";
   message?: string;
   sessions?: number;
   title?: string;

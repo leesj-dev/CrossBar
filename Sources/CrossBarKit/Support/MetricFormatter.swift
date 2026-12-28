@@ -71,12 +71,12 @@ enum MetricFormatter {
         switch metric {
         case .cost:
             // Keep the `$`: the unit line still says "dollars" for clarity in the hole.
-            return CostRingCenter(primary: number(value, kind: .dollars, style: .tray), unit: "dollars")
+            CostRingCenter(primary: number(value, kind: .dollars, style: .tray), unit: "dollars")
         case .tokens:
-            return tokenRingCenter(value)
+            tokenRingCenter(value)
         case .costPerMtok:
             // `$1.37` with two decimals under 1k; abbreviated above. The unit line is `MTok`.
-            return CostRingCenter(primary: costPerMtokRingPrimary(value), unit: "MTok")
+            CostRingCenter(primary: costPerMtokRingPrimary(value), unit: "MTok")
         }
     }
 

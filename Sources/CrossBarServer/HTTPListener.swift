@@ -20,7 +20,7 @@ struct HTTPListener: Sendable {
             }
             if isAdded {
                 channel.closeFuture.whenComplete { [self] _ in
-                    _ = self.open.withLock { $0.removeValue(forKey: ObjectIdentifier(channel)) }
+                    _ = open.withLock { $0.removeValue(forKey: ObjectIdentifier(channel)) }
                 }
             }
             return isAdded

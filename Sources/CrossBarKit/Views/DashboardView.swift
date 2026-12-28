@@ -197,7 +197,7 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func pagerPage(_ screen: PopoverScreen, settingsKeptAlive: Bool) -> some View {
-        if screen == .settings && settingsKeptAlive {
+        if screen == .settings, settingsKeptAlive {
             Color.clear
                 .allowsHitTesting(false)
         } else {
@@ -224,7 +224,6 @@ struct DashboardView: View {
         return fromOffset + progress * (toOffset - fromOffset)
     }
 
-    @ViewBuilder
     private func screenView(_ screen: PopoverScreen, includeChrome: Bool = true) -> some View {
         scrollBody(for: screen)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in

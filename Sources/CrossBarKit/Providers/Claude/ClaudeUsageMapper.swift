@@ -126,5 +126,4 @@ enum ClaudeUsageMapper {
         let milliseconds = abs(number) < 1e10 ? number * 1000 : number
         return Date(timeIntervalSince1970: milliseconds / 1000)
     }
-
 }

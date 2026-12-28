@@ -40,7 +40,7 @@ final class MenuBarStripTrimTests: XCTestCase {
         let plain = MenuBarContent(accounts: [account("claude", ["99%"])])
         let badged = MenuBarContent(accounts: [
             account("claude@1", ["99%", "100%"], badge: "WO"),
-            account("claude@2", ["12%", "8%"], badge: "P"),
+            account("claude@2", ["12%", "8%"], badge: "P")
         ])
 
         for content in [plain, badged] {

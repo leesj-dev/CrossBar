@@ -30,8 +30,8 @@ struct AntigravityLogin: Equatable, Sendable {
     }
 }
 
-private extension String {
-    func dropped(_ prefix: String) -> String? { hasPrefix(prefix) ? String(dropFirst(prefix.count)) : nil }
+extension String {
+    fileprivate func dropped(_ prefix: String) -> String? { hasPrefix(prefix) ? String(dropFirst(prefix.count)) : nil }
 }
 
 /// The accounts `agy` names in its own logs, `~/.gemini/antigravity-cli/log/cli-<date>_<time>.log`. It writes

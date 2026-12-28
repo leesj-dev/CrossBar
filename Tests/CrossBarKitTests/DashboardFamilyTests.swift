@@ -17,7 +17,7 @@ final class DashboardFamilyTests: XCTestCase {
         }
         let groups = [
             ProviderMetrics(provider: provider("claude@1"), metrics: ["session", "fable", "weekly"].map(descriptor)),
-            ProviderMetrics(provider: provider("claude@2"), metrics: [descriptor("fable")]),
+            ProviderMetrics(provider: provider("claude@2"), metrics: [descriptor("fable")])
         ]
         let families = DashboardFamily.make(groups: groups) { DashboardLine(descriptor: $0, data: $0.sample) }
         XCTAssertEqual(families.map(\.id), ["claude"])

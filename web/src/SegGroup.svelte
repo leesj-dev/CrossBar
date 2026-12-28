@@ -29,7 +29,14 @@
   });
 </script>
 
-<div class="seg" class:has-thumb={thumb.width > 0} bind:this={groupEl} bind:clientWidth={groupWidth} role="group" aria-label={label}>
+<div
+  class="seg"
+  class:has-thumb={thumb.width > 0}
+  bind:this={groupEl}
+  bind:clientWidth={groupWidth}
+  role="group"
+  aria-label={label}
+>
   {#if thumb.width > 0}
     <span
       class="thumb"
@@ -42,8 +49,10 @@
     <button
       type="button"
       aria-pressed={option.value === value}
-      onclick={() => onselect(option.value)}>{option.label}</button
+      onclick={() => onselect(option.value)}
     >
+      {option.label}
+    </button>
   {/each}
 </div>
 

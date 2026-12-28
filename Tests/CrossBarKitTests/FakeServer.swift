@@ -1,8 +1,8 @@
+import CrossBarServer
 import Foundation
 import os
 @testable import CrossBarKit
 @testable import CrossBarLink
-import CrossBarServer
 
 /// A server that only exists here: it is ready as soon as it is greeted, notes what it is told and says what the
 /// test wants, both as the lines of JSON that stand for the messages.
@@ -81,9 +81,9 @@ final class FakeTailscale: TailscaleCommands {
     }
 
     static let running = """
-        {"BackendState":"Running","Self":{"DNSName":"test-mac.example.ts.net."},"CertDomains":["test-mac.example.ts.net"],
-         "CurrentTailnet":{"MagicDNSEnabled":true}}
-        """
+    {"BackendState":"Running","Self":{"DNSName":"test-mac.example.ts.net."},"CertDomains":["test-mac.example.ts.net"],
+     "CurrentTailnet":{"MagicDNSEnabled":true}}
+    """
 
     func set(status: String) { state.withLock { $0.status = status } }
     var runs: [FakeCommand] { state.withLock { $0.runs.map(\.run) } }

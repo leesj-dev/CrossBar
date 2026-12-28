@@ -1,5 +1,5 @@
-import XCTest
 import CrossBarFiles
+import XCTest
 
 final class PrivateFilesTests: XCTestCase {
     private var home: TestHome!

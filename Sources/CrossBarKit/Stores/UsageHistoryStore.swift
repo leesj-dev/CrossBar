@@ -92,7 +92,7 @@ final class UsageHistoryStore {
         chosenScope = UsageScope(saved: defaults?.string(forKey: UsageScope.key))
         self.timeZone = timeZone
         self.now = now
-        self.referenceDate = now()
+        referenceDate = now()
     }
 
     func syncClock() { referenceDate = now() }

@@ -61,7 +61,6 @@ struct MotionAwareProgressView: View {
 
     @Environment(\.reduceAnimations) private var reduceAnimations
 
-    @ViewBuilder
     var body: some View {
         if reduceAnimations {
             Image(systemName: "arrow.triangle.2.circlepath")

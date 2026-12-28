@@ -11,7 +11,7 @@ struct DailyTimelineChart: View {
     let metric: ModelsMetric
     let summary: String
     /// Called with the index of the day under a click. Nil makes the chart read-only (the hourly view).
-    var onSelectDay: ((Int) -> Void)? = nil
+    var onSelectDay: ((Int) -> Void)?
 
     static let height: CGFloat = 176
     private static let tickGap: CGFloat = 5
@@ -30,7 +30,7 @@ struct DailyTimelineChart: View {
         let days: Range<Int>
         let segments: [(modelID: String, value: Double)]
         /// Sessions metric only: distinct sessions across visible models in `days`.
-        var distinctTotal: Double? = nil
+        var distinctTotal: Double?
         var stackTotal: Double { segments.reduce(0) { $0 + $1.value } }
         var total: Double { distinctTotal ?? stackTotal }
         static func == (l: Bucket, r: Bucket) -> Bool {
@@ -202,13 +202,12 @@ struct DailyTimelineChart: View {
             let isCalendarDay = !model.isRolling24h || startHour == 0 || model.days.count < 24
             for step in stride(from: 0, through: 24, by: 6) {
                 let anchor: UnitPoint = step == 0 ? .leading : step == 24 ? .trailing : .center
-                let labelHour: Int
-                if isCalendarDay {
-                    labelHour = step
+                let labelHour: Int = if isCalendarDay {
+                    step
                 } else if step < 24 {
-                    labelHour = model.days[step].hour ?? step
+                    model.days[step].hour ?? step
                 } else {
-                    labelHour = ((model.days[23].hour ?? 23) + 1) % 24
+                    ((model.days[23].hour ?? 23) + 1) % 24
                 }
                 context.draw(
                     Text(String(format: "%02d", labelHour)).font(.system(size: 9)).foregroundStyle(muted),

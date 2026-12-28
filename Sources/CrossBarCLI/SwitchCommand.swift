@@ -46,10 +46,10 @@ enum SwitchCommand {
                           code: failure == nil ? ExitCode.printed : ExitCode.changeFailed, message: failure)
         case .appNotRunning:
             return last(links, lastReport(), failure: unread ?? (target == nil ? nil
-                : "CrossBar is not running or did not answer, so nothing was changed. Open CrossBar and try again."))
+                    : "CrossBar is not running or did not answer, so nothing was changed. Open CrossBar and try again."))
         case .timedOut:
             return last(links, lastReport(), failure: unread ?? (target == nil ? nil
-                : "CrossBar has not finished the change yet. See CrossBar for how it ends."))
+                    : "CrossBar has not finished the change yet. See CrossBar for how it ends."))
         }
     }
 

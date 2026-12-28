@@ -80,11 +80,11 @@ final class LoopbackCallbackServer: @unchecked Sendable {
             guard let self else { connection.cancel(); return }
             let buffered = buffered + (data ?? Data())
             if let end = buffered.range(of: Self.headerTerminator) {
-                self.handle(String(decoding: buffered[..<end.lowerBound], as: UTF8.self), connection: connection)
+                handle(String(decoding: buffered[..<end.lowerBound], as: UTF8.self), connection: connection)
             } else if error == nil, !isComplete, buffered.count < Self.headerLimit {
-                self.receive(connection, buffered: buffered)
+                receive(connection, buffered: buffered)
             } else {
-                self.reply(connection, status: 400, body: "Sign-in failed.", result: .failure(LoginError.invalidCallback))
+                reply(connection, status: 400, body: "Sign-in failed.", result: .failure(LoginError.invalidCallback))
             }
         }
     }

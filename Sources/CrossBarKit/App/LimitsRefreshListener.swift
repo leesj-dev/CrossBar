@@ -15,7 +15,7 @@ final class LimitsRefreshListener: NSObject {
         refresh: @escaping @MainActor ([String]) async -> Void
     ) {
         self.center = center
-        self.replyName = LimitsRefreshSignal.replyName(bundleIdentifier: bundleIdentifier)
+        replyName = LimitsRefreshSignal.replyName(bundleIdentifier: bundleIdentifier)
         self.refresh = refresh
         super.init()
         // A menu bar app is never active, so a request must not wait for activation.

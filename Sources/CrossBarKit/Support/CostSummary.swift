@@ -84,7 +84,7 @@ struct CostSlice: Identifiable, Equatable, Sendable {
     let tokenCount: Double
     /// Sum of `total` over rows that have a price (the Cost/MTok denominator).
     let pricedTokenCount: Double
-    /// True when any row has no price.
+    // True when any row has no price.
 
     var id: String { source.id }
 
@@ -168,11 +168,10 @@ enum CostSummary {
         timeZone: TimeZone
     ) -> CostTotal {
         let today = CrossBarUsage.UsageDay(date: now, timeZone: timeZone)
-        let days: ClosedRange<CrossBarUsage.UsageDay>
-        switch period {
-        case .today: days = today...today
-        case .yesterday: days = today.adding(days: -1)...today.adding(days: -1)
-        case .last30: days = today.adding(days: -29)...today
+        let days: ClosedRange<CrossBarUsage.UsageDay> = switch period {
+        case .today: today...today
+        case .yesterday: today.adding(days: -1)...today.adding(days: -1)
+        case .last30: today.adding(days: -29)...today
         }
 
         struct Sum { var amount = 0.0, tokens = 0.0, priced = 0.0 }

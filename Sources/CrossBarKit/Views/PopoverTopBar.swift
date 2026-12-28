@@ -6,7 +6,6 @@ struct PopoverTopBar: View {
     @Environment(PopoverState.self) private var popover
     let screen: PopoverScreen
 
-    @ViewBuilder
     var body: some View {
         switch screen {
         case .dashboard:

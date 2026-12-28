@@ -136,10 +136,10 @@ final class PanelHeightController {
         morphSettleTask?.cancel()
         morphSettleTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled, let self, self.panel.isVisible else { return }
-            self.isMorphing = false
-            self.panel.invalidateShadow()
-            self.saveHeight(self.panel.frame.height, for: self.currentScreen(), tab: self.currentTab())
+            guard !Task.isCancelled, let self, panel.isVisible else { return }
+            isMorphing = false
+            panel.invalidateShadow()
+            saveHeight(panel.frame.height, for: currentScreen(), tab: currentTab())
         }
     }
 

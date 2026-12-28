@@ -21,26 +21,26 @@ final class HistoryImportTests: XCTestCase {
         let folder = try temporaryFolder()
         let from = folder.appendingPathComponent("sessions.db")
         _ = try create(from, """
-            CREATE TABLE plan_limit_accounts(account_id TEXT PRIMARY KEY, display_name TEXT NOT NULL);
-            INSERT INTO plan_limit_accounts VALUES ('codex@old', 'Old');
-            CREATE TABLE plan_limit_samples(
-              account_id TEXT NOT NULL, resource_key TEXT NOT NULL, fetched_at TEXT NOT NULL, used REAL,
-              limit_value REAL, resets_at TEXT, window_seconds INTEGER \(plan ? ", plan TEXT DEFAULT 'Pro'" : ""),
-              PRIMARY KEY (account_id, resource_key, fetched_at)) WITHOUT ROWID;
-            INSERT INTO plan_limit_samples(account_id, resource_key, fetched_at, used, limit_value, resets_at, window_seconds) VALUES
-              ('claude@1', 'weekly', '2026-12-20T10:00:00.900Z', 10, 100, '2026-12-25T00:00:00.000Z', 604800),
-              ('claude@1', 'weekly', '2026-12-20T11:00:00.000Z', 11, 100, '', 0),
-              ('claude@1', 'spend', '2026-12-20T11:00:00.000Z', 11, NULL, NULL, NULL),
-              ('claude@1', 'none', '2026-12-20T11:00:00.000Z', NULL, 100, NULL, NULL),
-              ('codex@old', 'weekly', '2026-12-19T10:00:00.000Z', 1, 100, NULL, NULL),
-              ('codex@old', 'weekly', '2026-12-20T10:00:00.000Z', 2, 100, NULL, NULL);
-            """)
+        CREATE TABLE plan_limit_accounts(account_id TEXT PRIMARY KEY, display_name TEXT NOT NULL);
+        INSERT INTO plan_limit_accounts VALUES ('codex@old', 'Old');
+        CREATE TABLE plan_limit_samples(
+          account_id TEXT NOT NULL, resource_key TEXT NOT NULL, fetched_at TEXT NOT NULL, used REAL,
+          limit_value REAL, resets_at TEXT, window_seconds INTEGER \(plan ? ", plan TEXT DEFAULT 'Pro'" : ""),
+          PRIMARY KEY (account_id, resource_key, fetched_at)) WITHOUT ROWID;
+        INSERT INTO plan_limit_samples(account_id, resource_key, fetched_at, used, limit_value, resets_at, window_seconds) VALUES
+          ('claude@1', 'weekly', '2026-12-20T10:00:00.900Z', 10, 100, '2026-12-25T00:00:00.000Z', 604800),
+          ('claude@1', 'weekly', '2026-12-20T11:00:00.000Z', 11, 100, '', 0),
+          ('claude@1', 'spend', '2026-12-20T11:00:00.000Z', 11, NULL, NULL, NULL),
+          ('claude@1', 'none', '2026-12-20T11:00:00.000Z', NULL, 100, NULL, NULL),
+          ('codex@old', 'weekly', '2026-12-19T10:00:00.000Z', 1, 100, NULL, NULL),
+          ('codex@old', 'weekly', '2026-12-20T10:00:00.000Z', 2, 100, NULL, NULL);
+        """)
         let accounts = folder.appendingPathComponent("accounts.json")
         try write("""
-            {"schema":"crossbar.accounts.v1","mac":"\(mac.uppercased())","apps":[],
-             "accounts":{"claude@1":{"provider":"claude","name":"Work","key":"claude:0123456789abcdef"},
-                         "codex@old":{"provider":"codex","name":"Old"}}}
-            """, to: accounts)
+        {"schema":"crossbar.accounts.v1","mac":"\(mac.uppercased())","apps":[],
+         "accounts":{"claude@1":{"provider":"claude","name":"Work","key":"claude:0123456789abcdef"},
+                     "codex@old":{"provider":"codex","name":"Old"}}}
+        """, to: accounts)
         return Files(data: folder.appendingPathComponent("Server"), from: from, accounts: accounts)
     }
 
@@ -141,10 +141,10 @@ final class HistoryImportTests: XCTestCase {
         let folder = try temporaryFolder()
         let from = folder.appendingPathComponent("sessions.db")
         let agentsview = try create(from, """
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE plan_limit_samples(account_id, resource_key, fetched_at, used, limit_value, resets_at, window_seconds);
-            INSERT INTO plan_limit_samples VALUES ('claude@1', 'weekly', '2026-12-20T10:00:00.000Z', 10, 100, NULL, 604800);
-            """)
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE plan_limit_samples(account_id, resource_key, fetched_at, used, limit_value, resets_at, window_seconds);
+        INSERT INTO plan_limit_samples VALUES ('claude@1', 'weekly', '2026-12-20T10:00:00.000Z', 10, 100, NULL, 604800);
+        """)
         let accounts = folder.appendingPathComponent("accounts.json")
         try write(#"{"schema":"crossbar.accounts.v1","mac":"\#(mac)","accounts":{"claude@1":{"key":"claude:a"}}}"#, to: accounts)
         let files = Files(data: folder.appendingPathComponent("Server"), from: from, accounts: accounts)

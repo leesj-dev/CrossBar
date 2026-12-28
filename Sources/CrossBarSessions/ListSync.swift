@@ -15,7 +15,7 @@ struct SyncedList: Sendable {
         // Claude catches up a run it believes missed, so the run times have to travel with the task.
         SyncedList(path: "scheduled-tasks.json", arrays: ["scheduledTasks"],
                    latest: ["lastRunAt", "lastScheduledFor", "missedRunScanFloor"]),
-        SyncedList(path: "backlog/tasks.json", arrays: ["items", "hostItems"], version: 1),
+        SyncedList(path: "backlog/tasks.json", arrays: ["items", "hostItems"], version: 1)
     ]
 }
 
@@ -80,7 +80,7 @@ enum ListSync {
             }
             // Something new under a removed id is a new item; an untouched leftover is not.
             let isNew = added && (deleted.contains(id) || removed.contains(id))
-            if (deleted.contains(id) || removed.contains(id)) && !isNew && changed.isEmpty {
+            if deleted.contains(id) || removed.contains(id), !isNew, changed.isEmpty {
                 deleted.insert(id)
                 continue
             }

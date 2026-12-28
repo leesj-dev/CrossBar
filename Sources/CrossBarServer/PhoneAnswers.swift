@@ -196,7 +196,7 @@ extension ServerState {
 
     /// A change that a phone or, with `by`, another Mac asks for.
     func putChange(_ id: String, by: String?, body: Data, now: Int) throws -> Reply {
-        /// The app is read as text, so that one this version doesn't know is not found rather than unreadable.
+        // The app is read as text, so that one this version doesn't know is not found rather than unreadable.
         struct Asked: Decodable {
             var mac: String
             var app: String

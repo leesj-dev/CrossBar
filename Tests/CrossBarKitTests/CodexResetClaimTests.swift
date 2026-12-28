@@ -79,13 +79,13 @@ final class CodexResetClaimTests: XCTestCase {
         let http = RoutingHTTPClient { request in
             switch request.url {
             case CodexLogin.tokenURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"access_token":"token-new","refresh_token":"refresh-new"}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"access_token":"token-new","refresh_token":"refresh-new"}"#.utf8))
             case _ where request.headers["Authorization"] == "Bearer token-123":
-                return HTTPResponse(statusCode: 401, headers: [:], body: Data())
+                HTTPResponse(statusCode: 401, headers: [:], body: Data())
             case CodexUsageClient.resetCreditsURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Self.listBody())
+                HTTPResponse(statusCode: 200, headers: [:], body: Self.listBody())
             default:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Self.consumeBody(code: "reset"))
+                HTTPResponse(statusCode: 200, headers: [:], body: Self.consumeBody(code: "reset"))
             }
         }
         let runtime = try makeRuntime(http: http, credential: .oauth(OAuthTokens(
@@ -156,11 +156,11 @@ final class CodexResetClaimTests: XCTestCase {
         let http = RoutingHTTPClient { request in
             switch request.url {
             case CodexUsageClient.usageURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"rate_limit_reset_credits":{"available_count":2}}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"rate_limit_reset_credits":{"available_count":2}}"#.utf8))
             case CodexUsageClient.resetCreditsURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Self.listBody())
+                HTTPResponse(statusCode: 200, headers: [:], body: Self.listBody())
             default:
-                return HTTPResponse(statusCode: 404, headers: [:], body: Data())
+                HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
         let runtime = try makeRuntime(http: http)

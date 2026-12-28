@@ -34,13 +34,13 @@ final class ReorderGeometryTests: XCTestCase {
             at: CGPoint(x: 20, y: 76),
             in: frames,
             excluding: "dragged",
-            orderedIDs: ["above", "middle", "dragged"],
+            orderedIDs: ["above", "middle", "dragged"]
         ))
         XCTAssertEqual(reorderTarget(
             at: CGPoint(x: 20, y: 72),
             in: frames,
             excluding: "dragged",
-            orderedIDs: ["above", "middle", "dragged"],
+            orderedIDs: ["above", "middle", "dragged"]
         ), "middle")
     }
 }

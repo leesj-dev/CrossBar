@@ -95,7 +95,7 @@ struct CursorUsageClient: Sendable {
         try await sessionGet(Self.profileURL, accessToken: accessToken)
     }
 
-    /// One page of the usage events between `start` and `end`, both inclusive, as the account's Usage page lists them.
+    // One page of the usage events between `start` and `end`, both inclusive, as the account's Usage page lists them.
 
     private func sessionGet(_ url: URL, accessToken: String) async throws -> HTTPResponse? {
         guard let session = Self.session(from: accessToken) else { return nil }

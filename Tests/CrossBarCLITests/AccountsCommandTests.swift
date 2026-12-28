@@ -89,16 +89,16 @@ final class AccountsCommandTests: XCTestCase {
         XCTAssertEqual(output.code, 5)
         XCTAssertNotNil(output.message)
         XCTAssertEqual(output.text, """
-            claudeApp: Work (claude@aaaa1111)
-              can change to: Home (claude@bbbb2222)
-            claudeCode: no account (not used)
-            codex: Account \(stranger.shortName) (\(stranger.rawValue))
-              Look here.
+        claudeApp: Work (claude@aaaa1111)
+          can change to: Home (claude@bbbb2222)
+        claudeCode: no account (not used)
+        codex: Account \(stranger.shortName) (\(stranger.rawValue))
+          Look here.
 
-            claude@aaaa1111  \(a.rawValue)  Work
-            claude@bbbb2222  \(b.rawValue)  Home
-            claude@cccc3333  not read yet  New
-            """)
+        claude@aaaa1111  \(a.rawValue)  Work
+        claude@bbbb2222  \(b.rawValue)  Home
+        claude@cccc3333  not read yet  New
+        """)
     }
 
     func testUseTakesACardOrAKeyAndSaysWhatHappened() async throws {

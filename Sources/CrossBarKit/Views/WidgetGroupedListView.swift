@@ -60,7 +60,7 @@ struct WidgetGroupedListView: View {
     private func section(_ family: DashboardFamily) -> some View {
         DashboardProviderSection(family: family) { _ in
             DashboardProviderHeader(family: family)
-            .highPriorityGesture(familyDragGesture(for: family))
+                .highPriorityGesture(familyDragGesture(for: family))
         } account: { account in
             accountSection(account, in: family)
         }

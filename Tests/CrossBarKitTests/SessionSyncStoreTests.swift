@@ -234,7 +234,6 @@ final class SessionSyncStoreTests: XCTestCase {
         await store.runNow()
         XCTAssertTrue(fm.fileExists(atPath: file(keyB, ids[0]).path))
     }
-
 }
 
 /// Holds one pass inside its Claude check until released; every later check goes straight through.

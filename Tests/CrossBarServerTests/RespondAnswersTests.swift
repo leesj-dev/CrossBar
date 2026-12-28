@@ -23,15 +23,15 @@ final class RespondAnswersTests: XCTestCase {
         let session = resource(42, 58, "0.42", "2026-12-27T07:00:00.000Z", 18000)
         let weekly = resource(31, 69, "0.31", "2026-12-30T00:00:00.000Z", 604800, #","today_delta":6"#)
         XCTAssertEqual(server.get(path, cookie).body, json(#"""
-            {"refreshing":false,"updated_at":"2026-12-27T03:00:01Z","accounts":[
-              {"account_id":"claude:0123456789abcdef","provider_kind":"claude","provider_name":"Claude","display_name":"Work","plan":"Max",
-               "fetched_at":"2026-12-27T03:00:00Z","stale":false,
-               "resources":{"session":\#(session),"weekly":\#(weekly)}},
-              {"account_id":"claude:fedcba9876543210","provider_kind":"claude","provider_name":"Claude","display_name":"Personal","stale":false,"problem":"Sign in again to read usage.","resources":{}},
-              {"account_id":"openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001","provider_kind":"openrouter","provider_name":"OpenRouter","display_name":"OpenRouter",
-               "fetched_at":"2026-12-27T03:00:00Z","stale":false,
-               "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}}}]}
-            """#))
+        {"refreshing":false,"updated_at":"2026-12-27T03:00:01Z","accounts":[
+          {"account_id":"claude:0123456789abcdef","provider_kind":"claude","provider_name":"Claude","display_name":"Work","plan":"Max",
+           "fetched_at":"2026-12-27T03:00:00Z","stale":false,
+           "resources":{"session":\#(session),"weekly":\#(weekly)}},
+          {"account_id":"claude:fedcba9876543210","provider_kind":"claude","provider_name":"Claude","display_name":"Personal","stale":false,"problem":"Sign in again to read usage.","resources":{}},
+          {"account_id":"openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001","provider_kind":"openrouter","provider_name":"OpenRouter","display_name":"OpenRouter",
+           "fetched_at":"2026-12-27T03:00:00Z","stale":false,
+           "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}}}]}
+        """#))
         server.now = 1_798_341_000
         XCTAssertEqual(server.get(path, cookie).body["accounts"][0]["stale"], false as NSNumber)
         server.now += 1
@@ -76,8 +76,8 @@ final class RespondAnswersTests: XCTestCase {
         XCTAssertEqual(got["usage"].text, "unsupported")
         XCTAssertEqual((got["slots"] as? [Any])?.count, 56)
         XCTAssertEqual(got["windows"], json(#"""
-            [{"start":"2026-12-23T09:00:00+09:00","resets_at":"2026-12-30T09:00:00+09:00","read_at":"2026-12-27T12:00:00+09:00","percent":31.0,"current":true}]
-            """#))
+        [{"start":"2026-12-23T09:00:00+09:00","resets_at":"2026-12-30T09:00:00+09:00","read_at":"2026-12-27T12:00:00+09:00","percent":31.0,"current":true}]
+        """#))
         XCTAssertEqual(server.get(path("nobody"), cookie).body, json(#"{"window_seconds":0,"usage":"unsupported","slots":[],"windows":[]}"#))
         let rates = server.get("/api/v1/limits/burn-rate?\(TestServer.seoul)", cookie)
         XCTAssertEqual(rates.status, 200)
@@ -118,17 +118,17 @@ final class RespondAnswersTests: XCTestCase {
         server.tell(TestServer.limits)
         server.tell(TestServer.seats)
         XCTAssertEqual(server.get("/api/v1/apps", cookie).body, json(#"""
-            {"can_change":true,"macs":[{"id":"\#(TestServer.mac)","name":"Test Mac","online":true,"apps":[
-              {"app":"claudeApp","name":"Claude Desktop","presence":"inUse","effect":"restartsApp","accounts":[
-                 {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
-                 {"account_id":"claude:fedcba9876543210","name":"Personal","in_use":false,"state":"ready"}]},
-              {"app":"claudeCode","name":"Claude CLI","presence":"inUse","effect":"immediate","accounts":[
-                 {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
-                 {"account_id":"claude:fedcba9876543210","name":"Personal","in_use":false,"state":"ended"}]},
-              {"app":"codex","name":"Codex","presence":"inUse","effect":"restartsApp","changing_to":"codex:00112233445566aa","problem":"The last account change didn't finish.","accounts":[
-                 {"account_id":"codex:00112233445566aa","name":"Account 00112233","in_use":true,"state":"ready"},
-                 {"account_id":"codex:99aabbccddeeff00","name":"Account 99aabbcc","in_use":false,"state":"ready"}]}]}]}
-            """#))
+        {"can_change":true,"macs":[{"id":"\#(TestServer.mac)","name":"Test Mac","online":true,"apps":[
+          {"app":"claudeApp","name":"Claude Desktop","presence":"inUse","effect":"restartsApp","accounts":[
+             {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
+             {"account_id":"claude:fedcba9876543210","name":"Personal","in_use":false,"state":"ready"}]},
+          {"app":"claudeCode","name":"Claude CLI","presence":"inUse","effect":"immediate","accounts":[
+             {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
+             {"account_id":"claude:fedcba9876543210","name":"Personal","in_use":false,"state":"ended"}]},
+          {"app":"codex","name":"Codex","presence":"inUse","effect":"restartsApp","changing_to":"codex:00112233445566aa","problem":"The last account change didn't finish.","accounts":[
+             {"account_id":"codex:00112233445566aa","name":"Account 00112233","in_use":true,"state":"ready"},
+             {"account_id":"codex:99aabbccddeeff00","name":"Account 99aabbcc","in_use":false,"state":"ready"}]}]}]}
+        """#))
     }
 
     func testAccountsOfAnAppFollowCrossBarsOrder() throws {
@@ -157,9 +157,9 @@ final class RespondAnswersTests: XCTestCase {
         XCTAssertEqual(got.status, 202)
         XCTAssertEqual(got.body, json(#"{"id":"\#(id)",\#(wish),"state":"waiting"}"#))
         XCTAssertEqual(server.sent(), [json(#"""
-            {"type":"request","id":"\#(id)","kind":"change","expires_at":\#(TestServer.now + 30),"app":"claudeApp",
-             "account":"claude:fedcba9876543210","confirmed_sessions":2}
-            """#)])
+        {"type":"request","id":"\#(id)","kind":"change","expires_at":\#(TestServer.now + 30),"app":"claudeApp",
+         "account":"claude:fedcba9876543210","confirmed_sessions":2}
+        """#)])
         server.tell(#"{"type":"started","id":"\#(id)"}"#)
         let again = server.write("PUT", path, cookie, body)
         XCTAssertEqual(again.status, 200)
@@ -173,9 +173,9 @@ final class RespondAnswersTests: XCTestCase {
 
         server.tell(#"{"type":"result","id":"\#(id)","status":"needs_confirmation","sessions":2,"title":"Change Claude to Personal?","message":"Claude will quit and reopen. 2 Code sessions in it will stop.","confirm":"Quit and Reopen"}"#)
         XCTAssertEqual(server.get(path, cookie).body, json(#"""
-            {"id":"\#(id)",\#(wish),"state":"needs_confirmation","sessions":2,"title":"Change Claude to Personal?",
-             "message":"Claude will quit and reopen. 2 Code sessions in it will stop.","confirm":"Quit and Reopen"}
-            """#))
+        {"id":"\#(id)",\#(wish),"state":"needs_confirmation","sessions":2,"title":"Change Claude to Personal?",
+         "message":"Claude will quit and reopen. 2 Code sessions in it will stop.","confirm":"Quit and Reopen"}
+        """#))
     }
 
     func testAChangeCanExpireEndUnknownOrBeAnsweredLate() throws {

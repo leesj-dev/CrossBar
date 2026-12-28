@@ -202,8 +202,8 @@ func write(_ data: Data, to url: URL) throws {
 }
 
 @discardableResult
-func assertRefused<T>(
-    _ expression: @autoclosure () async throws -> T, _ text: String = "", file: StaticString = #filePath, line: UInt = #line
+func assertRefused(
+    _ expression: @autoclosure () async throws -> some Any, _ text: String = "", file: StaticString = #filePath, line: UInt = #line
 ) async -> SeatError? {
     do {
         _ = try await expression()

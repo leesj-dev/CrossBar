@@ -21,7 +21,7 @@ enum AboutPanel {
         let base: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11),
             .foregroundColor: NSColor.secondaryLabelColor,
-            .paragraphStyle: paragraph,
+            .paragraphStyle: paragraph
         ]
 
         let credits = NSMutableAttributedString()

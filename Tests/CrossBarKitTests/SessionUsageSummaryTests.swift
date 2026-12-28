@@ -67,7 +67,7 @@ final class SessionUsageSummaryTests: XCTestCase {
             [
                 "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
                 "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-                "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                "cccccccc-cccc-cccc-cccc-cccccccccccc"
             ]
         )
     }

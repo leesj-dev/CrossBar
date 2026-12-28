@@ -39,7 +39,7 @@ struct DashboardLiveRow: View {
         return { $0 }
     }
 
-    private func hoverTrigger<Detail: View>(_ figure: AnyView, @ViewBuilder detail: @escaping () -> Detail) -> some View {
+    private func hoverTrigger(_ figure: AnyView, @ViewBuilder detail: @escaping () -> some View) -> some View {
         let lit = hover.overInline || hover.isPresented
         return Button(action: hover.openDetails) { figure }
             .buttonStyle(.plain)

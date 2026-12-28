@@ -75,9 +75,7 @@
         style:width={`${reference.width}%`}
         style:bottom={`${100 - reference.y}%`}
       >
-        {reference.factor === 1
-          ? "100%"
-          : m.burn_promotion({ factor: reference.factor })}
+        {reference.factor === 1 ? "100%" : m.burn_promotion({ factor: reference.factor })}
       </span>
     {/each}
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">

@@ -4,8 +4,8 @@ import SwiftUI
 /// One session row. Clicking it does nothing; its context menu copies the resume command or shows the project.
 struct SessionRow: View {
     let session: SessionSummary
-    var folderName: String? = nil
-    var options: SessionsViewOptions = SessionsViewOptions()
+    var folderName: String?
+    var options: SessionsViewOptions = .init()
     var showProject: Bool = true
     var showProviderIcon: Bool = true
 
@@ -38,7 +38,7 @@ struct SessionRow: View {
     }
 
     var body: some View {
-        let usage = self.usage
+        let usage = usage
         return HStack(alignment: .top, spacing: 6) {
             Circle()
                 .fill(Theme.positive)

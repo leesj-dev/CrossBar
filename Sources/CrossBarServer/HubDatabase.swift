@@ -25,9 +25,9 @@ extension Database {
 
     func copiedMacs() throws -> [HubArchive.Mac] {
         try connection.all("""
-            SELECT mac, name, named_at, token_hash, created_at, last_seen_at FROM device
-            WHERE mac IS NOT NULL ORDER BY created_at, id
-            """) { row in
+        SELECT mac, name, named_at, token_hash, created_at, last_seen_at FROM device
+        WHERE mac IS NOT NULL ORDER BY created_at, id
+        """) { row in
             HubArchive.Mac(
                 id: try row.text(0), name: try row.text(1), namedAt: try row.int(2), tokenHash: Secret.hex(try row.blob(3)),
                 createdAt: try row.int(4), lastSeenAt: try row.int(5))
@@ -40,11 +40,11 @@ extension Database {
     ) throws -> (samples: [HubArchive.Reading], next: (series: Int, time: Int)?) {
         var last: (series: Int, time: Int)?
         let samples = try connection.all("""
-            SELECT account, resource, mac, fetched_at, used, limit_value, resets_at, window_seconds, plan, series
-            FROM sample JOIN series ON series = id
-            WHERE (series, fetched_at) > (?1, ?2) AND fetched_at >= ?3
-            ORDER BY series, fetched_at LIMIT ?4
-            """, [place.series, place.time, since, Self.samplesAtOnce]) { row in
+        SELECT account, resource, mac, fetched_at, used, limit_value, resets_at, window_seconds, plan, series
+        FROM sample JOIN series ON series = id
+        WHERE (series, fetched_at) > (?1, ?2) AND fetched_at >= ?3
+        ORDER BY series, fetched_at LIMIT ?4
+        """, [place.series, place.time, since, Self.samplesAtOnce]) { row in
             last = (try row.int(9), try row.int(3))
             return HubArchive.Reading(
                 account: try row.text(0), resource: try row.text(1), mac: try row.text(2),

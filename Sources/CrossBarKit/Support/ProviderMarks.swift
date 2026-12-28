@@ -70,7 +70,7 @@ struct ProviderMark {
         guard let cgImage = raster.cgImage, let box = MenuBarStripRenderer.visibleBounds(of: cgImage) else { return nil }
         let unit = CGSize(width: rep.size.width / CGFloat(pixels), height: rep.size.height / CGFloat(pixels))
         self.rep = rep
-        self.bounds = CGRect(
+        bounds = CGRect(
             x: box.minX * unit.width,
             y: (CGFloat(pixels) - box.maxY) * unit.height,
             width: box.width * unit.width,

@@ -64,13 +64,13 @@ public struct Tailscale: TailscaleCommands {
     /// pipe and ends the command when the pipe closes. End it only that way. A signal would end the shell alone.
     static func hold(_ program: URL, _ arguments: [String], environment: [String: String]) throws -> any ProgramRun {
         let script = """
-            exec 3<&0
-            "$@" </dev/null 3<&- & c=$!
-            ( read -r _ <&3; kill "$c" ) 2>/dev/null & w=$!
-            wait "$c"; s=$?
-            kill "$w" 2>/dev/null
-            exit "$s"
-            """
+        exec 3<&0
+        "$@" </dev/null 3<&- & c=$!
+        ( read -r _ <&3; kill "$c" ) 2>/dev/null & w=$!
+        wait "$c"; s=$?
+        kill "$w" 2>/dev/null
+        exit "$s"
+        """
         return try PipedProgram(
             URL(fileURLWithPath: "/bin/sh"), ["-c", script, "sh", program.path] + arguments, environment: environment)
     }

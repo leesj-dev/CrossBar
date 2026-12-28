@@ -20,10 +20,9 @@ enum Pace {
         let projected = used / share
         if used >= limit { return Result(status: .behind, projectedUsage: projected) }
 
-        let status: Status
-        if projected <= limit * 0.9 { status = .ahead }
-        else if projected <= limit { status = .onTrack }
-        else { status = .behind }
+        let status: Status = if projected <= limit * 0.9 { .ahead }
+        else if projected <= limit { .onTrack }
+        else { .behind }
         return Result(status: status, projectedUsage: projected)
     }
 

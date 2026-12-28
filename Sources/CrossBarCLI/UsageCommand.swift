@@ -1,5 +1,5 @@
-import Foundation
 import CrossBarUsage
+import Foundation
 
 /// `crossbar usage`: collects the local history through the engine, as the app does, with the rates the app last
 /// fetched and never the network. It needs no app bundle and never opens the Keychain.
@@ -56,7 +56,7 @@ enum UsageCommand {
     static func summary(_ report: UsageReport) -> String {
         var lines = [
             "events \(report.events.count), skipped \(report.skipped)",
-            "time zone \(report.timeZone)",
+            "time zone \(report.timeZone)"
         ]
         for harness in Harness.allCases {
             let rows = report.rows.filter { $0.harness == harness }

@@ -1,5 +1,5 @@
-import XCTest
 import libzstd
+import XCTest
 @testable import CrossBarSessions
 
 final class SessionCatalogTests: XCTestCase {
@@ -305,7 +305,7 @@ final class SessionCatalogTests: XCTestCase {
 
         XCTAssertEqual(pages, 3)
         XCTAssertEqual(collected.map(\.sessionID), [
-            "cx-4", "cl-4", "cx-3", "cl-3", "local_desk1", "cx-2", "cl-2", "cx-1", "cl-1",
+            "cx-4", "cl-4", "cx-3", "cl-3", "local_desk1", "cx-2", "cl-2", "cx-1", "cl-1"
         ])
     }
 

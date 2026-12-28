@@ -9,11 +9,11 @@ enum ProgressFormat: Hashable, Sendable, Codable {
     var metricKind: MetricKind {
         switch self {
         case .percent:
-            return .percent
+            .percent
         case .dollars, .currency:
-            return .dollars
+            .dollars
         case .count:
-            return .count
+            .count
         }
     }
 
@@ -40,7 +40,7 @@ enum MetricLine: Hashable, Sendable, Codable {
         case .progress(let label, _, _, _, _, _),
              .values(let label, _, _),
              .badge(let label, _):
-            return label
+            label
         }
     }
 }

@@ -148,7 +148,7 @@ final class AccountsTabTests: QuietWindowTestCase {
             choices: [
                 SeatChoice(key: work.key, title: "Work", detail: "Session 42% left", action: .none),
                 SeatChoice(key: personal.key, title: "Personal", detail: "Weekly 10% left", action: .change, isRefused: true),
-                SeatChoice(key: chat.key, title: "Other", detail: "", action: .signIn),
+                SeatChoice(key: chat.key, title: "Other", detail: "", action: .signIn)
             ],
             refusal: "Close it first.", problem: nil)
         let items = try menuItems(SeatMenuItems(row: row) { _ in }).filter { !$0.title.isEmpty }
@@ -348,7 +348,7 @@ final class PopoverStateTests: XCTestCase {
             ("another tab", { $0.dashboardTab = .usage }),
             ("Settings", { $0.toggle(.settings) }),
             ("the panel closing", { $0.reset() }),
-            ("Sign In Again with this tab as the default", { $0.showDashboard(on: .accounts) }),
+            ("Sign In Again with this tab as the default", { $0.showDashboard(on: .accounts) })
         ]
         for (name, leave) in ways {
             let popover = PopoverState()

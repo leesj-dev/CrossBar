@@ -9,9 +9,9 @@ final class MuseProviderTests: XCTestCase {
     private static let sessionReset = start.addingTimeInterval(3 * 3600)
     private static let weeklyReset = start.addingTimeInterval(3 * 86400)
     private static let active = body(usage: """
-        {"window":{"used_percent":42,"resets_at":\(Int(sessionReset.timeIntervalSince1970)),"window_duration_mins":300},\
-        "weekly":{"used_percent":18,"resets_at":\(Int(weeklyReset.timeIntervalSince1970))}}
-        """)
+    {"window":{"used_percent":42,"resets_at":\(Int(sessionReset.timeIntervalSince1970)),"window_duration_mins":300},\
+    "weekly":{"used_percent":18,"resets_at":\(Int(weeklyReset.timeIntervalSince1970))}}
+    """)
 
     private static func body(subscribed: Bool = true, usage: String? = nil) -> String {
         let usageField = usage.map { #","subs_usage":\#($0)"# } ?? ""

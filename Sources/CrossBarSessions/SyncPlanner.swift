@@ -44,11 +44,11 @@ public enum SyncPlanner {
     /// More than this many sessions vanishing from one folder in one pass looks like a reset, not a user deleting.
     public static let bulkLimit = 5
 
-    // Archiving changes neither lastActivityAt nor anything else the winner is chosen by, and Claude
-    // rewrites the open account's records from memory with new file times, so the newest copy is
-    // often one that has not seen an archive yet. The archive flag is therefore decided on its own:
-    // each folder's flag is compared with what that folder held after the last pass, and a folder
-    // whose flag changed is where the user archived or unarchived, so that value goes everywhere.
+    /// Archiving changes neither lastActivityAt nor anything else the winner is chosen by, and Claude
+    /// rewrites the open account's records from memory with new file times, so the newest copy is
+    /// often one that has not seen an archive yet. The archive flag is therefore decided on its own:
+    /// each folder's flag is compared with what that folder held after the last pass, and a folder
+    /// whose flag changed is where the user archived or unarchived, so that value goes everywhere.
     private struct Memory {
         var consensus: Set<String>
         var folders: [String: Set<String>]

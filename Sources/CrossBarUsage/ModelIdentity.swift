@@ -99,7 +99,7 @@ public enum ModelIdentity {
         "gemini": (0.68, 0.12, 0.06, 203),
         "gemini-pro": (0.43, 0.24, 0.10, 274),
         "gemini-carbon": (0.62, 0.17, 0.07, 37),
-        "fable": (0.63, 0.21, 0.07, 347),
+        "fable": (0.63, 0.21, 0.07, 347)
     ]
 
     private static func round3(_ v: Double) -> Double {
@@ -144,8 +144,7 @@ public enum ModelIdentity {
                 family = "gemini-pro"
                 if n.contains("neon") { v += 0.02 }
                 else if n.contains("argon") { v += 0.01 }
-            }
-            else {
+            } else {
                 family = "gemini"
                 // A Gemini 4 model without the number in its name, newer than Hydrogen.
                 if n.contains("helium") { v = 4.01 }
@@ -251,7 +250,7 @@ enum JSRegex {
         return output + ns.substring(from: cursor)
     }
 
-    // JS `\b(a|b)\b` over ASCII word characters.
+    /// JS `\b(a|b)\b` over ASCII word characters.
     private static func word(_ alternatives: String) -> String {
         "(?<![A-Za-z0-9_])(?:\(alternatives))(?![A-Za-z0-9_])"
     }

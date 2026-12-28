@@ -251,5 +251,4 @@ enum CodexUsageMapper {
             return raw.titleCased(separator: { $0 == "_" })
         }
     }
-
 }

@@ -117,7 +117,7 @@ final class SeatControllerTests: XCTestCase {
     func test_twoChangesInOneProcessExcludeEachOther() async throws {
         let slow = FakeSeat(.claudeCode, delay: .milliseconds(300))
         let controller = controller([slow, FakeSeat(.codex)])
-        let (account) = account
+        let account = account
         async let first = controller.change(.claudeCode, to: account)
         try await Task.sleep(for: .milliseconds(100))
         await assertRefused(try await controller.change(.codex, to: account), "Another account is being changed")

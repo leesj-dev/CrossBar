@@ -45,7 +45,7 @@ extension AccountProviderRuntime {
 
     private func checkClaudeResetGrants(_ session: ClaudeSession, accessToken: String) async throws {
         let tag = LogTag.plugin("claude")
-        let now = self.now()
+        let now = now()
         let answered = session.resetGrants.check != nil
         let epoch = session.resetGrants.claimEpoch
         do {

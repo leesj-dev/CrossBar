@@ -13,7 +13,7 @@ public struct ClaudeIdentity: Hashable, Codable, Sendable {
 
 /// Reads the active Claude Desktop account from `main.log`.
 public enum ClaudeLog {
-    // Claude Desktop logs this when an account finishes loading its Code sessions.
+    /// Claude Desktop logs this when an account finishes loading its Code sessions.
     private static let pattern = try! NSRegularExpression(
         pattern: #"\[LocalSessionManager\] Initialization succeeded — accountId=([0-9a-f-]{36}), orgId=([0-9a-f-]{36})"#)
 

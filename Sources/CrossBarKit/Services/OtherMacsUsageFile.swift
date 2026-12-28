@@ -15,8 +15,6 @@ struct OtherMacsUsageFile: Sendable {
     /// Writes one after the other, off the main thread.
     private let queue = DispatchQueue(label: "crossbar.other-macs-usage", qos: .utility)
 
-    init(url: URL) { self.url = url }
-
     func read(main: String) -> Content? {
         guard let data = try? Data(contentsOf: url), let content = try? JSONDecoder().decode(Content.self, from: data),
               content.main == main else { return nil }

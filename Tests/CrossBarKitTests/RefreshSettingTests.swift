@@ -79,5 +79,4 @@ final class RefreshSettingTests: XCTestCase {
     private func makeStore(runtime: StubRuntime, suite: UserDefaults, now: Date) -> WidgetDataStore {
         WidgetDataStore.forTesting([runtime], defaults: suite, now: { now })
     }
-
 }

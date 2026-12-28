@@ -173,7 +173,7 @@ final class AddAccountFlow {
         prompt = nil
         errorMessage = nil
         isWorking = true
-        let organization = method == .organizationToken ? self.organization.trimmed : nil
+        let organization = method == .organizationToken ? organization.trimmed : nil
         let gitHubDomain = gitHubDomain
         let login = login(kind, method, organization ?? "", gitHubDomain ?? .github)
         task = Task {

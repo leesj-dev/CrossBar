@@ -83,7 +83,6 @@ final class PopoverState {
     /// user on-screen. Never persisted.
     var popoverShown = false
 
-
     @discardableResult
     func back() -> Bool {
         if screen == .dashboard, dashboardTab == .models, modelsFocusDay != nil {

@@ -33,9 +33,9 @@ final class RequestsTests: XCTestCase {
         XCTAssertEqual(
             json(try XCTUnwrap(requests.change(id))),
             json(#"""
-                {"id":"\#(id)","mac":"m","app":"codex","account_id":"codex:a","state":"expired",
-                 "message":"CrossBar didn't answer, so nothing was changed."}
-                """#))
+            {"id":"\#(id)","mac":"m","app":"codex","account_id":"codex:a","state":"expired",
+             "message":"CrossBar didn't answer, so nothing was changed."}
+            """#))
         XCTAssertEqual(state(&requests, 631), .expired)
         XCTAssertNil(state(&requests, 632))
     }
@@ -76,9 +76,9 @@ final class RequestsTests: XCTestCase {
         XCTAssertEqual(
             json(try XCTUnwrap(requests.change(id))),
             json(#"""
-                {"id":"\#(id)","mac":"m","app":"codex","account_id":"codex:a",
-                 "state":"needs_confirmation","sessions":2,"title":"T","message":"M","confirm":"C"}
-                """#))
+            {"id":"\#(id)","mac":"m","app":"codex","account_id":"codex:a",
+             "state":"needs_confirmation","sessions":2,"title":"T","message":"M","confirm":"C"}
+            """#))
     }
 
     func testARefreshEndsWithItsResultOrAfterAWhile() throws {

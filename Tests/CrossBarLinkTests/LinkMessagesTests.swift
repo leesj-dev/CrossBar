@@ -45,16 +45,16 @@ final class LinkMessagesTests: XCTestCase {
                 key: router, provider: "openrouter", providerName: "OpenRouter", name: "OpenRouter", fetchedAt: 1_798_340_400,
                 expiresAt: 1_798_341_000, resources: ["balance": balance])
         ]), """
-            {"type":"limits","accounts":[
-              {"key":"claude:0123456789abcdef","provider":"claude","provider_name":"Claude","name":"Work","plan":"Max",
-               "fetched_at":1798340400,"expires_at":1798341000,
-               "resources":{
-                 "session":{"kind":"consumption","unit":"percent","used":42,"limit":100,"remaining":58,"utilization":0.42,"resetsAt":"2026-12-27T07:00:00.000Z","windowSeconds":18000}}},
-              {"key":"claude:fedcba9876543210","provider":"claude","provider_name":"Claude","name":"Personal","problem":"Sign in again to read usage.","resources":{}},
-              {"key":"openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001","provider":"openrouter","provider_name":"OpenRouter","name":"OpenRouter",
-               "fetched_at":1798340400,"expires_at":1798341000,
-               "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}}}]}
-            """)
+        {"type":"limits","accounts":[
+          {"key":"claude:0123456789abcdef","provider":"claude","provider_name":"Claude","name":"Work","plan":"Max",
+           "fetched_at":1798340400,"expires_at":1798341000,
+           "resources":{
+             "session":{"kind":"consumption","unit":"percent","used":42,"limit":100,"remaining":58,"utilization":0.42,"resetsAt":"2026-12-27T07:00:00.000Z","windowSeconds":18000}}},
+          {"key":"claude:fedcba9876543210","provider":"claude","provider_name":"Claude","name":"Personal","problem":"Sign in again to read usage.","resources":{}},
+          {"key":"openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001","provider":"openrouter","provider_name":"OpenRouter","name":"OpenRouter",
+           "fetched_at":1798340400,"expires_at":1798341000,
+           "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}}}]}
+        """)
     }
 
     func testSeats() throws {
@@ -67,12 +67,12 @@ final class LinkMessagesTests: XCTestCase {
             SeatState(app: .antigravity, presence: .notInstalled, effect: .immediate)
         ]
         let list = """
-            "apps":[
-              {"app":"claudeApp","presence":"inUse","current":["claude:0123456789abcdef"],"ready":["claude:0123456789abcdef"],"effect":"restartsApp"},
-              {"app":"claudeCode","presence":"inUse","current":["claude:0123456789abcdef"],"ready":["claude:0123456789abcdef"],"ended":["claude:fedcba9876543210"],"effect":"immediate"},
-              {"app":"codex","presence":"inUse","current":["codex:00112233445566aa"],"ready":["codex:00112233445566aa"],"effect":"restartsApp","problem":"The last account change didn't finish."},
-              {"app":"antigravity","presence":"notInstalled","current":[],"ready":[],"effect":"immediate"}]
-            """
+        "apps":[
+          {"app":"claudeApp","presence":"inUse","current":["claude:0123456789abcdef"],"ready":["claude:0123456789abcdef"],"effect":"restartsApp"},
+          {"app":"claudeCode","presence":"inUse","current":["claude:0123456789abcdef"],"ready":["claude:0123456789abcdef"],"ended":["claude:fedcba9876543210"],"effect":"immediate"},
+          {"app":"codex","presence":"inUse","current":["codex:00112233445566aa"],"ready":["codex:00112233445566aa"],"effect":"restartsApp","problem":"The last account change didn't finish."},
+          {"app":"antigravity","presence":"notInstalled","current":[],"ready":[],"effect":"immediate"}]
+        """
         try assertWritten(.seats(apps, busy: LinkBusy(app: .codex, account: codex)),
                           #"{"type":"seats","busy":{"app":"codex","account":"codex:00112233445566aa"},\#(list)}"#)
         try assertWritten(.seats(apps, busy: nil), #"{"type":"seats",\#(list)}"#)

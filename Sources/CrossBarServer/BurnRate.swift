@@ -8,7 +8,7 @@ import Foundation
 struct BurnRate: Encodable, Equatable {
     var providerKind: String
     /// Which of the provider's limits, when it has more than one of a kind.
-    var models: String? = nil
+    var models: String?
     var from: String
     var to: String
     var points: [Point]
@@ -65,7 +65,7 @@ extension BurnRate {
     /// The limits that fill together, and the cost that fills them.
     struct Meter {
         var provider: String
-        var models: String? = nil
+        var models: String?
         var session = "session"
         var weekly = "weekly"
         /// The key in `LinkMessage.costs`.
@@ -77,7 +77,7 @@ extension BurnRate {
         Meter(provider: "claude", costs: "claude"),
         Meter(provider: "codex", costs: "codex"),
         Meter(provider: "antigravity", models: "gemini", session: "geminiSession", weekly: "geminiWeekly", costs: "antigravity"),
-        Meter(provider: "antigravity", models: "other", session: "nonGeminiSession", weekly: "nonGeminiWeekly", costs: "antigravityOther"),
+        Meter(provider: "antigravity", models: "other", session: "nonGeminiSession", weekly: "nonGeminiWeekly", costs: "antigravityOther")
     ]
 
     /// A period in which a provider announced that use counts less.

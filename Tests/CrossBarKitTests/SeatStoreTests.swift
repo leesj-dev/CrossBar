@@ -1,6 +1,6 @@
 import CrossBarSeats
-import XCTest
 import os
+import XCTest
 @testable import CrossBarKit
 
 /// An app whose account changes in memory.

@@ -23,20 +23,20 @@ final class DashboardMenusTests: XCTestCase {
         XCTAssertEqual(commands(DashboardMenus.provider(family)), [
             [.refresh(["claude@1", "claude@2"])],
             [.manageAccounts],
-            claudeLinks,
+            claudeLinks
         ])
     }
 
     func testAMetricCanOnlyBeHidden() {
         XCTAssertEqual(DashboardMenus.metric("claude@1.weekly"), [
-            DashboardMenuItem(title: "Hide", command: .hide("claude@1.weekly"), systemImage: "eye.slash"),
+            DashboardMenuItem(title: "Hide", command: .hide("claude@1.weekly"), systemImage: "eye.slash")
         ])
     }
 
     func testTheAccountMenuKeepsItsActionsWhenShowingAStatus() {
         let menu = DashboardMenus.account(account, status: nil)
         XCTAssertEqual(commands(menu), [
-            [.refresh(["claude@1"]), .rename("claude@1"), .editAccount("claude@1")],
+            [.refresh(["claude@1"]), .rename("claude@1"), .editAccount("claude@1")]
         ])
         let message = "Couldn't refresh. Check your connection."
         XCTAssertEqual(DashboardMenus.account(account, status: message), [[DashboardMenuItem(title: message)]] + menu)

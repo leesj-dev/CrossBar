@@ -11,8 +11,8 @@ public final class DirectoryWatcher: @unchecked Sendable {
     private let queueKey = DispatchSpecificKey<Void>()
 
     private let lock = NSLock()
-    private var stream: FSEventStreamRef?   // guarded by lock
-    private var stopped = true              // guarded by lock
+    private var stream: FSEventStreamRef? // guarded by lock
+    private var stopped = true // guarded by lock
 
     public init(url: URL, latency: TimeInterval = 1.0, onChange: @escaping @Sendable () -> Void) {
         self.url = url; self.latency = latency; self.onChange = onChange

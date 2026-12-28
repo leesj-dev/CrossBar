@@ -79,13 +79,13 @@ enum AntigravityUsageMapper {
 
         private static func resetDate(_ text: String) throws -> Date? {
             let timestamp = #/
-                ([0-9]{4})-([0-9]{2})-([0-9]{2})T
-                (?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?
-                (?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])
-                /#
+            ([0-9]{4})-([0-9]{2})-([0-9]{2})T
+            (?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?
+            (?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])
+            /#
             guard let match = text.wholeMatch(of: timestamp),
                   DateComponents(year: Int(match.1), month: Int(match.2), day: Int(match.3))
-                    .isValidDate(in: Calendar(identifier: .gregorian)),
+                  .isValidDate(in: Calendar(identifier: .gregorian)),
                   let date = CrossBarISO8601.date(from: text) else { throw ProviderError.invalidResponse }
             // agy reports the Unix epoch for an unused window.
             return date.timeIntervalSince1970 > 0 ? date : nil

@@ -129,7 +129,7 @@ final class DatabaseTests: XCTestCase {
             ("a", "2026-12-20T12:00Z", 3),
             ("b", "2026-12-21T10:00Z", 4),
             ("a", "2026-12-21T09:00Z", 5),
-            ("a", "2026-12-22T09:00Z", 6),
+            ("a", "2026-12-22T09:00Z", 6)
         ] {
             try database.store(account: "claude:a", resource: "weekly", mac: mac, sample(at, used), onConflict: .update)
         }

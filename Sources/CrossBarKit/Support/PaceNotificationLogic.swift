@@ -18,19 +18,19 @@ extension PaceMilestone {
 
     var notificationTitle: String {
         switch self {
-        case .critical: return "Critical"
-        case .warning: return "Warning"
-        case .burningFast: return "Burning Fast"
-        case .useItOrLoseIt: return "Use It or Lose It"
+        case .critical: "Critical"
+        case .warning: "Warning"
+        case .burningFast: "Burning Fast"
+        case .useItOrLoseIt: "Use It or Lose It"
         }
     }
 
     func body(_ limits: PriorityLimits) -> String {
         switch self {
-        case .critical: return "\(limits.critical)% or less left for this window."
-        case .warning: return "\(limits.warning)% or less left for this window."
-        case .burningFast: return "May run out before the limit resets."
-        case .useItOrLoseIt: return "Over 50% left, resets in under 24 hours."
+        case .critical: "\(limits.critical)% or less left for this window."
+        case .warning: "\(limits.warning)% or less left for this window."
+        case .burningFast: "May run out before the limit resets."
+        case .useItOrLoseIt: "Over 50% left, resets in under 24 hours."
         }
     }
 }
@@ -60,10 +60,10 @@ enum PaceNotificationLogic {
 
     static func bucket(for state: WidgetData.MeterState) -> PaceBucket {
         switch state {
-        case .noData, .unpaced: return .untracked
-        case .healthy: return .healthy
-        case .closeToLimit: return .close
-        case .runningOut, .spent: return .runningOut
+        case .noData, .unpaced: .untracked
+        case .healthy: .healthy
+        case .closeToLimit: .close
+        case .runningOut, .spent: .runningOut
         }
     }
 

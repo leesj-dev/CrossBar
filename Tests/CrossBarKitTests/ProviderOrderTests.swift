@@ -27,7 +27,7 @@ final class ProviderOrderTests: XCTestCase {
         )
         XCTAssertEqual(app.dashboard, [
             ["codex": [codex.cardID]],
-            ["claude": [firstClaude.cardID, secondClaude.cardID]],
+            ["claude": [firstClaude.cardID, secondClaude.cardID]]
         ])
     }
 

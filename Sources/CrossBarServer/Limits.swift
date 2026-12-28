@@ -119,7 +119,7 @@ extension KeyedEncodingContainer {
 }
 
 extension Sample {
-    // In this order whole percentages stay whole.
+    /// In this order whole percentages stay whole.
     var percent: Double { used * 100 / limit }
 }
 
@@ -139,7 +139,7 @@ extension Database {
                 guard let fetchedAt = account.fetchedAt, (0..<Clock.endOfTime).contains(fetchedAt) else { continue }
                 for (name, resource) in account.resources {
                     guard resource.kind == "consumption", let used = resource.used, let limit = resource.limit,
-                        used.isFinite, limit.isFinite, limit > 0
+                          used.isFinite, limit.isFinite, limit > 0
                     else { continue }
                     let sample = Sample(
                         fetchedAt: fetchedAt, used: used, limit: limit, resetsAt: resource.resetsAt.flatMap(Clock.parse),

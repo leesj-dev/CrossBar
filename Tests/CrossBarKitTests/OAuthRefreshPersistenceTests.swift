@@ -15,11 +15,11 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
         let http = RoutingHTTPClient { request in
             switch request.url {
             case CodexLogin.tokenURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"access_token":"new-access","expires_in":3600}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"access_token":"new-access","expires_in":3600}"#.utf8))
             case CodexUsageClient.usageURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"rate_limit":{"primary_window":{"used_percent":42}}}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"rate_limit":{"primary_window":{"used_percent":42}}}"#.utf8))
             default:
-                return HTTPResponse(statusCode: 404, headers: [:], body: Data())
+                HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
         let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
@@ -50,11 +50,11 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
         let http = RoutingHTTPClient { request in
             switch request.url {
             case CodexLogin.tokenURL:
-                return HTTPResponse(statusCode: 503, headers: [:], body: Data())
+                HTTPResponse(statusCode: 503, headers: [:], body: Data())
             case CodexUsageClient.usageURL:
-                return HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"rate_limit":{"primary_window":{"used_percent":42}}}"#.utf8))
+                HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"rate_limit":{"primary_window":{"used_percent":42}}}"#.utf8))
             default:
-                return HTTPResponse(statusCode: 404, headers: [:], body: Data())
+                HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
         let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { now })

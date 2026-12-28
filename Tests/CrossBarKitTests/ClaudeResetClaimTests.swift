@@ -7,10 +7,10 @@ final class ClaudeResetClaimTests: XCTestCase {
     private nonisolated static let requestID = "11111111-2222-3333-4444-555555555555"
     private nonisolated static let grantID = "opus55-launch-promax-20260921"
     private nonisolated static let grantsBlock = """
-        {"eligible":true,"at_limit":false,"grants":[{"id":"opus55-launch-promax-20260921","resets_left":1,
-        "ends_at":"2099-10-22T16:00:00+00:00","clears":["five_hour","seven_day"],"paused":false,"usable_now":true,
-        "use_requires_limit":false}],"next_grant_id":"opus55-launch-promax-20260921"}
-        """
+    {"eligible":true,"at_limit":false,"grants":[{"id":"opus55-launch-promax-20260921","resets_left":1,
+    "ends_at":"2099-10-22T16:00:00+00:00","clears":["five_hour","seven_day"],"paused":false,"usable_now":true,
+    "use_requires_limit":false}],"next_grant_id":"opus55-launch-promax-20260921"}
+    """
 
     func testClaimRequestMatchesClaudeCode() async throws {
         let http = RoutingHTTPClient { _ in .json("{}") }
@@ -268,14 +268,14 @@ final class ClaudeResetClaimTests: XCTestCase {
 
     /// A Max login: Anthropic lists the Weekly grant next, and the user picks a Fable row.
     private nonisolated static let maxLoginGrants = """
-        {"eligible":true,"next_grant_id":"free_reset_oct_2026","grants":[
-        {"id":"free_reset_oct_2026","type":"weekly","clears":["seven_day","seven_day_overage_included"],"resets_left":1,
-         "ends_at":"2099-12-16T04:59:00+00:00","usable_now":true},
-        {"id":"launch-2610-fable","type":"full","gives_back_weekly":true,"clears":["seven_day_overage_included"],
-         "resets_left":1,"ends_at":"2100-03-09T07:59:00+00:00","usable_now":true},
-        {"id":"launch-2610-fable-6mo","type":"full","gives_back_weekly":true,"clears":["seven_day_overage_included"],
-         "resets_left":1,"ends_at":"2100-03-09T07:59:00+00:00","usable_now":true}]}
-        """
+    {"eligible":true,"next_grant_id":"free_reset_oct_2026","grants":[
+    {"id":"free_reset_oct_2026","type":"weekly","clears":["seven_day","seven_day_overage_included"],"resets_left":1,
+     "ends_at":"2099-12-16T04:59:00+00:00","usable_now":true},
+    {"id":"launch-2610-fable","type":"full","gives_back_weekly":true,"clears":["seven_day_overage_included"],
+     "resets_left":1,"ends_at":"2100-03-09T07:59:00+00:00","usable_now":true},
+    {"id":"launch-2610-fable-6mo","type":"full","gives_back_weekly":true,"clears":["seven_day_overage_included"],
+     "resets_left":1,"ends_at":"2100-03-09T07:59:00+00:00","usable_now":true}]}
+    """
 
     func testUseOnAFableRowClaimsThatRowsGrantNotTheNextOne() async throws {
         let http = makeHTTP(grants: Self.maxLoginGrants, claim: { _ in .json(#"{"result":"reset","resets_left":0}"#) })
@@ -339,17 +339,17 @@ final class ClaudeResetClaimTests: XCTestCase {
         RoutingHTTPClient { request in
             switch request.url.path {
             case "/api/oauth/usage":
-                return request.isClaudeResetGrantsCheck
+                request.isClaudeResetGrantsCheck
                     ? .json(#"{"cedar_ember":\#(grants)}"#)
                     : .json(#"{"five_hour":{"utilization":100,"resets_at":"2099-01-01T00:00:00.000Z"}}"#)
             case "/api/oauth/profile":
-                return .json(#"{"account":{"uuid":"acct"},"organization":{"uuid":"\#(Self.orgUUID)","organization_type":"claude_max"}}"#)
+                .json(#"{"account":{"uuid":"acct"},"organization":{"uuid":"\#(Self.orgUUID)","organization_type":"claude_max"}}"#)
             case "/v1/oauth/token":
-                return .json(#"{"access_token":"token-b","refresh_token":"refresh-b","expires_in":3600}"#)
+                .json(#"{"access_token":"token-b","refresh_token":"refresh-b","expires_in":3600}"#)
             case "/api/organizations/\(Self.orgUUID)/reset_rate_limits":
-                return try claim(request)
+                try claim(request)
             default:
-                return HTTPResponse(statusCode: 404, headers: [:], body: Data())
+                HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
     }

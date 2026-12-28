@@ -1,21 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// A hover tooltip that behaves like the native `.help()` tooltip but appears after a delay we control
-/// (the native one waits ~1.5-2s on the first hover, with no public API to shorten) and is anchored
-/// to the hovered item: centered on it horizontally, just above its top edge.
-///
-/// It's drawn in its own borderless, non-activating, click-through `NSPanel` — not a SwiftUI overlay.
-/// A SwiftUI overlay lives inside the popover's window and is clipped to it (and to the dashboard's
-/// scroll view), so it can't float freely the way a tooltip must. The panel sits one level above the
-/// status-item popover (which is `.popUpMenu`): `orderFrontRegardless()` only orders the panel to the
-/// front of its own level, so at the same level a later click that re-fronts the popover would bury the
-/// tooltip behind it — a strictly higher level keeps it above regardless of front-ordering.
-/// It never becomes key and never activates the app (shown via `orderFrontRegardless()`), which is the
-/// documented carve-out that keeps it from dismissing the transient popover; `ignoresMouseEvents` makes
-/// it click-through so it can't steal the hover that spawned it. The popover closing doesn't move the
-/// cursor or tear down the (surviving) SwiftUI tree, so `HoverTooltips.dismissAll()` clears any live
-/// tooltip from the status-item controller's hide path.
+// A hover tooltip that behaves like the native `.help()` tooltip but appears after a delay we control
+// (the native one waits ~1.5-2s on the first hover, with no public API to shorten) and is anchored
+// to the hovered item: centered on it horizontally, just above its top edge.
+//
+// It's drawn in its own borderless, non-activating, click-through `NSPanel` — not a SwiftUI overlay.
+// A SwiftUI overlay lives inside the popover's window and is clipped to it (and to the dashboard's
+// scroll view), so it can't float freely the way a tooltip must. The panel sits one level above the
+// status-item popover (which is `.popUpMenu`): `orderFrontRegardless()` only orders the panel to the
+// front of its own level, so at the same level a later click that re-fronts the popover would bury the
+// tooltip behind it — a strictly higher level keeps it above regardless of front-ordering.
+// It never becomes key and never activates the app (shown via `orderFrontRegardless()`), which is the
+// documented carve-out that keeps it from dismissing the transient popover; `ignoresMouseEvents` makes
+// it click-through so it can't steal the hover that spawned it. The popover closing doesn't move the
+// cursor or tear down the (surviving) SwiftUI tree, so `HoverTooltips.dismissAll()` clears any live
+// tooltip from the status-item controller's hide path.
 
 extension View {
     func hoverTooltip(_ text: String?) -> some View {
@@ -121,7 +121,7 @@ private final class TooltipPresenter {
     private let host = NSHostingView(rootView: AnyView(EmptyView()))
     private let panel = NonKeyPanel(
         contentRect: .zero,
-        styleMask: [.borderless, .nonactivatingPanel],   // set once at init; toggling later desyncs activation
+        styleMask: [.borderless, .nonactivatingPanel], // set once at init; toggling later desyncs activation
         backing: .buffered,
         defer: false
     )
@@ -185,11 +185,11 @@ private final class TooltipPresenter {
         revealTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
-            self.present(target)
-            self.shownID = id
-            self.shownText = target.text
-            self.pendingID = nil
-            self.revealTask = nil
+            present(target)
+            shownID = id
+            shownText = target.text
+            pendingID = nil
+            revealTask = nil
         }
     }
 
@@ -242,7 +242,6 @@ private final class TooltipPresenter {
         }
         return NSPoint(x: x, y: y)
     }
-
 }
 
 @MainActor

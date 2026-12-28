@@ -150,7 +150,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
 
     func testTwoCardsForOneLoginSendOneUsageRequestAndOneGrantsRequest() async throws {
         let clock = TestClock(Self.start)
-        let http = RoutingHTTPClient { request in
+        let http = RoutingHTTPClient { _ in
             try await Task.sleep(for: .milliseconds(100))
             return Self.usage()
         }
@@ -458,13 +458,13 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         RoutingHTTPClient { request in
             switch request.url.path {
             case "/api/oauth/usage":
-                return request.isClaudeResetGrantsCheck ? grants() : usage()
+                request.isClaudeResetGrantsCheck ? grants() : usage()
             case "/api/oauth/profile":
-                return .json(#"{"account":{"uuid":"acct"},"organization":{"uuid":"\#(orgUUID)","organization_type":"claude_max"}}"#)
+                .json(#"{"account":{"uuid":"acct"},"organization":{"uuid":"\#(orgUUID)","organization_type":"claude_max"}}"#)
             case "/api/organizations/\(orgUUID)/reset_rate_limits":
-                return claim()
+                claim()
             default:
-                return HTTPResponse(statusCode: 404, headers: [:], body: Data())
+                HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
     }

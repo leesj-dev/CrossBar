@@ -63,7 +63,7 @@ public enum LineReader {
             return true
         }) {}
         // hint 0 means a frame ended exactly; anything else means the stream was cut short.
-        if sawInput && lastHint != 0 { throw LineReaderError.zstdTruncated }
+        if sawInput, lastHint != 0 { throw LineReaderError.zstdTruncated }
     }
 }
 

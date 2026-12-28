@@ -12,7 +12,7 @@ final class PanelScrollEdgeTests: QuietWindowTestCase {
         let barHeight: CGFloat = 30
         let pages: [(String, AnyView)] = [
             ("page", AnyView(PopoverScrollView { Self.content })),
-            ("form", AnyView(Form { Self.content }.formStyle(.grouped).scrollContentBackground(.hidden))),
+            ("form", AnyView(Form { Self.content }.formStyle(.grouped).scrollContentBackground(.hidden)))
         ]
         for (name, page) in pages {
             let (_, host) = show(

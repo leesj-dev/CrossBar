@@ -90,12 +90,12 @@ final class ClaudeAppSeatTests: XCTestCase {
 
     private func createCookieDatabase() throws {
         try execute("""
-            CREATE TABLE meta (key TEXT NOT NULL UNIQUE PRIMARY KEY, value TEXT);
-            INSERT INTO meta VALUES ('version', '24');
-            CREATE TABLE cookies (host_key TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL,
-                encrypted_value BLOB NOT NULL, expires_utc INTEGER NOT NULL);
-            INSERT INTO cookies VALUES ('.example.com', 'other', '/', x'01', 13400000000000000);
-            """)
+        CREATE TABLE meta (key TEXT NOT NULL UNIQUE PRIMARY KEY, value TEXT);
+        INSERT INTO meta VALUES ('version', '24');
+        CREATE TABLE cookies (host_key TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL,
+            encrypted_value BLOB NOT NULL, expires_utc INTEGER NOT NULL);
+        INSERT INTO cookies VALUES ('.example.com', 'other', '/', x'01', 13400000000000000);
+        """)
     }
 
     private func cookies() throws -> [String] {
@@ -122,10 +122,10 @@ final class ClaudeAppSeatTests: XCTestCase {
         config["lastActiveOrgUuid"] = configOrg ?? org
         try write(json(config), to: paths.config)
         try execute("""
-            DELETE FROM cookies WHERE host_key IN ('claude.ai', '.claude.ai');
-            INSERT INTO cookies VALUES ('.claude.ai', 'sessionKey', '/', x'\(session)', 13400000000000000);
-            INSERT INTO cookies VALUES ('claude.ai', 'lastActiveOrg', '/', x'\(orgCookie ?? session + "00")', 13400000000000000);
-            """)
+        DELETE FROM cookies WHERE host_key IN ('claude.ai', '.claude.ai');
+        INSERT INTO cookies VALUES ('.claude.ai', 'sessionKey', '/', x'\(session)', 13400000000000000);
+        INSERT INTO cookies VALUES ('claude.ai', 'lastActiveOrg', '/', x'\(orgCookie ?? session + "00")', 13400000000000000);
+        """)
         if logs { try append(loadedLine(account, org), to: paths.log) }
     }
 

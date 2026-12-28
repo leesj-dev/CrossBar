@@ -17,7 +17,7 @@ final class DisplaySettingsTests: QuietWindowTestCase {
 
     func testEachDisplayRowExplainsItselfInAnInfoTooltipInsteadOfASecondLine() async throws {
         try await assertExplainedByInfoIcons(.display, [
-            "Each checked account shows its Session and Weekly limits", "Where usage would be at an even pace",
+            "Each checked account shows its Session and Weekly limits", "Where usage would be at an even pace"
         ])
     }
 
@@ -72,7 +72,7 @@ final class DisplaySettingsTests: QuietWindowTestCase {
             ("Notify About Warning", [true, false, false, false]),
             ("Notify About Critical", [true, true, false, false]),
             ("Notify About Burning Fast", [true, true, true, false]),
-            ("Notify About Use It or Lose It", [true, true, true, true]),
+            ("Notify About Use It or Lose It", [true, true, true, true])
         ]
         func switchViews(in view: NSView) -> [NSSwitch] {
             [view as? NSSwitch].compactMap { $0 } + view.subviews.flatMap(switchViews)

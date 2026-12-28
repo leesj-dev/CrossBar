@@ -14,7 +14,7 @@ final class AccountInitialsTests: XCTestCase {
             Provider(id: "claude@1", kind: .claude, accountLabel: "Personal"),
             Provider(id: "codex@1", kind: .codex, accountLabel: "alex@example.com"),
             Provider(id: "claude@2", kind: .claude, accountLabel: "Work"),
-            Provider(id: "claude@3", kind: .claude, accountLabel: "Weekend"),
+            Provider(id: "claude@3", kind: .claude, accountLabel: "Weekend")
         ], descriptors: [])
 
         XCTAssertEqual(registry.providers.map(\.badge), ["P", nil, "WO", "WE"])

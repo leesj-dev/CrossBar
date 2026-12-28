@@ -19,10 +19,10 @@ struct InkMap {
         let data = rep.bitmapData!
         let bytesPerPixel = rep.bitsPerPixel / 8
         self.width = rep.pixelsWide
-        self.height = rep.pixelsHigh
+        height = rep.pixelsHigh
         self.scale = scale
-        var map = [Bool](repeating: false, count: self.width * self.height)
-        for y in 0..<self.height {
+        var map = [Bool](repeating: false, count: self.width * height)
+        for y in 0..<height {
             let reference = (0..<bytesPerPixel).map { data[y * rep.bytesPerRow + Int(6 * scale) * bytesPerPixel + $0] }
             for x in 0..<self.width {
                 let offset = y * rep.bytesPerRow + x * bytesPerPixel

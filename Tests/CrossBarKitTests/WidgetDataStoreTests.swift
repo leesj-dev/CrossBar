@@ -1,5 +1,5 @@
-import XCTest
 import os
+import XCTest
 @testable import CrossBarKit
 
 @MainActor

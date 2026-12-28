@@ -306,16 +306,16 @@ struct CostRingContent: View {
 enum CostPalette {
     /// Brand tints ported from OpenUsage v0.7.16's `TotalSpendPalette`.
     private static let bySourceID: [String: Color] = [
-        "claude": hex(0xDE7356),                              // Claude terracotta
-        "codex": hex(0x10A37F),                               // OpenAI green
-        "cursor": dynamic(light: 0x13120A, dark: 0xF5F5F7),   // Cursor brand black / near-white
-        "grok": dynamic(light: 0x8E8E93, dark: 0x98989D),     // Grok slate
+        "claude": hex(0xDE7356), // Claude terracotta
+        "codex": hex(0x10A37F), // OpenAI green
+        "cursor": dynamic(light: 0x13120A, dark: 0xF5F5F7), // Cursor brand black / near-white
+        "grok": dynamic(light: 0x8E8E93, dark: 0x98989D), // Grok slate
         "opencode": dynamic(light: 0x6E6E73, dark: 0xAEAEB2), // OpenCode gray
-        "openrouter": hex(0x6467F2),                          // OpenRouter indigo
-        "antigravity": hex(0x4285F4),                         // Google blue
-        "copilot": hex(0xA855F7),                             // Copilot purple
-        "amp": hex(0xF34E3F),                                 // Amp coral
-        "zai": dynamic(light: 0x2D2D2D, dark: 0xD1D1D6)       // Z.ai charcoal
+        "openrouter": hex(0x6467F2), // OpenRouter indigo
+        "antigravity": hex(0x4285F4), // Google blue
+        "copilot": hex(0xA855F7), // Copilot purple
+        "amp": hex(0xF34E3F), // Amp coral
+        "zai": dynamic(light: 0x2D2D2D, dark: 0xD1D1D6) // Z.ai charcoal
     ]
 
     /// Deterministic backstop for a source without an entry, keyed off its id.

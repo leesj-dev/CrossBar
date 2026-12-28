@@ -36,7 +36,7 @@ extension WidgetDescriptor {
     ) -> WidgetDescriptor {
         WidgetDescriptor(provider: provider, key: key, metricLabel: metricLabel ?? title,
                          sample: WidgetData(title: title, kind: .count, used: 0, limit: limit,
-                                                            periodDurationMs: periodDurationMs))
+                                            periodDurationMs: periodDurationMs))
     }
 
     static func values(

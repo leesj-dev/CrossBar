@@ -136,7 +136,11 @@ describe("limit history", () => {
   });
 
   it.each([
-    [500, { code: "internal", error: "Something went wrong." }, "Couldn't load the history. Something went wrong."],
+    [
+      500,
+      { code: "internal", error: "Something went wrong." },
+      "Couldn't load the history. Something went wrong.",
+    ],
     [502, "", "Can't reach your Mac. It may be asleep, or CrossBar isn't open."],
   ])("says what went wrong after %s", async (status, body, want) => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { status }));
