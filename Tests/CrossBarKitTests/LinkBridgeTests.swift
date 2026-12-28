@@ -150,7 +150,7 @@ final class LinkBridgeTests: XCTestCase {
         XCTAssertEqual(test.server.types.filter { $0 == "costs" }.count, 1)
 
         // A server that starts over knows nothing.
-        test.server.end(1)
+        test.server.end()
         try await waitUntil(timeout: .seconds(5)) { test.servers.all.count == 2 && test.server.types.contains("costs") }
         XCTAssertEqual(test.server.types.sorted(), ["costs", "hello", "limits", "seats", "usage"])
     }

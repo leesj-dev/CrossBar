@@ -72,7 +72,6 @@ public struct Tailscale: TailscaleCommands {
             exit "$s"
             """
         return try PipedProgram(
-            URL(fileURLWithPath: "/bin/sh"), ["-c", script, "sh", program.path] + arguments, environment: environment,
-            readsOutput: false)
+            URL(fileURLWithPath: "/bin/sh"), ["-c", script, "sh", program.path] + arguments, environment: environment)
     }
 }

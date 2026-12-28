@@ -20,6 +20,12 @@ struct CLIArguments: Equatable, Sendable {
     var app: String?
     /// `--yes`: go ahead with a change that ends running Code sessions.
     var endsSessions = false
+    /// `crossbar import-history`: add the history in `from`, a `sessions.db`, to CrossBar's.
+    var importHistory = false
+    var from: String?
+    /// The file that says which account of `from` is which of CrossBar's.
+    var accountsFile: String?
+    var dryRun = false
 
     static let defaultRefreshTimeout: TimeInterval = 45
     /// Ten minutes, well past the app's own two-minute limit on one account's read.
@@ -31,6 +37,7 @@ struct CLIArguments: Equatable, Sendable {
         if arguments.first == "refresh" { return try parseRefresh(Array(arguments.dropFirst())) }
         if arguments.first == "switch" { return try parseSwitch(Array(arguments.dropFirst())) }
         if arguments.first == "accounts" { return try parseAccounts(Array(arguments.dropFirst())) }
+        if arguments.first == "import-history" { return try parseImportHistory(Array(arguments.dropFirst())) }
         for argument in arguments {
             switch argument {
             case "-h", "--help": parsed.showHelp = true
@@ -126,6 +133,35 @@ struct CLIArguments: Equatable, Sendable {
         guard !parsed.json else { throw CLIError.usage("--json only goes with 'crossbar accounts'.") }
         parsed.app = words[1]
         parsed.providerID = words[2].lowercased()
+        return parsed
+    }
+
+    private static func parseImportHistory(_ arguments: [String]) throws -> CLIArguments {
+        var parsed = CLIArguments()
+        parsed.importHistory = true
+        var index = 0
+        func file(after option: String) throws -> String {
+            index += 1
+            guard index < arguments.count, !arguments[index].isEmpty, !arguments[index].hasPrefix("-") else {
+                throw CLIError.usage("\(option) needs a file.")
+            }
+            return arguments[index]
+        }
+        while index < arguments.count {
+            let argument = arguments[index]
+            switch argument {
+            case "-h", "--help": parsed.showHelp = true
+            case "--dry-run": parsed.dryRun = true
+            case "--from": parsed.from = try file(after: argument)
+            case "--accounts": parsed.accountsFile = try file(after: argument)
+            default:
+                throw CLIError.usage(argument.hasPrefix("-") ? "Unknown option: \(argument)" : "Unexpected argument: \(argument)")
+            }
+            index += 1
+        }
+        guard parsed.showHelp || (parsed.from != nil && parsed.accountsFile != nil) else {
+            throw CLIError.usage("Name both files: 'crossbar import-history --from <sessions.db> --accounts <accounts.json>'.")
+        }
         return parsed
     }
 

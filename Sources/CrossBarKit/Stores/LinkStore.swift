@@ -6,7 +6,7 @@ import Observation
 
 /// The limit history, the phone page and the other Macs. It starts and stops the server and keeps its address up, or
 /// connects to the main Mac, the hub, whose server knows the other Macs. Made without a server it only remembers the
-/// settings, so no test starts a process.
+/// settings, so no test starts a server.
 @MainActor
 @Observable
 final class LinkStore {
@@ -187,16 +187,16 @@ final class LinkStore {
     /// The store of this Mac's real server and Tailscale. Only the app makes one, once it holds the single-instance
     /// lock.
     static func live(defaults: UserDefaults = .standard) -> LinkStore {
-        let program = ServerProgram.live()
+        let folders = ServerFolders.live()
         let apps: @Sendable () -> [URL] = {
             Tailscale.bundleIdentifiers.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
         }
         return LinkStore(
             defaults: defaults,
-            server: LinkServer(program: program) { AppLog.notice(.link, $0) },
+            server: LinkServer(folders: folders) { AppLog.notice(.link, $0) },
             publisher: PhonePublisher(tailscale: .live(apps: apps)) { AppLog.notice(.link, $0) },
-            dataFolder: program.dataFolder, tailscaleApp: { apps().first }, storage: .keychain(defaults),
-            usageFile: OtherMacsUsageFile(url: program.dataFolder.deletingLastPathComponent().appendingPathComponent("OtherMacsUsage.json")),
+            dataFolder: folders.dataFolder, tailscaleApp: { apps().first }, storage: .keychain(defaults),
+            usageFile: OtherMacsUsageFile(url: folders.dataFolder.deletingLastPathComponent().appendingPathComponent("OtherMacsUsage.json")),
             transport: MacURLSession())
     }
 
@@ -220,7 +220,7 @@ final class LinkStore {
         }
     }
 
-    /// For quitting: the server and Tailscale's command end with their pipes, and nothing waits for them.
+    /// For quitting: the server and Tailscale's command are told to end, and nothing waits for them.
     func stop() {
         wakes?.cancel()
         takingOver?.cancel()

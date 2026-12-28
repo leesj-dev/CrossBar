@@ -55,7 +55,6 @@ APP_FRAMEWORKS="$APP_CONTENTS/Frameworks"
 APP_BINARY="$APP_MACOS/$TARGET_NAME"
 CLI_BINARY="$APP_HELPERS/crossbar"
 ENGINE_BINARY="$APP_HELPERS/crossbar-engine"
-SERVER_BINARY="$APP_HELPERS/crossbar-server"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 SIGN_ENTITLEMENTS="$ROOT_DIR/script/CrossBar.local.entitlements.plist"
 
@@ -72,8 +71,8 @@ fi
 echo "==> building the usage engine"
 BUILT_ENGINE="$("$ROOT_DIR/script/build_engine.sh")"
 
-echo "==> building the phone page and its server"
-BUILT_SERVER="$("$ROOT_DIR/script/build_server.sh")"
+echo "==> building the web dashboard"
+BUILT_PAGE="$("$ROOT_DIR/script/build_page.sh")"
 
 echo "==> swift build ($CONFIG${RELEASE_VERSION:+, universal})"
 swift build "${BUILD_ARGS[@]}"
@@ -98,10 +97,15 @@ cp "$BUILD_CLI_BINARY" "$CLI_BINARY"
 chmod +x "$APP_BINARY"
 chmod +x "$CLI_BINARY"
 cp "$BUILT_ENGINE" "$ENGINE_BINARY"
-cp "$BUILT_SERVER" "$SERVER_BINARY"
+cp -R "$BUILT_PAGE" "$APP_RESOURCES/Page"
 # Sparkle is linked by the app only; ditto keeps the framework's symlinks.
 ditto "$BUILD_DIR/Sparkle.framework" "$APP_FRAMEWORKS/Sparkle.framework"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_BINARY"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$CLI_BINARY"
+# SwiftNIO and Swift Collections use Span, which macOS has only since 26. Without this library the app would run on
+# macOS 15 only where Xcode is installed.
+SPAN_LIBRARY="$APP_FRAMEWORKS/libswiftCompatibilitySpan.dylib"
+cp "$(dirname "$(xcrun --find swift)")/../lib/swift-6.2/macosx/libswiftCompatibilitySpan.dylib" "$SPAN_LIBRARY"
 
 # SwiftPM stamps LC_BUILD_VERSION's `sdk` field with the deployment target (macOS 15), not the real
 # SDK it compiled against. macOS gates the modern Liquid Glass control appearance (pop-up buttons,
@@ -218,8 +222,8 @@ SPARKLE="$APP_FRAMEWORKS/Sparkle.framework/Versions/B"
 "${SIGN[@]}" "$SPARKLE/Autoupdate" >/dev/null
 "${SIGN[@]}" "$SPARKLE/Updater.app" >/dev/null
 "${SIGN[@]}" "$APP_FRAMEWORKS/Sparkle.framework" >/dev/null
+"${SIGN[@]}" "$SPAN_LIBRARY" >/dev/null
 "${SIGN[@]}" "$ENGINE_BINARY" >/dev/null
-"${SIGN[@]}" "$SERVER_BINARY" >/dev/null
 "${SIGN[@]}" "$CLI_BINARY" >/dev/null
 "${APP_SIGN[@]}" "$APP_BUNDLE" >/dev/null
 /usr/bin/codesign --verify --strict --deep "$APP_BUNDLE"

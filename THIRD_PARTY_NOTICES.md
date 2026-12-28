@@ -390,6 +390,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Phone page and crossbar-server
+## Phone page and its server
 
-The phone page (`web/`) and the server that contains it (`server/`) have a list of their own, `web/public/licenses.txt`, with the license texts. It covers agentsview, the marks from Synara and OpenUsage, the Geist and Gloock fonts, Lucide, Feather, Svelte, esm-env, and every Rust crate in the server. It is inside `crossbar-server`, which serves it at `/licenses.txt`.
+The phone page (`web/`) and the server behind it (`Sources/CrossBarServer/`) have a list of their own, `web/public/licenses.txt`, with the license texts. It covers agentsview, the marks from Synara and OpenUsage, the Geist and Gloock fonts, Lucide, Feather, Svelte, esm-env, and SwiftNIO with the packages it brings. It is in the app at `Contents/Resources/Page/licenses.txt`, and the server serves it at `/licenses.txt`.

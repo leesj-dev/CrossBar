@@ -15,6 +15,8 @@ let package = Package(
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.0.1"),
         // Streaming decompression of .jsonl.zst usage logs.
         .package(url: "https://github.com/facebook/zstd", exact: "1.5.7"),
+        // The HTTP server for phones and other Macs.
+        .package(url: "https://github.com/apple/swift-nio", from: "2.86.0"),
         // Updates for the released app: an appcast on GitHub Releases, archives signed with an EdDSA key.
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1")
     ],
@@ -40,8 +42,41 @@ let package = Package(
             ]
         ),
         .target(
+            name: "CrossBarMessages",
+            dependencies: ["CrossBarUsage"],
+            path: "Sources/CrossBarMessages",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .target(
+            name: "CrossBarServer",
+            dependencies: [
+                "CrossBarMessages",
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio")
+            ],
+            path: "Sources/CrossBarServer",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ],
+            linkerSettings: [
+                .linkedLibrary("sqlite3")
+            ]
+        ),
+        // For work on the web dashboard and for tests. It never ships.
+        .executableTarget(
+            name: "crossbar-server",
+            dependencies: ["CrossBarServer", "CrossBarMessages"],
+            path: "Sources/CrossBarServerTool",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .target(
             name: "CrossBarSeats",
-            dependencies: ["CrossBarFiles"],
+            dependencies: ["CrossBarFiles", "CrossBarMessages"],
             path: "Sources/CrossBarSeats",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -63,7 +98,7 @@ let package = Package(
         ),
         .target(
             name: "CrossBarLink",
-            dependencies: ["CrossBarSeats", "CrossBarUsage"],
+            dependencies: ["CrossBarMessages", "CrossBarServer"],
             path: "Sources/CrossBarLink",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -99,7 +134,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "CrossBarCLI",
-            dependencies: ["CrossBarKit", "CrossBarSeats", "CrossBarUsage"],
+            dependencies: ["CrossBarKit", "CrossBarLink", "CrossBarServer", "CrossBarSeats", "CrossBarUsage"],
             path: "Sources/CrossBarCLI",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -134,6 +169,14 @@ let package = Package(
             name: "CrossBarSeatsTests",
             dependencies: ["CrossBarFiles", "CrossBarSeats"],
             path: "Tests/CrossBarSeatsTests",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "CrossBarServerTests",
+            dependencies: ["CrossBarServer", "CrossBarMessages"],
+            path: "Tests/CrossBarServerTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

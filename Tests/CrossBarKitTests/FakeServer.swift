@@ -2,51 +2,76 @@ import Foundation
 import os
 @testable import CrossBarKit
 @testable import CrossBarLink
+import CrossBarServer
 
 /// A server that only exists here: it is ready as soon as it is greeted, notes what it is told and says what the
-/// test wants.
-final class FakeServer: ProgramRun {
-    let events: AsyncStream<ProgramEvent>
-    private let report: AsyncStream<ProgramEvent>.Continuation
-    private let state = OSAllocatedUnfairLock<(sent: [Data], hasEnded: Bool)>(initialState: ([], false))
+/// test wants, both as the lines of JSON that stand for the messages.
+final class FakeServer: ServerRun {
+    let events: AsyncStream<LinkEvent>
+    private let report: AsyncStream<LinkEvent>.Continuation
+    private let state = OSAllocatedUnfairLock<(sent: [LinkMessage], hasEnded: Bool)>(initialState: ([], false))
+    private let failure: ServerFailure?
 
-    init() { (events, report) = AsyncStream.makeStream(of: ProgramEvent.self) }
+    /// With a `failure` it doesn't start.
+    init(failure: ServerFailure? = nil) {
+        (events, report) = AsyncStream.makeStream(of: LinkEvent.self)
+        self.failure = failure
+    }
 
-    func say(_ line: String) { report.yield(.line(Data(line.utf8))) }
+    func say(_ line: String) {
+        if let event = try! LinkEvent.parse(Data(line.utf8)) { report.yield(event) }
+    }
 
-    func end(_ status: Int32) {
-        guard state.withLock({ state in defer { state.hasEnded = true }; return !state.hasEnded }) else { return }
-        report.yield(.ended(status))
+    /// It stopped, or ended by itself.
+    func end() {
+        state.withLock { $0.hasEnded = true }
         report.finish()
     }
 
-    var lines: [String] { state.withLock { $0.sent }.map { String(decoding: $0, as: UTF8.self) } }
-    var sent: [[String: Any]] {
-        state.withLock { $0.sent }.compactMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-    }
+    private var written: [Data] { state.withLock { $0.sent }.map { try! $0.line() } }
+    var lines: [String] { written.map { String(decoding: $0, as: UTF8.self) } }
+    var sent: [[String: Any]] { written.compactMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } }
     var types: [String] { sent.compactMap { $0["type"] as? String } }
     func last(_ type: String) -> [String: Any]? { sent.last { $0["type"] as? String == type } }
     func forget() { state.withLock { $0.sent = [] } }
 
     var hasEnded: Bool { state.withLock { $0.hasEnded } }
 
-    func send(_ line: Data) {
-        let isGreeting = state.withLock { $0.sent.append(line); return $0.sent.count == 1 }
-        guard isGreeting, let hello = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], hello["type"] as? String == "hello"
-        else { return }
-        let port = hello["phone"] as? Bool == true || hello["macs"] as? Bool == true ? #","port":5000"# : ""
+    func start(_ hello: LinkHello) async throws(ServerFailure) {
+        send(.hello(hello))
+        if let failure { throw failure }
+        let port = hello.phone || hello.macs ? #","port":5000"# : ""
         say(#"{"type":"ready","protocol":1,"version":"0.1.0","history_since":1797033600\#(port)}"#)
         say(#"{"type":"devices","devices":[]}"#)
     }
 
+    func send(_ message: LinkMessage) { state.withLock { $0.sent.append(message) } }
+
+    func stop() async { end() }
+}
+
+/// A command that only exists here. It ends when its input is closed.
+final class FakeCommand: ProgramRun {
+    let events: AsyncStream<ProgramEvent>
+    private let report: AsyncStream<ProgramEvent>.Continuation
+    private let state = OSAllocatedUnfairLock(initialState: false)
+
+    init() { (events, report) = AsyncStream.makeStream(of: ProgramEvent.self) }
+
+    func end(_ status: Int32) {
+        guard state.withLock({ hasEnded in defer { hasEnded = true }; return !hasEnded }) else { return }
+        report.yield(.ended(status))
+        report.finish()
+    }
+
+    var hasEnded: Bool { state.withLock { $0 } }
+
     func closeInput() { end(0) }
-    func terminate() { end(-15) }
-    func kill() { end(-9) }
 }
 
 /// A Tailscale that publishes whatever it is asked to, or says why not.
 final class FakeTailscale: TailscaleCommands {
-    private let state = OSAllocatedUnfairLock<(status: String, runs: [(port: Int, target: String, run: FakeServer)])>(
+    private let state = OSAllocatedUnfairLock<(status: String, runs: [(port: Int, target: String, run: FakeCommand)])>(
         initialState: (FakeTailscale.running, []))
     private let host: String
 
@@ -61,7 +86,7 @@ final class FakeTailscale: TailscaleCommands {
         """
 
     func set(status: String) { state.withLock { $0.status = status } }
-    var runs: [FakeServer] { state.withLock { $0.runs.map(\.run) } }
+    var runs: [FakeCommand] { state.withLock { $0.runs.map(\.run) } }
     /// Where the last address leads.
     var target: String? { state.withLock { $0.runs.last?.target } }
 
@@ -81,7 +106,7 @@ final class FakeTailscale: TailscaleCommands {
     }
 
     func serve(_ program: URL, port: Int, target: String) throws -> any ProgramRun {
-        let run = FakeServer()
+        let run = FakeCommand()
         state.withLock { $0.runs.append((port, target, run)) }
         return run
     }
@@ -90,19 +115,21 @@ final class FakeTailscale: TailscaleCommands {
 /// The servers a store started, one after another.
 final class FakeServers: Sendable {
     private let started = OSAllocatedUnfairLock<[FakeServer]>(initialState: [])
+    private let failure = OSAllocatedUnfairLock<ServerFailure?>(initialState: nil)
     let tailscale = FakeTailscale()
 
     var all: [FakeServer] { started.withLock { $0 } }
     var current: FakeServer? { all.last }
+    /// Every server that is made from now on fails to start like this.
+    func fail(_ reason: ServerFailure) { failure.withLock { $0 = reason } }
 
     @MainActor
     func store(
         _ defaults: UserDefaults, tailscaleApp: URL? = nil, storage: MainMacStorage? = nil, usageFile: OtherMacsUsageFile? = nil,
         transport: (any MacTransport)? = nil, changeEnds: Duration = .seconds(220)
     ) -> LinkStore {
-        let program = ServerProgram(locate: { URL(fileURLWithPath: "/fake") }, dataFolder: URL(fileURLWithPath: "/fake-data"))
-        let server = LinkServer(program: program, start: { [started] _ in
-            let server = FakeServer()
+        let server = LinkServer(make: { [started, failure] in
+            let server = FakeServer(failure: failure.withLock { $0 })
             started.withLock { $0.append(server) }
             return server
         })

@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import CrossBarKit
+import CrossBarServer
 
 @main
 struct CrossBarCLI {
@@ -23,6 +24,12 @@ struct CrossBarCLI {
             let app = AppBundleLocator.locate()
             if arguments.showVersion {
                 print(app.version.map { "crossbar \($0)" } ?? "crossbar (development build)")
+                return
+            }
+
+            if arguments.importHistory, let from = arguments.from, let accounts = arguments.accountsFile {
+                print(try ImportHistoryCommand.run(
+                    from: from, accounts: accounts, dryRun: arguments.dryRun, app: app))
                 return
             }
 
@@ -96,6 +103,8 @@ struct CrossBarCLI {
             }
         } catch CLIError.usage(let message) {
             fail("\(message)\nRun 'crossbar --help' for usage.", code: 2)
+        } catch let error as HistoryImportError {
+            fail(error.message, code: ExitCode.changeFailed)
         } catch UsageReaderError.unknownProvider(let providerID) {
             fail("Unknown provider: \(providerID)", code: 2)
         } catch {
@@ -121,6 +130,7 @@ struct CrossBarCLI {
            crossbar accounts [--json]
            crossbar accounts use <app> <account> [--yes]
            crossbar switch [account]
+           crossbar import-history --from <sessions.db> --accounts <accounts.json> [--dry-run]
 
     Print the usage CrossBar last fetched, as crossbar.limits.v2 JSON, and exit. The app refreshes
     on its own schedule; this command never refreshes or signs in.
@@ -158,6 +168,11 @@ struct CrossBarCLI {
                   kind to that account; an app that refuses doesn't stop the others. While CrossBar is
                   closed, print the last state it saved, with nothing switchable.
 
+    import-history
+                  Add the limit history of another program, kept in <sessions.db>, to the history of the
+                  CrossBar app this command belongs to. <accounts.json> says which of its accounts is which
+                  of CrossBar's. --dry-run prints what would be added and changes nothing.
+
     Options:
       -v, --version
       -h, --help
@@ -172,5 +187,6 @@ struct CrossBarCLI {
          failed; the last reading is printed
          accounts use: CrossBar has not finished the change yet
       7  accounts use, switch: the change was refused or failed; switch prints the state after it
+         import-history: nothing could be imported
     """
 }

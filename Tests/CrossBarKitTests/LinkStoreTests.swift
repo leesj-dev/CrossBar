@@ -73,7 +73,7 @@ final class LinkStoreTests: XCTestCase {
         store.start(macID: UUID())
         store.servesPhone = true
         try await waitUntil { store.address == .working(origin) }
-        servers.current?.end(1)
+        servers.current?.end()
         try await waitUntil(timeout: .seconds(5)) { servers.all.count == 2 && servers.current?.last("publish")?["origin"] as? String == origin }
         XCTAssertTrue(servers.tailscale.runs[0].hasEnded, "the address must not lead to a port that is gone")
         XCTAssertEqual(servers.tailscale.runs.count, 2)
@@ -176,7 +176,7 @@ final class LinkStoreTests: XCTestCase {
         say(2, isAll: false, isLast: true)
         try await waitUntil { told == 1 }
         XCTAssertEqual(store.usageElsewhere.macs["m2"]?.keys.sorted(), [1, 2])
-        servers.current?.end(1)
+        servers.current?.end()
         try await waitUntil { !store.isReady }
         XCTAssertFalse(store.usageElsewhere.macs.isEmpty, "it comes back in a moment")
         store.servesMacs = false

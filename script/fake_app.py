@@ -10,7 +10,7 @@ With --second-mac a Mac mini is connected to it as well, which changes Codex aft
 it off and on.
 
 Run as: python3 -I script/fake_app.py [--view-only] [--second-mac] [--server PATH]
-Without --server it takes CROSSBAR_SERVER or the last build in server/target.
+Without --server it takes CROSSBAR_SERVER or the last build in .build (swift build --product crossbar-server).
 """
 import argparse
 import datetime
@@ -311,10 +311,10 @@ class App:
 def find_server():
     if os.environ.get('CROSSBAR_SERVER'):
         return os.environ['CROSSBAR_SERVER']
-    builds = [os.path.join(ROOT, 'server', 'target', profile, 'crossbar-server') for profile in ('release', 'debug')]
+    builds = [os.path.join(ROOT, '.build', profile, 'crossbar-server') for profile in ('release', 'debug')]
     builds = [build for build in builds if os.path.exists(build)]
     if not builds:
-        sys.exit('fake_app: build the server first (script/build_server.sh)')
+        sys.exit('fake_app: build the server first (swift build --product crossbar-server)')
     return max(builds, key=os.path.getmtime)
 
 

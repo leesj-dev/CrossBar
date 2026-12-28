@@ -3,39 +3,18 @@ import os
 import XCTest
 @testable import CrossBarLink
 
-/// A program that only exists here. It ends when its input is closed, unless told otherwise.
+/// A program that only exists here. It ends when its input is closed.
 final class FakeRun: ProgramRun {
     private struct State {
-        var sent: [Data] = []
         var hasEnded = false
-        var isStubborn = false
         var signals: [String] = []
     }
 
     let events: AsyncStream<ProgramEvent>
     private let report: AsyncStream<ProgramEvent>.Continuation
     private let state = OSAllocatedUnfairLock(initialState: State())
-    /// What it says once it has read a line.
-    private let answer: @Sendable (FakeRun, [String: Any]) -> Void
 
-    init(isStubborn: Bool = false, answer: @escaping @Sendable (FakeRun, [String: Any]) -> Void = { _, _ in }) {
-        (events, report) = AsyncStream.makeStream(of: ProgramEvent.self)
-        self.answer = answer
-        state.withLock { $0.isStubborn = isStubborn }
-    }
-
-    /// Ready as soon as it is greeted.
-    static func ready(port: Int? = nil) -> FakeRun {
-        FakeRun { run, message in
-            if message["type"] as? String == "hello" { run.sayReady(port: port) }
-        }
-    }
-
-    func sayReady(port: Int? = nil) {
-        say(#"{"type":"ready","protocol":1,"version":"0.1.0"\#(port.map { ",\"port\":\($0)" } ?? "")}"#)
-    }
-
-    func say(_ line: String) { report.yield(.line(Data(line.utf8))) }
+    init() { (events, report) = AsyncStream.makeStream(of: ProgramEvent.self) }
 
     func end(_ status: Int32) {
         guard state.withLock({ state in defer { state.hasEnded = true }; return !state.hasEnded }) else { return }
@@ -43,26 +22,12 @@ final class FakeRun: ProgramRun {
         report.finish()
     }
 
-    var sent: [[String: Any]] { state.withLock { $0.sent }.map(object) }
-    var types: [String] { sent.compactMap { $0["type"] as? String } }
     var signals: [String] { state.withLock { $0.signals } }
     var hasEnded: Bool { state.withLock { $0.hasEnded } }
 
-    func send(_ line: Data) {
-        state.withLock { $0.sent.append(line) }
-        answer(self, object(line))
-    }
-
-    func closeInput() { note("close", ends: 0) }
-    func terminate() { note("terminate", ends: -15) }
-    func kill() {
-        state.withLock { $0.signals.append("kill") }
-        end(-9)
-    }
-
-    private func note(_ signal: String, ends status: Int32) {
-        state.withLock { $0.signals.append(signal) }
-        if !state.withLock({ $0.isStubborn }) { end(status) }
+    func closeInput() {
+        state.withLock { $0.signals.append("close") }
+        end(0)
     }
 }
 

@@ -1,20 +1,5 @@
+@_exported import CrossBarMessages
 import Foundation
-
-/// Where the main Mac is and what this Mac shows itself with.
-public struct MainMac: Decodable, Equatable, Sendable {
-    /// Such as `https://mac-mini.example.ts.net:8443`.
-    public var origin: String
-    public var id: String
-    public var name: String
-    public var token: String
-
-    public init(origin: String, id: String, name: String, token: String) {
-        self.origin = origin
-        self.id = id
-        self.name = name
-        self.token = token
-    }
-}
 
 /// The link Add Mac shows: the main Mac's address with a one-time code after `#`.
 public struct MainMacInvitation: Equatable, Sendable {
@@ -379,29 +364,8 @@ public final class MainMacLink {
     }
 
     private func deliver(_ report: MacReport) async -> Bool {
-        struct Body: Encodable {
-            var report: MacReport
-            var name: LinkOwnName
-            enum Keys: String, CodingKey {
-                case `protocol`, now, name, accounts, seats, costs
-                case isAll = "is_all"
-                case namedAt = "named_at"
-                case canMove = "can_move"
-            }
-            func encode(to encoder: any Encoder) throws {
-                var body = encoder.container(keyedBy: Keys.self)
-                try body.encode(LinkProtocol.version, forKey: .protocol)
-                try body.encode(Int(Date().timeIntervalSince1970), forKey: .now)
-                try body.encode(name.name, forKey: .name)
-                try body.encode(name.namedAt, forKey: .namedAt)
-                try body.encode(true, forKey: .canMove)
-                try body.encode(report.isAll, forKey: .isAll)
-                try body.encodeIfPresent(report.accounts, forKey: .accounts)
-                try body.encodeIfPresent(report.seats, forKey: .seats)
-                try body.encodeIfPresent(report.costs, forKey: .costs)
-            }
-        }
-        guard let answer = try? await send("PUT", "/state", body: Body(report: report, name: name), timeout: timing.report)
+        let message = MacReportMessage(now: Int(Date().timeIntervalSince1970), name: name, report: report)
+        guard let answer = try? await send("PUT", "/state", body: message, timeout: timing.report)
         else { return false }
         if answer.status == 200 {
             // The news said nothing about the version.

@@ -1,4 +1,5 @@
 import CrossBarSeats
+import CrossBarUsage
 import XCTest
 @testable import CrossBarLink
 
@@ -160,22 +161,79 @@ final class LinkMessagesTests: XCTestCase {
         }
     }
 
-    // MARK: Lines
+    // MARK: Writing and reading back
 
-    func testLinesArriveInPieces() {
-        var splitter = LineSplitter(limit: 10)
-        func add(_ text: String) -> [String] { splitter.add(Data(text.utf8)).map { String(decoding: $0, as: UTF8.self) } }
-        XCTAssertEqual(add("on"), [])
-        XCTAssertEqual(add("e\ntwo\n\nthr"), ["one", "two"])
-        XCTAssertEqual(add("ee\n"), ["three"])
-        XCTAssertEqual(add("0123456789\n"), ["0123456789"])
-        XCTAssertEqual(splitter.skipped, 0)
-        XCTAssertEqual(add("0123456789a\nok\n"), ["ok"])
-        XCTAssertEqual(add("012345678"), [])
-        XCTAssertEqual(add("9a"), [])
-        XCTAssertEqual(add("still the long one\nnext\n"), ["next"])
-        XCTAssertEqual(splitter.skipped, 2)
-        XCTAssertEqual(add("한"), [])
-        XCTAssertEqual(add("글\n"), ["한글"])
+    func testEveryMessageSurvivesWritingAndReadingBack() throws {
+        let mac = try XCTUnwrap(UUID(uuidString: "5F0C0B52-3C1E-4A0E-9D57-0D5C1C1F2A10"))
+        var resource = LimitResource(kind: "consumption", unit: "percent")
+        resource.used = 42
+        resource.windowSeconds = 18_000
+        resource.expiresAt = ["2026-12-30T00:00:00.000Z"]
+        var usage = UsagePart(start: 1_798_383_600, harness: .codex, model: "m", session: "codex:a")
+        usage.amount.requests = 1
+        usage.amount.tokens.input = 7
+        let wish = LinkWish(mac: "m", app: .codex, account: work, confirmedSessions: 2)
+        let messages: [LinkMessage] = [
+            .hello(LinkHello(appVersion: "1", macID: mac, macName: "Test Mac", phone: true)),
+            .hello(LinkHello(appVersion: "1", macID: mac, macName: "Test Mac", phone: false, macs: true, namedAt: 5, forwards: true)),
+            .limits([LinkAccount(
+                key: work, provider: "claude", providerName: "Claude", name: "Work", plan: "Max", problem: "p",
+                fetchedAt: 1, expiresAt: 2, resources: ["session": resource])]),
+            .seats([SeatState(app: .codex, presence: .inUse, current: [work], ready: [work], effect: .restartsApp, problem: "p")],
+                   busy: LinkBusy(app: .codex, account: work)),
+            .seats([], busy: nil),
+            .costs(["claude": [LinkCost(start: 1, dollars: 0.5)], "codex": []]),
+            .usage(LinkUsage(days: [20_814: [usage]], allDays: [20_813, 20_814])),
+            .publish(origin: "https://a.example.ts.net:8443"), .publish(origin: nil),
+            .pairStart(.phone(canChange: true)), .pairStart(.phone(canChange: false)), .pairStart(.mac), .pairCancel,
+            .deviceRole(id: "d", canChange: true), .deviceRemove(id: "d"), .started(id: id),
+            .result(id: id, .done), .result(id: id, .failed("f")),
+            .result(id: id, .needsConfirmation(sessions: 2, title: "T", message: "M", confirm: "C")),
+            .change(id: id, wish), .change(id: id, LinkWish(mac: "m", app: .claudeApp, account: work)),
+            .rename(mac: "m", "Desk", namedAt: 3), .rename(mac: "m", "Desk", namedAt: nil),
+            .moveHub(to: "m"), .followed, .takeOver(id: "m", name: "Mac mini", origin: "https://a.example.ts.net"),
+            .stopTakingOver
+        ]
+        for message in messages {
+            XCTAssertEqual(try LinkMessage.parse(message.line()), message)
+        }
+        // The archive is passed on, so only what it says stays the same.
+        let archive = #"{"a":[1,"two"],"b":{}}"#
+        guard case .takePage(let page)? = try LinkMessage.parse(LinkMessage.takePage(Data(archive.utf8)).line()) else {
+            return XCTFail("not a page")
+        }
+        XCTAssertEqual(object(page) as NSDictionary, object(Data(archive.utf8)) as NSDictionary)
+    }
+
+    func testEveryEventSurvivesWritingAndReadingBack() throws {
+        let change = LinkRequest.Kind.change(.claudeApp, to: personal, confirmedSessions: 2)
+        let codex = AccountKey(rawValue: "codex:a")
+        let events: [LinkEvent] = [
+            .ready(LinkReady(version: "1", port: 2, historySince: 3)), .ready(LinkReady(version: "1")),
+            .devices([LinkDevice(id: "d", name: "n", canChange: true, mac: "m", createdAt: 1, lastSeenAt: 2)]), .devices([]),
+            .pairing(.code("7K3M-Q9TD", for: .phone(canChange: true), expiresAt: 1)),
+            .pairing(.code("7K3M-Q9TD", for: .phone(canChange: false), expiresAt: 1)),
+            .pairing(.code("7K3M-Q9TD", for: .mac, expiresAt: 1)),
+            .pairing(.ended(.used)), .pairing(.ended(.expired)), .pairing(.ended(.locked)), .pairing(.ended(.cancelled)),
+            .request(LinkRequest(id: id, kind: .refresh, expiresAt: 1)),
+            .request(LinkRequest(id: id, kind: change, expiresAt: 1)),
+            .request(LinkRequest(id: id, kind: .change(.codex, to: codex, confirmedSessions: nil), expiresAt: 1)),
+            .macs(LinkMacs(
+                macs: [LinkMac(
+                    id: "m", name: "Mac mini", isOnline: false, lastSeenAt: 5,
+                    apps: [SeatState(app: .codex, presence: .inUse, current: [codex], ready: [codex], effect: .restartsApp)],
+                    busy: LinkBusy(app: .codex, account: codex), names: [codex: "Team"])],
+                changes: [LinkChange(id: "c", state: .needsConfirmation, message: "M", sessions: 2, title: "T", confirm: "C")],
+                move: LinkHubMove(id: "h", to: "m", problem: "p"))),
+            .usage(LinkUsageNews(
+                revision: "s.1", isAll: true, isLast: false, days: [LinkUsageNews.Day(mac: "m", day: 1, parts: [])])),
+            .renamed(LinkOwnName(name: "Desk", namedAt: 4)),
+            .moved(MainMac(origin: "https://a.example.ts.net", id: "m", name: "Mac mini", token: "t")),
+            .takingOver(.begun(token: "t")), .takingOver(.tookPage)
+        ]
+        let encoder = JSONEncoder()
+        for event in events {
+            XCTAssertEqual(try LinkEvent.parse(encoder.encode(event)), event)
+        }
     }
 }

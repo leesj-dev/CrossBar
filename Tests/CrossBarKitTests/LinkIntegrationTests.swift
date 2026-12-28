@@ -3,9 +3,10 @@ import CrossBarUsage
 import XCTest
 @testable import CrossBarKit
 @testable import CrossBarLink
+import CrossBarServer
 
-/// The app's side with the real `crossbar-server`, whose path `CROSSBAR_SERVER` gives. The accounts and the apps
-/// are made up, the data folder is temporary, and nothing is published.
+/// The app's side with the real server. The accounts and the apps are made up, the folders are temporary, and nothing
+/// is published.
 @MainActor
 final class LinkIntegrationTests: XCTestCase {
     private struct Answer {
@@ -47,13 +48,26 @@ final class LinkIntegrationTests: XCTestCase {
         return try await poll("/api/v1/changes/\(id)") { !["waiting", "running"].contains($0["state"] as? String) }
     }
 
-    func testAPhoneReadsLimitsAndChangesAnAccount() async throws {
-        guard let path = ProcessInfo.processInfo.environment["CROSSBAR_SERVER"] else {
-            throw XCTSkip("CROSSBAR_SERVER names no server")
+    /// A folder that stands in for the built page, with every file it has to have.
+    private func page() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkIntegrationTests-page-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("icons"), withIntermediateDirectories: true)
+        for name in ["index.html", "app.js", "app.css", "manifest.json", "licenses.txt",
+                     "icons/agentsmeter-180.png", "icons/agentsmeter-192.png", "icons/agentsmeter-512.png"] {
+            try Data(name.utf8).write(to: folder.appendingPathComponent(name))
         }
+        return folder
+    }
+
+    private func server(_ folder: URL, page: URL) -> LinkServer {
+        LinkServer(make: { LocalServer(dataFolder: folder, page: page, log: { _ in }) })
+    }
+
+    func testAPhoneReadsLimitsAndChangesAnAccount() async throws {
+        let page = try page()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkIntegrationTests-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let program = ServerProgram(locate: { URL(fileURLWithPath: path) }, dataFolder: folder)
         let tailscale = FakeTailscale()
 
         let work = AccountsFixture.Entry(kind: .claude, label: "Work", plan: "Max", used: (42, 31), windows: (18_000, 604_800))
@@ -63,7 +77,7 @@ final class LinkIntegrationTests: XCTestCase {
         let code = FakeSeat(.claudeCode, current: work.key, saved: [work.key, home.key])
         let fixture = try await AccountsFixture.make([work, home], seats: [app, code], link: { defaults in
             LinkStore(
-                defaults: defaults, server: LinkServer(program: program, log: { _ in }),
+                defaults: defaults, server: self.server(folder, page: page),
                 publisher: PhonePublisher(commands: tailscale))
         }, in: self)
         let link = fixture.container.link
@@ -79,8 +93,8 @@ final class LinkIntegrationTests: XCTestCase {
         configuration.httpAdditionalHeaders = ["User-Agent": "Test (iPhone)"]
         session = URLSession(configuration: configuration)
         base = try XCTUnwrap(tailscale.target.flatMap(URL.init(string:)))
-        let page = try await session.data(from: base)
-        XCTAssertEqual((page.1 as? HTTPURLResponse)?.statusCode, 200)
+        let loaded = try await session.data(from: base)
+        XCTAssertEqual((loaded.1 as? HTTPURLResponse)?.statusCode, 200)
         let stranger = try await send("GET", "/api/v1/apps")
         XCTAssertEqual(stranger.status, 401)
         link.isAddingPhone = true
@@ -201,9 +215,7 @@ final class LinkIntegrationTests: XCTestCase {
     }
 
     func testTheHubMovesWithItsHistoryWhileOneMacIsOff() async throws {
-        guard let path = ProcessInfo.processInfo.environment["CROSSBAR_SERVER"] else {
-            throw XCTSkip("CROSSBAR_SERVER names no server")
-        }
+        let page = try page()
         continueAfterFailure = false
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("LinkIntegrationTests-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -212,11 +224,10 @@ final class LinkIntegrationTests: XCTestCase {
         let work = AccountsFixture.Entry(kind: .claude, label: "Work", used: (42, 31))
         var containers: [String: AppContainer] = [:], links: [String: LinkStore] = [:], ids: [String: String] = [:], defaults: [String: UserDefaults] = [:], storages: [String: MainMacStorage] = [:]
         func store(_ name: String, _ defaults: UserDefaults) -> LinkStore {
-            let program = ServerProgram(locate: { URL(fileURLWithPath: path) }, dataFolder: root.appendingPathComponent(name))
             let storage = storages[name] ?? MainMacStorage.memory(defaults)
             storages[name] = storage
             return LinkStore(
-                defaults: defaults, server: LinkServer(program: program, log: { _ in }),
+                defaults: defaults, server: self.server(root.appendingPathComponent(name), page: page),
                 publisher: PhonePublisher(commands: tailscales["\(name).example.ts.net"]!), storage: storage,
                 transport: Net(macs: tailscales), computerName: name)
         }
@@ -317,12 +328,9 @@ final class LinkIntegrationTests: XCTestCase {
     }
 
     func testTwoMacsSeeAndChangeEachOther() async throws {
-        guard let path = ProcessInfo.processInfo.environment["CROSSBAR_SERVER"] else {
-            throw XCTSkip("CROSSBAR_SERVER names no server")
-        }
+        let page = try page()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkIntegrationTests-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let program = ServerProgram(locate: { URL(fileURLWithPath: path) }, dataFolder: folder)
         let tailscale = FakeTailscale()
         let work = AccountsFixture.Entry(kind: .claude, label: "Work", used: (42, 31))
         let home = AccountsFixture.Entry(kind: .claude, label: "Personal", used: (5, 12))
@@ -333,7 +341,7 @@ final class LinkIntegrationTests: XCTestCase {
             UsageHistoryStore(collector: SessionsCollector(sessions: sessions))
         }
         let mini = try await AccountsFixture.make([work, home], seats: [miniCode], usageHistory: usage(["codex:a": 1, "codex:b": 1_010]), link: { defaults in
-            LinkStore(defaults: defaults, server: LinkServer(program: program, log: { _ in }), publisher: PhonePublisher(commands: tailscale))
+            LinkStore(defaults: defaults, server: self.server(folder, page: page), publisher: PhonePublisher(commands: tailscale))
         }, in: self).container
         let bookApp = FakeSeat(.claudeApp, current: work.key, saved: [work.key, home.key])
         bookApp.set { $0.runningSessions = 2 }

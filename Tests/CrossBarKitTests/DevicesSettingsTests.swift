@@ -2,6 +2,7 @@ import AppKit
 import CoreImage
 import SwiftUI
 import XCTest
+import CrossBarServer
 @testable import CrossBarKit
 @testable import CrossBarLink
 
@@ -159,16 +160,16 @@ final class DevicesSettingsTests: QuietWindowTestCase {
     }
 
     func testWhyTheServerDoesNotRunShowsUnderTheSwitchThatIsOn() async throws {
-        for (status, text) in [
-            (10, "This history was saved by a newer version of CrossBar. Update CrossBar to use it."),
-            (11, "CrossBar can't read its limit history."),
-            (13, "CrossBar's history service is damaged. Install CrossBar again.")
-        ] {
+        let cases: [(ServerFailure, String)] = [
+            (.newerDatabase, "This history was saved by a newer version of CrossBar. Update CrossBar to use it."),
+            (.unreadableData("broken"), "CrossBar can't read its limit history."),
+            (.missingPage, "CrossBar's history service is damaged. Install CrossBar again.")
+        ]
+        for (failure, text) in cases {
             for phone in [false, true] {
                 let tab = make()
+                tab.servers.fail(failure)
                 if phone { tab.link.servesPhone = true } else { tab.link.recordsHistory = true }
-                try await waitUntil { tab.link.isReady }
-                tab.servers.current?.end(Int32(status))
                 try await waitFor(text, in: tab)
                 XCTAssertEqual(
                     accessibleNodes(in: tab.host).filter { $0.value(forKey: "accessibilityRole") as? String == "AXStaticText" && accessibleTexts(in: $0).contains(text) }.count,
