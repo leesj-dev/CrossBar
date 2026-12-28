@@ -365,7 +365,8 @@ public enum SessionScanner {
     }
 
     /// Reads only the record files that changed since the scan that filled `cache`, and refills it.
-    public static func scan(root: URL, maxBytes: Int = maxRecordBytes, cache: inout SessionScanCache) throws -> SessionScan {
+    public static func scan(root: URL, keyPrefix: String = "", maxBytes: Int = maxRecordBytes,
+                            cache: inout SessionScanCache) throws -> SessionScan {
         var next = SessionScanCache()
         defer { cache = next }
         var folders: [SessionFolder] = []
@@ -388,7 +389,7 @@ public enum SessionScanner {
                     case .invalid(let reason): fileCount += 1; invalid[id] = reason
                     }
                 }
-                folders.append(SessionFolder(key: "\(account)/\(org)", account: account, org: org, dir: dir,
+                folders.append(SessionFolder(key: "\(keyPrefix)\(account)/\(org)", account: account, org: org, dir: dir,
                                              records: records, invalid: invalid, hint: readHint(dir)))
             }
         }

@@ -527,8 +527,146 @@ final class SessionSyncEngineTests: XCTestCase {
         let p = SessionSyncPaths.standard(home: URL(fileURLWithPath: "/h"))
         XCTAssertEqual(p.sessionsRoot.path, "/h/Library/Application Support/Claude/claude-code-sessions")
         XCTAssertEqual(p.mainLog.path, "/h/Library/Logs/Claude/main.log")
-        XCTAssertEqual(p.stateFile.path, "/h/Library/Application Support/CrossBar/session-sync/state.json")
+        XCTAssertEqual(p.stateFile.path, "/h/Library/Application Support/CrossBar/session-sync/state-with-api.json")
+        XCTAssertEqual(p.apiSessionsRoot?.path, "/h/Library/Application Support/Claude-3p/claude-code-sessions")
         XCTAssertEqual(p.trashDir.lastPathComponent, "trash")
+    }
+
+    // MARK: the API sign-in's own data folder
+
+    /// Subscription account A in `Claude`, API account B in `Claude-3p`.
+    private func apiPaths() throws -> SessionSyncPaths {
+        var p = paths!
+        p.apiSessionsRoot = base.appendingPathComponent("3p/claude-code-sessions")
+        try fm.createDirectory(at: p.apiSessionsRoot!.appendingPathComponent(keyB), withIntermediateDirectories: true)
+        return p
+    }
+
+    /// Locks a file of the data folder that holds `sessionsRoot`, as a running Claude does.
+    private func lock(_ sessionsRoot: URL, _ name: String = "running-app.lock") throws -> () -> Void {
+        let file = sessionsRoot.deletingLastPathComponent().appendingPathComponent(name)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let descriptor = open(file.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        XCTAssertGreaterThanOrEqual(descriptor, 0)
+        XCTAssertEqual(flock(descriptor, LOCK_EX | LOCK_NB), 0)
+        return { close(descriptor) }
+    }
+
+    private func logOpenAccount() throws {
+        try Data("[LocalSessionManager] Initialization succeeded — accountId=\(acctA), orgId=\(orgA), existingSessions=0\n".utf8)
+            .write(to: paths.mainLog)
+    }
+
+    private func apiFile(_ p: SessionSyncPaths, _ n: Int) -> URL {
+        p.apiSessionsRoot!.appendingPathComponent("\(keyB)/\(sid(n)).json")
+    }
+
+    func test_apiFolderSyncsBothWaysAndIsBackedUp() async throws {
+        let p = try apiPaths()
+        try write(keyA, sid(1))
+        try json(sid(2)).write(to: apiFile(p, 2))
+        let summary = await SessionSyncEngine(paths: p, isClaudeRunning: { false }).runPass()
+        XCTAssertNil(summary.abort)
+        XCTAssertEqual(summary.changed, 2)
+        XCTAssertTrue(fm.fileExists(atPath: apiFile(p, 1).path))
+        XCTAssertTrue(fm.fileExists(atPath: dir(keyA).appendingPathComponent("\(sid(2)).json").path))
+        let backup = try XCTUnwrap(summary.backup)
+        XCTAssertEqual(listAll(p.backupsDir.appendingPathComponent(backup)), ["\(keyA)/\(sid(1)).json"])
+        XCTAssertEqual(listAll(p.backupsDir.appendingPathComponent("\(backup)-Claude-3p")), ["\(keyB)/\(sid(2)).json"])
+        XCTAssertFalse(fm.fileExists(atPath: p.legacyStateFile.path))
+    }
+
+    func test_theDataFoldersClaudeHasLockedAreProtected() throws {
+        let p = try apiPaths()
+        let apiKey = SessionSyncPaths.apiKeyPrefix + keyB
+        // The log goes on naming the subscription account while Claude is on the API folder.
+        try logOpenAccount()
+        func guarded(running: Bool = true) -> Set<String> {
+            ActiveFolder.protectedKeys(running: running, paths: p, folderKeys: [keyA, keyB, apiKey])
+        }
+        XCTAssertEqual(guarded(), [keyA, apiKey], "it is starting, and has locked neither yet")
+        let quitSubscription = try lock(p.sessionsRoot)
+        XCTAssertEqual(guarded(), [keyA])
+        let quitAPI = try lock(p.apiSessionsRoot!)
+        XCTAssertEqual(guarded(), [keyA, apiKey], "two copies, however long either has been idle")
+        quitSubscription()
+        XCTAssertEqual(guarded(), [apiKey])
+        quitAPI()
+        XCTAssertEqual(guarded(running: false), [])
+        let quitWebView = try lock(p.apiSessionsRoot!, "Local Storage/leveldb/LOCK")
+        XCTAssertEqual(guarded(), [apiKey])
+        quitWebView()
+    }
+
+    func test_theOpenAccountIsStillFoundWithoutALogWhenThereIsAnApiFolder() throws {
+        var p = try apiPaths()
+        p.appConfig = base.appendingPathComponent("config.json")
+        try Data(#"{"lastKnownAccountUuid":"\#(acctA)"}"#.utf8).write(to: p.appConfig!)
+        let quit = try lock(p.sessionsRoot)
+        defer { quit() }
+        XCTAssertEqual(ActiveFolder.protectedKeys(running: true, paths: p, folderKeys: [keyA, keyB, SessionSyncPaths.apiKeyPrefix + keyB]), [keyA])
+    }
+
+    func test_openApiAccountIsNotOverwrittenWhileItIsInUse() async throws {
+        let p = try apiPaths()
+        try write(keyA, sid(1), title: "new", activity: 2000)
+        try json(sid(1), ["title": "old"], activity: 1000).write(to: apiFile(p, 1))
+        try logOpenAccount()
+        let quit = try lock(p.apiSessionsRoot!)
+        let open = await SessionSyncEngine(paths: p, isClaudeRunning: { true }).runPass()
+        XCTAssertEqual(open.deferred, 1)
+        XCTAssertEqual(open.changed, 0)
+        quit()
+        let closed = await SessionSyncEngine(paths: p, isClaudeRunning: { false }).runPass()
+        XCTAssertEqual(closed.changed, 1)
+        XCTAssertEqual(try Data(contentsOf: dir(keyA).appendingPathComponent("\(sid(1)).json")), try Data(contentsOf: apiFile(p, 1)))
+    }
+
+    func test_scheduledTasksStayOutOfTheApiFolder() async throws {
+        let p = try apiPaths()
+        try write(keyA, sid(1))
+        try write(keyB, sid(1))
+        let tasks = Data(#"{"scheduledTasks":[{"id":"daily","cron":"0 9 * * *"}]}"#.utf8)
+        try tasks.write(to: dir(keyA).appendingPathComponent("scheduled-tasks.json"))
+        let summary = await SessionSyncEngine(paths: p, isClaudeRunning: { false }).runPass()
+        XCTAssertEqual(summary.errors, [])
+        XCTAssertTrue(fm.fileExists(atPath: dir(keyB).appendingPathComponent("scheduled-tasks.json").path))
+        XCTAssertTrue(fm.fileExists(atPath: apiFile(p, 1).path))
+        XCTAssertFalse(fm.fileExists(atPath: p.apiSessionsRoot!.appendingPathComponent("\(keyB)/scheduled-tasks.json").path))
+    }
+
+    func test_withoutAnApiFolderTheAccountsAreSyncedAsBefore() async throws {
+        var p = paths!
+        p.apiSessionsRoot = base.appendingPathComponent("none/claude-code-sessions")
+        try write(keyA, sid(1))
+        try fm.createDirectory(at: dir(keyB), withIntermediateDirectories: true)
+        let summary = await SessionSyncEngine(paths: p, isClaudeRunning: { false }).runPass()
+        XCTAssertNil(summary.abort)
+        XCTAssertEqual(summary.changed, 1)
+        XCTAssertFalse(fm.fileExists(atPath: p.apiSessionsRoot!.path))
+    }
+
+    func test_openSubscriptionAccountIsNotOverwrittenByNewerApiCopy() async throws {
+        let p = try apiPaths()
+        try write(keyA, sid(1), title: "old", activity: 1000)
+        try json(sid(1), ["title": "new"], activity: 2000).write(to: apiFile(p, 1))
+        try logOpenAccount()
+        let quitClaude = try lock(p.sessionsRoot)
+        let open = await SessionSyncEngine(paths: p, isClaudeRunning: { true }).runPass()
+        XCTAssertEqual(open.deferred, 1)
+        XCTAssertEqual(open.changed, 0)
+        quitClaude()
+        let quit = await SessionSyncEngine(paths: p, isClaudeRunning: { false }).runPass()
+        XCTAssertEqual(quit.changed, 1)
+        XCTAssertEqual(try Data(contentsOf: dir(keyA).appendingPathComponent("\(sid(1)).json")), try Data(contentsOf: apiFile(p, 1)))
+    }
+
+    func test_stateFromBeforeTheApiFolderIsKeptWithoutItsBackup() throws {
+        let p = try apiPaths()
+        try SyncState(known: [keyA: [sid(1)]], firstBackup: "old").save(paths)
+        let state = try SyncState.load(p)
+        XCTAssertEqual(state.known, [keyA: [sid(1)]])
+        XCTAssertNil(state.firstBackup)
     }
 
     // MARK: cross-process lock

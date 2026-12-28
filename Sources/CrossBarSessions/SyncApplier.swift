@@ -35,10 +35,14 @@ public enum SyncApplier {
     public static func takeBackup(_ paths: SessionSyncPaths, name: String) throws {
         let dest = paths.backupsDir.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: paths.backupsDir, withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: dest.path) {
+        let copies = [(paths.sessionsRoot, dest)]
+            + (paths.apiSessionsRoot.map { [($0, paths.backupsDir.appendingPathComponent("\(name)-Claude-3p", isDirectory: true))] } ?? [])
+        if copies.contains(where: { FileManager.default.fileExists(atPath: $0.1.path) }) {
             throw POSIXError(.EEXIST)
         }
-        try FileManager.default.copyItem(at: paths.sessionsRoot, to: dest)
+        for (root, copy) in copies where FileManager.default.fileExists(atPath: root.path) {
+            try FileManager.default.copyItem(at: root, to: copy)
+        }
     }
 
     // MARK: - one action

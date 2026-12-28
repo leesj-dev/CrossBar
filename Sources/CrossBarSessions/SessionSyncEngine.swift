@@ -60,6 +60,7 @@ public actor SessionSyncEngine {
     static let reliefAfterParsing = 50
     /// What the last pass read, so a pass reads only the record files that changed since.
     private var scanCache = SessionScanCache()
+    private var apiScanCache = SessionScanCache()
     /// Marked-completed times read from Claude that no pass has stored yet: Claude may drop them first.
     private var seenAcknowledgements: [String: Double] = [:]
 
@@ -116,6 +117,17 @@ public actor SessionSyncEngine {
         return new
     }
 
+    private func scanAll() throws -> SessionScan {
+        var scan = try SessionScanner.scan(root: paths.sessionsRoot, cache: &scanCache)
+        guard let root = paths.apiSessionsRoot else { return scan }
+        let api = try SessionScanner.scan(root: root, keyPrefix: SessionSyncPaths.apiKeyPrefix, cache: &apiScanCache)
+        scan.folders += api.folders
+        scan.fileCount += api.fileCount
+        scan.validCount += api.validCount
+        scan.parsedCount += api.parsedCount
+        return scan
+    }
+
     /// `onPlan` hears, once the pass has decided and before it writes anything, what each folder is about to
     /// take, so a screen can show which accounts are catching up while the copies run. It is not called when
     /// the pass stops before deciding.
@@ -136,7 +148,7 @@ public actor SessionSyncEngine {
         let scanned: SessionScan
         let state: SyncState
         do {
-            scanned = try SessionScanner.scan(root: paths.sessionsRoot, cache: &scanCache)
+            scanned = try scanAll()
             state = try SyncState.load(paths)
         } catch {
             summary.abort = "could not read the session folders: \(error.localizedDescription)"
@@ -156,10 +168,7 @@ public actor SessionSyncEngine {
         if scanned.parsedCount >= Self.reliefAfterParsing { malloc_zone_pressure_relief(nil, 0) }
 
         let keys = scanned.folders.map(\.key)
-        let active = running ? ClaudeLog.currentIdentity(log: paths.mainLog) : nil
-        let signedIn = running ? paths.appConfig.flatMap { ClaudeLog.signedInAccount(config: $0) } : nil
-        let guarded = ActiveFolder.protectedKeys(running: running, active: active, signedInAccount: signedIn,
-                                                 folderKeys: keys)
+        let guarded = ActiveFolder.protectedKeys(running: running, paths: paths, folderKeys: keys)
         let plan = SyncPlanner.plan(folders: scanned.folders, state: remembered, protectedKeys: guarded,
                                     now: atMs, heldResolution: heldResolution)
         summary.deferred = plan.deferred.count
@@ -198,8 +207,11 @@ public actor SessionSyncEngine {
 
         var lists = state.lists ?? [:]
         var listsWritten = 0
+        // Claude runs the scheduled tasks of the folder it is on, and with an API key each run is billed. So the
+        // lists are shared by the subscription accounts only.
+        let listFolders = scanned.folders.filter { !$0.key.hasPrefix(SessionSyncPaths.apiKeyPrefix) }
         for list in SyncedList.all {
-            let outcome = ListSync.run(list, folders: scanned.folders, memory: lists[list.path] ?? ListMemory(),
+            let outcome = ListSync.run(list, folders: listFolders, memory: lists[list.path] ?? ListMemory(),
                                        protectedKeys: guarded, paths: paths, stamp: stamp)
             lists[list.path] = outcome.memory
             listsWritten += outcome.written

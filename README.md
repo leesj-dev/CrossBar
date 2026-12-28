@@ -172,6 +172,7 @@ Costs are estimates at list prices, not what you were billed. The usage engine, 
 While CrossBar runs, it watches the Claude desktop app's per-account session folders and makes them agree:
 
 - A session that exists in one account is created in the others. When copies differ, the newest one wins.
+- Signing in to the desktop app with an API key uses a separate data folder, `Claude-3p`. Its sessions are synced with the subscription accounts too, but scheduled tasks and the backlog are not, because every run there is billed to the key. Records in that folder are not overwritten or removed while Claude is using it.
 - Archiving or unarchiving a session in one account applies to the others.
 - Marking a session as completed (its "needs input" or "failed" dot) is kept across accounts. Claude itself forgets that mark for sessions on this Mac when the account changes, so CrossBar reads it and writes it into the session records.
 - Scheduled tasks and the suggested-task backlog are merged across accounts item by item, with each task's latest run time, so a task that ran in one account is not run again in another. Sidebar groups and unread marks stay per account.
