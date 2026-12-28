@@ -243,7 +243,7 @@
                       refreshing={store.refreshing}
                       usedBy={users}
                       timezone={store.timezone}
-                      burnRate={store.burnRates.find((rate) => rate.provider_kind === provider.kind)}
+                      burnRates={store.burnRates.filter((rate) => rate.provider_kind === provider.kind)}
                       loadHistory={store.loadHistory}
                     />
                   {/each}

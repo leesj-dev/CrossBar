@@ -162,9 +162,11 @@ public struct UsageReport: Codable, Sendable {
     public var events: [UsageEvent]
     /// Usage by session, keyed `claude:<session id>` or `codex:<session id>` (lowercased).
     public var sessions: [String: SessionUsage]
-    /// USD of the priced requests by tool, keyed by the start of a 10-minute step in epoch seconds. The last 31 days
-    /// only, and not part of what `crossbar usage --json` prints.
-    public var tenMinuteCosts: [Harness: [Int: Double]] = [:]
+    /// USD of the priced requests by `costKey`, keyed by the start of a 10-minute step in epoch seconds. The last 31
+    /// days only, and not part of what `crossbar usage --json` prints.
+    public var tenMinuteCosts: [String: [Int: Double]] = [:]
+    /// When each tool was last used. Not printed either.
+    public var lastUse: [Harness: Date] = [:]
     /// The same usage by UTC day for the other Macs. Not printed either.
     public var parts: [Int: [UsagePart]] = [:]
     public var skipped: Int
@@ -174,16 +176,23 @@ public struct UsageReport: Codable, Sendable {
     private enum CodingKeys: String, CodingKey { case rows, events, sessions, skipped, timeZone, updatedAt }
 
     public init(rows: [UsageRow], events: [UsageEvent], sessions: [String: SessionUsage] = [:],
-                tenMinuteCosts: [Harness: [Int: Double]] = [:], parts: [Int: [UsagePart]] = [:], skipped: Int,
+                tenMinuteCosts: [String: [Int: Double]] = [:], lastUse: [Harness: Date] = [:],
+                parts: [Int: [UsagePart]] = [:], skipped: Int,
                 timeZone: String, updatedAt: Date) {
         self.rows = rows
         self.events = events
         self.sessions = sessions
         self.tenMinuteCosts = tenMinuteCosts
+        self.lastUse = lastUse
         self.parts = parts
         self.skipped = skipped
         self.timeZone = timeZone
         self.updatedAt = updatedAt
+    }
+
+    /// The limits that a request fills: the tool's, but Antigravity limits Gemini and the models of others apart.
+    static func costKey(_ harness: Harness, model: String) -> String {
+        harness == .antigravity && !model.lowercased().hasPrefix("gemini") ? "antigravityOther" : harness.rawValue
     }
 
     public static let empty = UsageReport(

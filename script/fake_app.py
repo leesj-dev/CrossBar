@@ -188,7 +188,7 @@ class App:
             Limits(WORK, 'Claude', 'Work', 'Max', ('session', 'weekly'), 9, 0.9, start),
             Limits(PERSONAL, 'Claude', 'Personal', 'Pro', ('session', 'weekly'), 5, 0.18, start),
             Limits(CHATGPT, 'ChatGPT', 'ChatGPT', 'Plus', ('session', 'weekly'), 7, 0.25, start),
-            Limits(ANTIGRAVITY, 'Antigravity', 'Antigravity', 'Pro', ('geminiSession', 'geminiWeekly'), 4, 0,
+            Limits(ANTIGRAVITY, 'Antigravity', 'Antigravity', 'Pro', ('geminiSession', 'geminiWeekly'), 4, 0.3,
                    start)]
         self.start = start
         self.costs = {'claude': {}, 'codex': {}, 'antigravity': {}}
@@ -235,9 +235,8 @@ class App:
         for limits in self.limits:
             limits.session = min(100, limits.session + limits.random.randint(1, 4))
             limits.weekly = min(100, limits.weekly + 1)
-            if limits.provider != 'antigravity':
-                steps = self.costs[limits.provider]
-                steps[now // STEP * STEP] = steps.get(now // STEP * STEP, 0) + 1
+            steps = self.costs[limits.provider]
+            steps[now // STEP * STEP] = steps.get(now // STEP * STEP, 0) + 1
         self.send_limits(now)
         self.send_costs()
         self.tell('result', id=request['id'], status='done')

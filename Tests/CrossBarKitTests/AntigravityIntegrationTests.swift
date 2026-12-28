@@ -1,3 +1,4 @@
+import CrossBarUsage
 import Foundation
 import XCTest
 @testable import CrossBarKit
@@ -11,9 +12,10 @@ final class AntigravityIntegrationTests: XCTestCase {
     """.utf8)
 
     private func container(
-        _ accounts: AccountStore, _ defaults: UserDefaults, usage: @escaping @Sendable (UUID) async throws -> Data
+        _ accounts: AccountStore, _ defaults: UserDefaults, history: UsageHistoryStore? = nil,
+        usage: @escaping @Sendable (UUID) async throws -> Data
     ) -> AppContainer {
-        AppContainer.forTesting(accounts: accounts, defaults: defaults) { current, existing in
+        AppContainer.forTesting(accounts: accounts, defaults: defaults, usageHistory: history) { current, existing in
             let runtimes = ProviderCatalog.make(
                 accounts: current, vault: accounts.credentialVault,
                 reusing: existing.compactMap { $0 as? AccountProviderRuntime }
@@ -295,6 +297,63 @@ final class AntigravityIntegrationTests: XCTestCase {
                        .percent("Session", 25, periodMs: MetricPeriod.sessionMs))
     }
 
+    private func saveReading(of account: Account, _ profile: AntigravityProfile, at time: Date, in defaults: UserDefaults) {
+        var reading = ProviderSnapshot(
+            providerID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 10)], refreshedAt: time)
+        reading.antigravityProfileID = profile.id
+        ProviderSnapshotCache(userDefaults: defaults).save([account.cardID: reading])
+    }
+
+    func testAPassReadsAntigravityOnlyAfterNewUse() async throws {
+        let defaults = isolatedDefaults()
+        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let profile = AntigravityProfile(id: UUID(), email: nil)
+        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        let readAt = Date().addingTimeInterval(-600)
+        saveReading(of: account, profile, at: readAt, in: defaults)
+        let lastUse = TestSwitch<[Harness: Date]>([:])
+        let history = UsageHistoryStore(collector: LastUseCollector(lastUse: lastUse))
+        let reads = TestSwitch(0)
+        let app = container(accounts, defaults, history: history) { _ in
+            reads.value += 1
+            return Self.usage
+        }
+        func pass(_ use: [Harness: Date]) async throws {
+            lastUse.value = use
+            await history.refresh()
+            app.refreshManualLimitsIfUsed()
+            try await Task.sleep(for: .milliseconds(50))
+            try await waitUntil { app.dataStore.refreshingProviderIDs.isEmpty }
+        }
+
+        try await pass([:])
+        try await pass([.antigravity: readAt.addingTimeInterval(-60), .claude: Date()])
+        XCTAssertEqual(reads.value, 0, "nothing used Antigravity since its limits were read")
+        let use = readAt.addingTimeInterval(300)
+        try await pass([.antigravity: use])
+        XCTAssertEqual(reads.value, 1)
+        try await pass([.antigravity: use])
+        XCTAssertEqual(reads.value, 1, "the same use is not read twice")
+        try await pass([.antigravity: Date()])
+        XCTAssertEqual(reads.value, 1, "a reading less than a minute old is kept")
+    }
+
+    func testTheRefreshLoopReadsAntigravityThatWasUsedWhileCrossBarWasClosed() async throws {
+        let defaults = isolatedDefaults()
+        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let profile = AntigravityProfile(id: UUID(), email: nil)
+        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        saveReading(of: account, profile, at: Date().addingTimeInterval(-600), in: defaults)
+        let lastUse = TestSwitch<[Harness: Date]>([.antigravity: Date().addingTimeInterval(-60)])
+        let reads = TestSwitch(0)
+        let app = container(accounts, defaults, history: UsageHistoryStore(collector: LastUseCollector(lastUse: lastUse))) { _ in
+            reads.value += 1
+            return Self.usage
+        }
+        app.startRefreshing()
+        try await waitUntil { reads.value == 1 && app.dataStore.refreshingProviderIDs.isEmpty }
+    }
+
     func testSlowAntigravityDoesNotHoldThePanelRefreshPass() async throws {
         let defaults = isolatedDefaults()
         let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
@@ -326,6 +385,14 @@ final class AntigravityIntegrationTests: XCTestCase {
         }
         await gate.release()
         try await waitUntil { app.dataStore.refreshingProviderIDs.isEmpty }
+    }
+}
+
+private struct LastUseCollector: UsageCollecting {
+    let lastUse: TestSwitch<[Harness: Date]>
+
+    func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
+        UsageReport(rows: [], events: [], lastUse: lastUse.value, skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
     }
 }
 

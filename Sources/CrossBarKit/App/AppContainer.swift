@@ -35,6 +35,8 @@ final class AppContainer {
     @ObservationIgnored private let makeRuntimes: RuntimeFactory
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var manualRefreshTask: Task<Void, Never>?
+    /// The last use of Antigravity on this Mac that its limits were read after.
+    @ObservationIgnored private var antigravityUseRead: Date?
     @ObservationIgnored private var requestedRefreshes: [String: (token: UUID, task: Task<Void, Never>)] = [:]
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -302,7 +304,8 @@ final class AppContainer {
         }
     }
 
-    private func refreshManualLimitsIfStale() {
+    /// `use` is the use of Antigravity that this reads the limits after.
+    private func refreshManualLimitsIfStale(after use: Date? = nil) {
         guard manualRefreshTask == nil,
               accounts.accounts.contains(where: { !$0.kind.refreshesAutomatically }) else { return }
         manualRefreshTask = Task { [weak self] in
@@ -310,8 +313,18 @@ final class AppContainer {
             guard let self else { return }
             let outcomes = await dataStore.refreshManualProviders(maxAge: RefreshSetting.panelOpenMaxAge)
             guard !Task.isCancelled, outcomes.contains(.refreshed) else { return }
+            if let use { antigravityUseRead = use }
             await evaluateQuotaNotifications()
         }
+    }
+
+    /// Reads Antigravity's limits if the history has use of it that they were not read after. A read that fails or is
+    /// left out stays due for the next pass.
+    func refreshManualLimitsIfUsed() {
+        guard let use = usageHistory.ownReport.lastUse[.antigravity] else { return }
+        let read = antigravityUseRead ?? dataStore.oldestManualReading ?? use
+        antigravityUseRead = read
+        if use > read { refreshManualLimitsIfStale(after: use) }
     }
 
     private func evaluateQuotaNotifications() async {
@@ -332,9 +345,15 @@ final class AppContainer {
                 // History collection runs beside the provider refresh and never delays it.
                 let history = usageHistory
                 switch pass {
-                case .launch: Task { await history.refresh() }
+                case .launch: Task { [weak self] in
+                    await history.refresh()
+                    self?.refreshManualLimitsIfUsed()
+                }
                 case .panelOpened: break
-                case .intervalChanged, nil: Task { await history.refreshIfStale() }
+                case .intervalChanged, nil: Task { [weak self] in
+                    await history.refreshIfStale()
+                    self?.refreshManualLimitsIfUsed()
+                }
                 }
                 let maxAge = pass == .panelOpened ? RefreshSetting.panelOpenMaxAge : nil
                 pass = nil

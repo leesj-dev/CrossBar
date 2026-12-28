@@ -101,6 +101,37 @@ describe("Page", () => {
     expect(await screen.findByRole("group", { name: "Burn rate" })).toBeTruthy();
   });
 
+  it("draws a burn rate for each of the limits of Antigravity", async () => {
+    const rate = {
+      provider_kind: "antigravity",
+      from: "2026-12-24T13:00:00+09:00",
+      to: "2026-12-27T13:00:00+09:00",
+      points: [{ time: "2026-12-27T10:05:00+09:00", percent: 106.28 }],
+      promotions: [],
+    };
+    const providers = ["gemini", "other"].map((models) => ({ ...rate, models }));
+    const limits = limitsAnswer({
+      accounts: [
+        {
+          ...limitsAnswer().accounts[0]!,
+          account_id: "antigravity:a",
+          provider_kind: "antigravity",
+          provider_name: "Antigravity",
+        },
+      ],
+    });
+    fakeServer({
+      "GET limits": () => limits,
+      "POST limits/refresh": () => limits,
+      "GET limits/burn-rate": () => ({ providers }),
+    });
+    const store = new PageStore();
+    render(Page, { store });
+    expect(await screen.findByRole("group", { name: "Gemini burn rate" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Other burn rate" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Other burn rate over time" })).toBeTruthy();
+  });
+
   it("says how to begin without accounts, but not before CrossBar has sent them", async () => {
     const text = "No accounts yet. Add one in CrossBar on your Mac.";
     let limits: object = { refreshing: false, accounts: [] };

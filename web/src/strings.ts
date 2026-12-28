@@ -22,8 +22,9 @@ export const m = {
   today_delta: ({ delta }: { delta: string }) => `${delta}% today`,
   resets_in: () => "resets in",
 
-  burn_label: () => "Burn rate",
-  burn_chart: () => "Burn rate over time",
+  burn_label: ({ models }: { models?: "gemini" | "other" }) =>
+    models ? `${models === "gemini" ? "Gemini" : "Other"} burn rate` : "Burn rate",
+  burn_chart: ({ label }: { label: string }) => `${label} over time`,
   burn_promotion: ({ factor }: { factor: number }) => `${factor}x promotion`,
 
   metric_label: () => "Show",

@@ -206,6 +206,41 @@ final class BurnRateTests: XCTestCase {
         }
     }
 
+    func testGeminiAndTheModelsOfOthersAreMeasuredApartInAntigravity() throws {
+        /// The rates of five days with 16 measured points a day of each limit that is named, and these costs.
+        func rates(_ resources: [String], _ dollars: [String: [Double]]) throws -> [BurnRate] {
+            let database = try Database.inMemory()
+            func time(_ day: Int, _ clock: String) -> Int { t("2026-12-\(18 + day)T\(clock)Z") }
+            for day in 0..<5 {
+                for (clock, used) in [("09:50", 0.0), ("10:10", 8), ("10:35", 20), ("11:00", 20)] {
+                    for resource in resources {
+                        let sample = reading(time(day, clock), used, time(day, "15:00"))
+                        try database.store(account: "antigravity:a", resource: resource, mac: "m", sample, onConflict: .update)
+                    }
+                }
+            }
+            let costs = dollars.mapValues { days in
+                days.enumerated().flatMap { day, dollars in
+                    [LinkCost(start: time(day, "10:20"), dollars: dollars), LinkCost(start: time(day, "10:50"), dollars: 0.0001)]
+                }
+            }
+            return try database.burnRates(costs: costs, plans: [:], now: at("12:00"), zone: utc)
+        }
+        let gemini = ["geminiSession", "geminiWeekly"], other = ["nonGeminiSession", "nonGeminiWeekly"]
+        let steady = [4.0, 4, 4, 4, 4], doubled = [4.0, 4, 4, 4, 8]
+
+        let both = try rates(gemini + other, ["antigravity": steady, "antigravityOther": doubled])
+        XCTAssertEqual(both.map(\.providerKind), ["antigravity", "antigravity"])
+        XCTAssertEqual(both.map(\.models), ["gemini", "other"])
+        guard both.count == 2 else { return }
+        let (geminiNow, otherNow) = (try XCTUnwrap(both[0].points.last).percent, try XCTUnwrap(both[1].points.last).percent)
+        XCTAssertEqual(otherNow, 2 * geminiNow, accuracy: 0.01, "each goes by its own cost")
+
+        XCTAssertEqual(try rates(gemini + other, ["antigravityOther": steady]).map(\.models), ["other"])
+        XCTAssertEqual(try rates(gemini, ["antigravity": steady, "antigravityOther": steady]).map(\.models), ["gemini"])
+        XCTAssertTrue(try rates(other, ["antigravity": steady]).isEmpty, "Gemini's cost says nothing about the other limit")
+    }
+
     func testAProviderIsLeftOutWithoutEnoughToTell() throws {
         XCTAssertTrue(try endToEnd(["Pro", "Pro"], [:], [8, 10]).isEmpty)
         XCTAssertTrue(try endToEnd(["Pro", "Enterprise"], [:], [8, 10, 6, 7, 16]).isEmpty)
@@ -225,6 +260,9 @@ final class BurnRateTests: XCTestCase {
             json(rate),
             json(#"{"provider_kind":"claude","from":"a","to":"b","points":[{"time":"c","percent":100}],"#
                 + #""promotions":[{"start":"d","end":"e","factor":2}]}"#))
+        XCTAssertEqual(
+            json(BurnRate(providerKind: "antigravity", models: "other", from: "a", to: "b", points: [], promotions: [])),
+            json(#"{"provider_kind":"antigravity","models":"other","from":"a","to":"b","points":[],"promotions":[]}"#))
     }
 
     func testCostsAtTheEndsOfNumbersEndNothing() throws {

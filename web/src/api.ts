@@ -64,6 +64,8 @@ export interface HistoryQuery {
 
 export interface LimitBurnRate {
   provider_kind: string;
+  /** Which of the provider's limits, when it has more than one of a kind. */
+  models?: "gemini" | "other";
   from: string;
   to: string;
   points: { time: string; percent: number }[];

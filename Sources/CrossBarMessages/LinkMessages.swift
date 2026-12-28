@@ -205,6 +205,7 @@ public enum LinkMessage: Equatable, Sendable {
     case hello(LinkHello)
     case limits([LinkAccount])
     case seats([SeatState], busy: LinkBusy?)
+    /// By provider. `antigravityOther` is what Antigravity's models that aren't Gemini cost.
     case costs([String: [LinkCost]])
     case usage(LinkUsage)
     case publish(origin: String?)

@@ -32,8 +32,8 @@
     usedBy?: ReadonlyMap<string, string>;
     /** IANA timezone the history's slots align to. */
     timezone?: string;
-    /** How fast recorded cost uses the provider's limit; absent when it cannot be told. */
-    burnRate?: LimitBurnRate;
+    /** How fast recorded cost uses the provider's limits, for those where it can be told. */
+    burnRates?: LimitBurnRate[];
     loadHistory?: (query: HistoryQuery) => Promise<LimitHistory>;
   }
 
@@ -43,7 +43,7 @@
     refreshing = false,
     usedBy = new Map(),
     timezone = "UTC",
-    burnRate,
+    burnRates = [],
     loadHistory = api.history,
   }: Props = $props();
 
@@ -159,7 +159,7 @@
       {/each}
     </div>
   {/each}
-  {#if burnRate}<BurnRate rate={burnRate} />{/if}
+  {#each burnRates as rate (rate.models)}<BurnRate {rate} />{/each}
 </section>
 
 <style>

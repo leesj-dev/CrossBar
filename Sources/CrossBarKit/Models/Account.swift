@@ -22,6 +22,8 @@ enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case openrouter
     case zai
 
+    /// Whether every pass reads the limits. Reading Antigravity's runs its CLI for seconds, so that is done when asked
+    /// for, and by a pass only after new use.
     var refreshesAutomatically: Bool { self != .antigravity }
 
     var displayName: String {

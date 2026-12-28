@@ -20,7 +20,8 @@ public actor UsageCollector {
             var sessions: [String: (usage: SessionUsage, latest: Date?)] = [:]
             var sessionKeyCache: [SessionKeyCacheKey: String?] = [:]
             var events: [UsageEvent] = []
-            var costs: [Harness: [Int: Double]] = [:]
+            var costs: [String: [Int: Double]] = [:]
+            var lastUse: [Harness: Date] = [:]
             var parts: [PartKey: UsagePart] = [:]
             let firstCost = Date().addingTimeInterval(-31 * 86_400)
 
@@ -36,6 +37,7 @@ public actor UsageCollector {
                     key = computed
                 }
                 let timestamp = Date(timeIntervalSince1970: Double(raw.timestamp) / 1000)
+                lastUse[harness] = max(lastUse[harness] ?? timestamp, timestamp)
                 let tokens = TokenCounts(
                     input: raw.input, output: raw.output, cacheRead: raw.cacheRead, cacheWrite: raw.cacheWrite)
 
@@ -62,7 +64,7 @@ public actor UsageCollector {
 
                 if let cost = raw.cost, cost > 0, timestamp >= firstCost {
                     let second = Int(timestamp.timeIntervalSince1970)
-                    costs[harness, default: [:]][second - second % 600, default: 0] += cost
+                    costs[UsageReport.costKey(harness, model: raw.model), default: [:]][second - second % 600, default: 0] += cost
                 }
 
                 if let key {
@@ -78,7 +80,8 @@ public actor UsageCollector {
                 rows: sortedRows,
                 events: includeEvents ? events : [],
                 sessions: sessions.mapValues(\.usage),
-                tenMinuteCosts: costs, parts: UsagePart.byDay(Array(parts.values)), skipped: skipped, timeZone: timeZone.identifier, updatedAt: Date())
+                tenMinuteCosts: costs, lastUse: lastUse, parts: UsagePart.byDay(Array(parts.values)), skipped: skipped,
+                timeZone: timeZone.identifier, updatedAt: Date())
         }
     }
 

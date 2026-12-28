@@ -7,6 +7,8 @@ import Foundation
 /// The burn rate of one provider, as a curve over the last days. 100 is the usual.
 struct BurnRate: Encodable, Equatable {
     var providerKind: String
+    /// Which of the provider's limits, when it has more than one of a kind.
+    var models: String? = nil
     var from: String
     var to: String
     var points: [Point]
@@ -32,7 +34,7 @@ struct BurnRate: Encodable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case from, to, points, promotions
+        case models, from, to, points, promotions
         case providerKind = "provider_kind"
     }
 }
@@ -60,7 +62,23 @@ extension BurnRate {
     /// and start over unseen.
     static let gap = 2700
 
-    static let providers = ["claude", "codex", "antigravity"]
+    /// The limits that fill together, and the cost that fills them.
+    struct Meter {
+        var provider: String
+        var models: String? = nil
+        var session = "session"
+        var weekly = "weekly"
+        /// The key in `LinkMessage.costs`.
+        var costs: String
+    }
+
+    /// Antigravity limits Gemini and the models of others apart.
+    static let meters = [
+        Meter(provider: "claude", costs: "claude"),
+        Meter(provider: "codex", costs: "codex"),
+        Meter(provider: "antigravity", models: "gemini", session: "geminiSession", weekly: "geminiWeekly", costs: "antigravity"),
+        Meter(provider: "antigravity", models: "other", session: "nonGeminiSession", weekly: "nonGeminiWeekly", costs: "antigravityOther"),
+    ]
 
     /// A period in which a provider announced that use counts less.
     struct Promotion {
@@ -311,7 +329,7 @@ extension BurnRate {
 }
 
 extension Database {
-    /// The rate of every provider that has enough readings and cost to tell. `plans` are the accounts' current ones,
+    /// The rate of every meter that has enough readings and cost to tell. `plans` are the accounts' current ones,
     /// by account key.
     func burnRates(costs: [String: [LinkCost]], plans: [String: String], now: Int, zone: TimeZone) throws -> [BurnRate] {
         let since = Clock.local(day: Clock.day(now, zone: zone), adding: 1 - BurnRate.days, hour: 0, zone: zone)
@@ -321,9 +339,10 @@ extension Database {
         let from = underflow ? Int.min : start
         func text(_ time: Int) -> String { Clock.localText(time, zone: zone) }
         var rates: [BurnRate] = []
-        for provider in BurnRate.providers {
-            guard let costs = costs[provider], !costs.isEmpty else { continue }
-            let splits = try splits(provider: provider, plans: plans, since: since, now: now)
+        for meter in BurnRate.meters {
+            let provider = meter.provider
+            guard let costs = costs[meter.costs], !costs.isEmpty else { continue }
+            let splits = try splits(meter, plans: plans, since: since, now: now)
             guard let (groups, coarse) = BurnRate.groups(provider: provider, splits: splits) else { continue }
             let promotions = BurnRate.announced.filter { $0.provider == provider }
             let hours = BurnRate.points(groups, length: BurnRate.hour) { Clock.hour($0, zone: zone) }
@@ -345,6 +364,7 @@ extension Database {
             if curve.isEmpty { continue }
             rates.append(BurnRate(
                 providerKind: provider,
+                models: meter.models,
                 from: text(from),
                 to: text(to),
                 points: curve.map { BurnRate.Point(time: text($0.time), percent: $0.percent) },
@@ -355,8 +375,8 @@ extension Database {
         return rates
     }
 
-    /// A provider's readings by account and plan, with the plan's name, in the order of both.
-    private func splits(provider: String, plans: [String: String], since: Int, now: Int) throws -> [(plan: String, split: BurnRate.Split)] {
+    /// A meter's readings by account and plan, with the plan's name, in the order of both.
+    private func splits(_ meter: BurnRate.Meter, plans: [String: String], since: Int, now: Int) throws -> [(plan: String, split: BurnRate.Split)] {
         struct Key: Hashable, Comparable {
             var account: String
             var plan: String
@@ -368,12 +388,12 @@ extension Database {
             }
         }
         var splits: [Key: BurnRate.Split] = [:]
-        for resource in ["session", "weekly"] {
-            for account in try accounts(resource: resource) where AccountKey(rawValue: account).provider == provider {
+        for resource in [meter.session, meter.weekly] {
+            for account in try accounts(resource: resource) where AccountKey(rawValue: account).provider == meter.provider {
                 for sample in try samples(account: account, resource: resource, from: since, to: now) {
                     let plan = sample.plan.flatMap { $0.isEmpty ? nil : $0 } ?? plans[account] ?? ""
                     let key = Key(account: account, plan: plan)
-                    if resource == "session" {
+                    if resource == meter.session {
                         splits[key, default: BurnRate.Split()].session.append(sample)
                     } else {
                         splits[key, default: BurnRate.Split()].weekly.append(sample)

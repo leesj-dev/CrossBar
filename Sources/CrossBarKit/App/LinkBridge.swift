@@ -108,8 +108,8 @@ final class LinkBridge {
 
     static func costs(_ report: UsageReport) -> [String: [LinkCost]] {
         var costs: [String: [LinkCost]] = [:]
-        for harness in [Harness.claude, .codex, .antigravity] {
-            costs[harness.rawValue] = (report.tenMinuteCosts[harness] ?? [:]).filter { $0.value > 0 }
+        for key in ["claude", "codex", "antigravity", "antigravityOther"] {
+            costs[key] = (report.tenMinuteCosts[key] ?? [:]).filter { $0.value > 0 }
                 .map { LinkCost(start: $0.key, dollars: $0.value) }.sorted { $0.start < $1.start }
         }
         return costs

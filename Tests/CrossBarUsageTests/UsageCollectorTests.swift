@@ -100,8 +100,18 @@ final class UsageCollectorTests: XCTestCase {
             Event(id: 6, harness: "codex", timestamp: (step - 32 * 86_400) * 1000, session: "s", cost: 2),
         ]))
         let report = try await UsageCollector(engine: engine(script)).collect(timeZone: utc, includeEvents: false)
-        XCTAssertEqual(report.tenMinuteCosts, [.claude: [step: 0.75, step + 600: 1]])
+        XCTAssertEqual(report.tenMinuteCosts, ["claude": [step: 0.75, step + 600: 1]])
+        XCTAssertEqual(report.lastUse, [
+            .claude: Date(timeIntervalSince1970: TimeInterval(step + 1_200)), .codex: Date(timeIntervalSince1970: TimeInterval(step)),
+        ])
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains("tenMinute"))
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains("lastUse"))
+    }
+
+    func test_costsOfAntigravityAreKeptByTheLimitTheirModelFills() {
+        XCTAssertEqual(UsageReport.costKey(.antigravity, model: "gemini-4-neon"), "antigravity")
+        XCTAssertEqual(UsageReport.costKey(.antigravity, model: "claude-opus-4-6"), "antigravityOther")
+        XCTAssertEqual(UsageReport.costKey(.claude, model: "claude-opus-4-6"), "claude")
     }
 
     func test_partsHoldTheSameUsageAsTheRows() async throws {

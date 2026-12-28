@@ -14,6 +14,7 @@
 
   let selected: string | null = $state(null);
 
+  let label = $derived(m.burn_label({ models: rate.models }));
   let chart = $derived(burnChart(rate));
   let latest = $derived(chart.points.at(-1)!);
   let percent = $derived(Math.round(latest.percent));
@@ -39,8 +40,8 @@
   }
 </script>
 
-<div class="burn" role="group" aria-label={m.burn_label()}>
-  <span class="title">{m.burn_label()}</span>
+<div class="burn" role="group" aria-label={label}>
+  <span class="title">{label}</span>
   <span class="number num" class:low={percent < LOW_PERCENT}>{percent}%</span>
   {#if shown}
     <div class="tip num" role="status">
@@ -52,7 +53,7 @@
     class="plot"
     role="slider"
     tabindex="0"
-    aria-label={m.burn_chart()}
+    aria-label={m.burn_chart({ label })}
     aria-valuemin={0}
     aria-valuemax={chart.points.length - 1}
     aria-valuenow={chart.points.indexOf(mark)}

@@ -119,6 +119,12 @@ final class WidgetDataStore {
         await refreshPass(registry.providers.map(\.id), force: force, includeManual: includeManual, maxAge: maxAge)
     }
 
+    /// When the longest unread of the accounts was read that not every pass reads. Nil if one never was.
+    var oldestManualReading: Date? {
+        let readings = registry.providers.filter { !$0.kind.refreshesAutomatically }.map { snapshots[$0.id]?.refreshedAt }
+        return readings.contains(nil) ? nil : readings.compactMap(\.self).min()
+    }
+
     @discardableResult
     func refreshManualProviders(maxAge: TimeInterval = RefreshSetting.panelOpenMaxAge) async -> [RefreshOutcome] {
         let manualIDs = registry.providers

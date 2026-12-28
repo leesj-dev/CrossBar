@@ -13,7 +13,7 @@ final class LinkBridgeTests: XCTestCase {
     private let codex = Entry(kind: .codex, label: "Team", used: (10, 20))
 
     private struct CostCollector: UsageCollecting {
-        let costs: [Harness: [Int: Double]]
+        let costs: [String: [Int: Double]]
         var parts: @Sendable () -> [Int: [UsagePart]] = { [:] }
         func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
             UsageReport(rows: [], events: [], tenMinuteCosts: costs, parts: parts(), skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
@@ -28,7 +28,7 @@ final class LinkBridgeTests: XCTestCase {
         @MainActor var link: LinkStore { fixture.container.link }
     }
 
-    private func make(_ entries: [Entry]? = nil, costs: [Harness: [Int: Double]] = [:], parts: @escaping @Sendable () -> [Int: [UsagePart]] = { [:] },
+    private func make(_ entries: [Entry]? = nil, costs: [String: [Int: Double]] = [:], parts: @escaping @Sendable () -> [Int: [UsagePart]] = { [:] },
                       gate: HeldResponse? = nil) async throws -> Running {
         let servers = FakeServers()
         let both: Set = [work.key, home.key]
@@ -142,10 +142,10 @@ final class LinkBridgeTests: XCTestCase {
     }
 
     func testCostsGoOutWhenTheyChanged() async throws {
-        let test = try await make(costs: [.claude: [1_798_340_400: 1.02, 1_798_339_800: 0.4125], .grok: [1_798_339_800: 9]])
+        let test = try await make(costs: ["claude": [1_798_340_400: 1.02, 1_798_339_800: 0.4125], "grok": [1_798_339_800: 9]])
         await test.fixture.container.usageHistory.refresh()
         let costs = try XCTUnwrap(test.server.last("costs")?["costs"] as? [String: [[Double]]])
-        XCTAssertEqual(costs, ["claude": [[1_798_339_800, 0.4125], [1_798_340_400, 1.02]], "codex": [], "antigravity": []])
+        XCTAssertEqual(costs, ["claude": [[1_798_339_800, 0.4125], [1_798_340_400, 1.02]], "codex": [], "antigravity": [], "antigravityOther": []])
         await test.fixture.container.usageHistory.refresh()
         XCTAssertEqual(test.server.types.filter { $0 == "costs" }.count, 1)
 
