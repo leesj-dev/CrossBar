@@ -1,0 +1,20 @@
+# SwiftFormat keeps the style the code already has. Lines are not wrapped for it; see .swiftlint.yml.
+--swift-version 6.2
+--exclude .build
+
+--extension-acl on-declarations
+--import-grouping testable-last
+--no-space-operators ...,..<
+--pattern-let inline
+--strip-unused-args closure-only
+--trailing-commas never
+
+# Short bodies stay on one line, and one-line members stay next to each other.
+--disable wrapIfStatementBodies,wrapIfExpressionBodies,wrapFunctionBodies,wrapPropertyBodies,wrapLoopBodies
+--disable wrapMultilineStatementBraces,blankLinesBetweenScopes
+# The code has more than one way to do these.
+--disable wrapArguments,numberFormatting,modifierOrder
+# "try" and "await" stay at the call they belong to.
+--disable hoistTry,hoistAwait
+# These change more than the layout; a key path in place of a closure can change the types and break the build.
+--disable noForceUnwrapInTests,redundantThrows,redundantAsync,environmentEntry,swiftTestingTestCaseNames,preferKeyPath

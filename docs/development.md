@@ -63,6 +63,10 @@ runs the whole suite without letting test windows take the keyboard. `swift test
 
 `script/check_removed.sh` looks for code that the original port was meant to leave out. Some provider names it bans were later brought back on purpose, so it currently reports them.
 
+## Lint and format
+
+`script/lint.sh` checks the Swift code with SwiftFormat and SwiftLint and the page with oxfmt, oxlint and svelte-check, and changes nothing. `script/lint.sh swift` and `script/lint.sh web` check only one of them, and `script/lint.sh format` rewrites the sources in the format. The first run downloads the pinned SwiftFormat and SwiftLint into `.build/lint-tools`.
+
 ## Changing accounts
 
 `SeatController` in `CrossBarSeats` is the only code that changes the account of an app. It has one adapter per app, and one change runs at a time across every process, under the lock file `SignIns/.lock` that earlier versions use too.
