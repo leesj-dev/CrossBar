@@ -52,7 +52,10 @@ struct MyMacsSettings: View {
         } message: { question in
             switch question {
             case .remove, .disconnect: Text("It will need a new link to connect again.")
-            case .moveHub: Text("The limit history is copied to it, and your Macs connect to it from then on. If you use the web dashboard, its address changes and your devices have to connect again.")
+            case .moveHub: Text("""
+                The limit history is copied to it, and your Macs connect to it from then on. \
+                If you use the web dashboard, its address changes and your devices have to connect again.
+                """)
             }
         }
         .onChange(of: container.popover.popoverShown) { _, shown in

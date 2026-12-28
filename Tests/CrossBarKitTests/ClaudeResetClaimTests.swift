@@ -339,9 +339,11 @@ final class ClaudeResetClaimTests: XCTestCase {
         RoutingHTTPClient { request in
             switch request.url.path {
             case "/api/oauth/usage":
-                request.isClaudeResetGrantsCheck
-                    ? .json(#"{"cedar_ember":\#(grants)}"#)
-                    : .json(#"{"five_hour":{"utilization":100,"resets_at":"2099-01-01T00:00:00.000Z"}}"#)
+                if request.isClaudeResetGrantsCheck {
+                    .json(#"{"cedar_ember":\#(grants)}"#)
+                } else {
+                    .json(#"{"five_hour":{"utilization":100,"resets_at":"2099-01-01T00:00:00.000Z"}}"#)
+                }
             case "/api/oauth/profile":
                 .json(#"{"account":{"uuid":"acct"},"organization":{"uuid":"\#(Self.orgUUID)","organization_type":"claude_max"}}"#)
             case "/v1/oauth/token":

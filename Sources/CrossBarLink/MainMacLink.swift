@@ -143,7 +143,8 @@ public final class MainMacLink {
     private var naps: [Task<Void, Never>] = []
 
     public init(
-        main: MainMac, macName: String, namedAt: Int = 0, usage: OtherMacsUsage = OtherMacsUsage(), transport: any MacTransport = MacURLSession(), timing: Timing = Timing(),
+        main: MainMac, macName: String, namedAt: Int = 0, usage: OtherMacsUsage = OtherMacsUsage(),
+        transport: any MacTransport = MacURLSession(), timing: Timing = Timing(),
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.main = main
@@ -234,7 +235,8 @@ public final class MainMacLink {
         case .change(let id, let wish):
             Task { await ask(id, wish) }
             return
-        case .hello, .publish, .pairStart, .pairCancel, .deviceRole, .deviceRemove, .started, .rename, .moveHub, .followed, .takeOver, .takePage, .stopTakingOver: return
+        case .hello, .publish, .pairStart, .pairCancel, .deviceRole, .deviceRemove, .started, .rename,
+             .moveHub, .followed, .takeOver, .takePage, .stopTakingOver: return
         }
         deliver()
     }
@@ -264,7 +266,9 @@ public final class MainMacLink {
         }
         guard answer.status == 200 else {
             let refusal = Refusal(answer.body)
-            throw MainMacError(refusal?.code == "unknown_path" ? "Update CrossBar on \(main.name) first." : refusal?.error ?? "\(main.name) didn't accept this.")
+            throw MainMacError(refusal?.code == "unknown_path"
+                ? "Update CrossBar on \(main.name) first."
+                : refusal?.error ?? "\(main.name) didn't accept this.")
         }
         return answer.body
     }

@@ -32,7 +32,7 @@ final class HoverPopoverState {
 
     func inlineHover(_ active: Bool) {
         if overInline != active { overInline = active }
-        active ? scheduleShow() : scheduleHide()
+        if active { scheduleShow() } else { scheduleHide() }
     }
 
     func detailHover(_ inside: Bool) {

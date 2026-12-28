@@ -9,8 +9,14 @@ struct EmptyDashboardView: View {
     /// 0.7.x release stamps `crossbar.settings.schemaVersion` at launch, and this build never writes it.
     var copy: (title: String, message: String) {
         defaults.object(forKey: "crossbar.settings.schemaVersion") != nil
-            ? ("Welcome Back", "CrossBar no longer reads your local accounts automatically. Add back any account you'd like it to track. Even multiple of the same provider!")
-            : ("Add an Account", "CrossBar tracks however many accounts you'd like to monitor. Just add them and they'll show right up, even multiple of the same provider!")
+            ? ("Welcome Back", """
+            CrossBar no longer reads your local accounts automatically. Add back any account you'd like it to track. \
+            Even multiple of the same provider!
+            """)
+            : ("Add an Account", """
+            CrossBar tracks however many accounts you'd like to monitor. Just add them and they'll show right up, \
+            even multiple of the same provider!
+            """)
     }
 
     var body: some View {

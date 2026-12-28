@@ -2,7 +2,7 @@ import XCTest
 @testable import CrossBarSessions
 
 final class SessionScannerTests: XCTestCase {
-    private typealias F = SessionsFixture
+    private typealias F = SessionsFixture // swiftlint:disable:this type_name
     private let fm = FileManager.default
 
     func test_findsFoldersAndValidRecords() throws {

@@ -18,7 +18,9 @@ final class LoopbackCallbackServer: @unchecked Sendable {
     }
 
     /// `redirectHost` names the loopback address in the redirect URI. Some providers accept only one spelling.
-    static func start(state: String, port: UInt16? = nil, path: String = "/callback", redirectHost: String = "localhost") async throws -> LoopbackCallbackServer {
+    static func start(
+        state: String, port: UInt16? = nil, path: String = "/callback", redirectHost: String = "localhost"
+    ) async throws -> LoopbackCallbackServer {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(
             host: .ipv4(.loopback),
@@ -124,7 +126,12 @@ final class LoopbackCallbackServer: @unchecked Sendable {
         if let result { finish(result) }
         let bodyData = Data("<!doctype html><title>CrossBar</title><p>\(body)</p>".utf8)
         let response = Data(
-            "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n".utf8
+            """
+            HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\n\
+            Content-Type: text/html; charset=utf-8\r\n\
+            Content-Length: \(bodyData.count)\r\n\
+            Connection: close\r\n\r\n
+            """.utf8
         ) + bodyData
         connection.send(content: response, completion: .contentProcessed { [listener] _ in
             connection.cancel()

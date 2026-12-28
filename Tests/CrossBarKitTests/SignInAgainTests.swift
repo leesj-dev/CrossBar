@@ -296,7 +296,10 @@ final class SignInAgainRaceTests: XCTestCase {
             return
         }
         let recheck = await container.dataStore.refresh(providerID: account.cardID, force: true)
-        XCTAssertEqual(recheck, .refreshed, "The original refresh token had been rotated and the candidate's save failed; the next poll must use the valid retained grant.")
+        XCTAssertEqual(recheck, .refreshed, """
+        The original refresh token had been rotated and the candidate's save failed; \
+        the next poll must use the valid retained grant.
+        """)
         XCTAssertEqual(http.requests.filter { $0.url == CodexLogin.tokenURL }.count, 1, "The old runtime retried a spent refresh token.")
         guard case .oauth(let kept)? = try vault.load(account.id) else { return XCTFail("The retained grant was lost.") }
         XCTAssertEqual(kept.refreshToken, "rotated-r", "The grant kept while renewals were stopped was not saved once they resumed.")

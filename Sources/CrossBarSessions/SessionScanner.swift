@@ -161,7 +161,10 @@ public enum SessionScanner {
     public static let hintFile = "archived-sessions.idx"
 
     private static let uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    // The patterns are constants, so they can only fail while they are being written.
+    // swiftlint:disable:next force_try
     private static let uuidName = try! NSRegularExpression(pattern: "^\(uuid)$", options: .caseInsensitive)
+    // swiftlint:disable:next force_try
     static let recordName = try! NSRegularExpression(pattern: "^(local_\(uuid))\\.json$", options: .caseInsensitive)
 
     static func firstGroup(_ re: NSRegularExpression, _ s: String) -> String? {

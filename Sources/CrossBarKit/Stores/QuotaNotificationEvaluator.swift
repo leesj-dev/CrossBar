@@ -60,7 +60,10 @@ final class QuotaNotificationEvaluator {
                 next.previousSeverity = held.previousSeverity
             }
             if !result.fire.isEmpty {
-                AppLog.debug(.notifications, "\(key): \(previous.previousBucket) -> \(next.previousBucket), fired \(result.fire.map(\.rawValue)), delivered pace=\(paceDelivered) level=\(levelDelivered)")
+                AppLog.debug(.notifications, """
+                \(key): \(previous.previousBucket) -> \(next.previousBucket), fired \(result.fire.map(\.rawValue)), \
+                delivered pace=\(paceDelivered) level=\(levelDelivered)
+                """)
             }
             nextState[key] = next
         }

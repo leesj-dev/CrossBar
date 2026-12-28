@@ -325,7 +325,9 @@ final class CodexSeatTests: XCTestCase {
         try await signInBoth()
         desktop = FakeApp(running: true)
         let renewed = codexAuth("acc-1", "one@example.com", refresh: "r9")
-        await assertRefused(try await seat().adopt(newSignIn(renewed), mayQuit: false), "Codex is open. Quit it, then try again. Your sign-in was saved, so you can choose this account later.")
+        await assertRefused(
+            try await seat().adopt(newSignIn(renewed), mayQuit: false),
+            "Codex is open. Quit it, then try again. Your sign-in was saved, so you can choose this account later.")
         XCTAssertTrue(desktop.quits.isEmpty)
         XCTAssertEqual(auth, two)
         XCTAssertEqual(store.load(.codex, keyOne)?.payload, renewed)

@@ -64,7 +64,11 @@ enum UsageCommand {
             let requests = rows.reduce(0) { $0 + $1.requests }
             let cost = rows.reduce(0) { $0 + $1.cost }
             let unpriced = rows.contains { $0.unpricedRequests > 0 } ? " (some requests unpriced)" : ""
-            lines.append("\(harness.rawValue): \(requests) requests, input \(tokens.input), output \(tokens.output), cache read \(tokens.cacheRead), cache write \(tokens.cacheWrite), cost $\(String(format: "%.2f", cost))\(unpriced)")
+            lines.append("""
+            \(harness.rawValue): \(requests) requests, input \(tokens.input), output \(tokens.output), \
+            cache read \(tokens.cacheRead), cache write \(tokens.cacheWrite), \
+            cost $\(String(format: "%.2f", cost))\(unpriced)
+            """)
         }
         return lines.joined(separator: "\n")
     }

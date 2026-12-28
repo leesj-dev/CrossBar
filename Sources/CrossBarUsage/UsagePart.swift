@@ -15,7 +15,7 @@ public struct UsagePart: Equatable, Sendable {
 
         mutating func add(tokens: TokenCounts, cost price: Double?) {
             requests += 1
-            self.tokens = self.tokens + tokens
+            self.tokens += tokens
             guard let price else { return }
             cost += price
             pricedRequests += 1
@@ -24,7 +24,7 @@ public struct UsagePart: Equatable, Sendable {
 
         mutating func add(_ more: Amount) {
             requests += more.requests
-            tokens = tokens + more.tokens
+            tokens += more.tokens
             cost += more.cost
             pricedRequests += more.pricedRequests
             pricedTokens += more.pricedTokens
@@ -173,7 +173,7 @@ extension UsageReport {
 extension UsageRow {
     fileprivate mutating func add(_ more: UsagePart.Amount, session: String) {
         requests += more.requests
-        tokens = tokens + more.tokens
+        tokens += more.tokens
         cost += more.cost
         pricedRequests += more.pricedRequests
         pricedTokens += more.pricedTokens

@@ -19,7 +19,7 @@ private actor GatedCollector: UsageCollecting {
         return .empty
     }
 
-    func waitUntilEntered() async { while count == 0 { await Task.yield() } }
+    func waitUntilEntered() async { while requestedEvents.isEmpty { await Task.yield() } }
     func release() { released = true; gate?.resume(); gate = nil }
 }
 

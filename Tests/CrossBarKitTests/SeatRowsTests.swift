@@ -81,7 +81,8 @@ final class SeatRowsTests: XCTestCase {
         let states = [state(current: [c], ready: [a, b])]
         let row = try XCTUnwrap(rows(states, providers: [providerA], addresses: [c: "c@example.com"]).rows.first)
         XCTAssertEqual(row.currentText, "c@example.com")
-        XCTAssertEqual(row.choices.map(\.title), ["a@example.com"] + [b, c].sorted { $0.rawValue < $1.rawValue }.map { $0 == c ? "c@example.com" : "Account \(b.shortName)" })
+        let others = [b, c].sorted { $0.rawValue < $1.rawValue }.map { $0 == c ? "c@example.com" : "Account \(b.shortName)" }
+        XCTAssertEqual(row.choices.map(\.title), ["a@example.com"] + others)
         XCTAssertTrue(row.offersAdding)
         // The row blurs it; a menu and a sentence can't.
         let concealed = rows(states, providers: [providerA], addresses: [c: "c@example.com"], conceals: true)

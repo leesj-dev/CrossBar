@@ -58,7 +58,10 @@ struct RequestHead: Equatable, Sendable {
         guard let field = query.utf8.split(separator: UInt8(ascii: "&")).first(where: { $0.starts(with: Array("\(name)=".utf8)) }) else { return nil }
         var bytes: [UInt8] = []
         var rest = field.dropFirst(name.utf8.count + 1).makeIterator()
-        func digit() -> UInt8? { rest.next().flatMap { Character(UnicodeScalar($0)).isASCII ? Character(UnicodeScalar($0)).hexDigitValue : nil }.map(UInt8.init) }
+        func digit() -> UInt8? {
+            guard let character = rest.next().map({ Character(UnicodeScalar($0)) }), character.isASCII else { return nil }
+            return character.hexDigitValue.map(UInt8.init)
+        }
         while let byte = rest.next() {
             switch byte {
             case UInt8(ascii: "+"): bytes.append(UInt8(ascii: " "))

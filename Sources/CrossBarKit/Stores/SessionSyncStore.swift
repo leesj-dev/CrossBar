@@ -182,8 +182,8 @@ final class SessionSyncStore {
     /// a quick pass is still seen.
     private func settleFolderStates(_ progress: [String: FolderSyncProgress]) {
         var next: [String: FolderState] = [:]
-        for (key, folder) in progress {
-            if folder.deferred > 0 { next[key] = .waiting(count: folder.deferred) }
+        for (key, folder) in progress where folder.deferred > 0 {
+            next[key] = .waiting(count: folder.deferred)
         }
         for (key, state) in folderStates where next[key] == nil {
             guard case .syncing = state, let since = syncingSince[key] else { continue }

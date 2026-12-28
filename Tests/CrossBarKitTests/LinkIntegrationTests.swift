@@ -222,7 +222,8 @@ final class LinkIntegrationTests: XCTestCase {
         let names = ["mini", "book", "studio"]
         let tailscales = Dictionary(uniqueKeysWithValues: names.map { ("\($0).example.ts.net", FakeTailscale(host: "\($0).example.ts.net")) })
         let work = AccountsFixture.Entry(kind: .claude, label: "Work", used: (42, 31))
-        var containers: [String: AppContainer] = [:], links: [String: LinkStore] = [:], ids: [String: String] = [:], defaults: [String: UserDefaults] = [:], storages: [String: MainMacStorage] = [:]
+        var containers: [String: AppContainer] = [:], links: [String: LinkStore] = [:], ids: [String: String] = [:]
+        var defaults: [String: UserDefaults] = [:], storages: [String: MainMacStorage] = [:]
         func store(_ name: String, _ defaults: UserDefaults) -> LinkStore {
             let storage = storages[name] ?? MainMacStorage.memory(defaults)
             storages[name] = storage
@@ -346,9 +347,10 @@ final class LinkIntegrationTests: XCTestCase {
         let bookApp = FakeSeat(.claudeApp, current: work.key, saved: [work.key, home.key])
         bookApp.set { $0.runningSessions = 2 }
         let bookCodex = FakeSeat(.codex, current: team.key, saved: [team.key])
-        let book = try await AccountsFixture.make([work, team], seats: [bookApp, bookCodex], usageHistory: usage(["codex:a": 1, "codex:c": 100]), link: { defaults in
-            LinkStore(defaults: defaults, transport: Tunnel(tailscale: tailscale))
-        }, in: self).container
+        let book = try await AccountsFixture.make([work, team], seats: [bookApp, bookCodex],
+                                                  usageHistory: usage(["codex:a": 1, "codex:c": 100]), link: { defaults in
+                                                      LinkStore(defaults: defaults, transport: Tunnel(tailscale: tailscale))
+                                                  }, in: self).container
         addTeardownBlock { @MainActor in
             book.link.stop()
             mini.link.stop()

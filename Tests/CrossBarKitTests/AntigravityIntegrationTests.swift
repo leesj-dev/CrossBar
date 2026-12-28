@@ -144,7 +144,7 @@ final class AntigravityIntegrationTests: XCTestCase {
         first.antigravityProfile = profile
         second.antigravityProfile = profile
         defaults.set(try JSONEncoder().encode([first, second]), forKey: AccountStore.storageKey)
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: { _ in XCTFail() })
+        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: { _ in XCTFail("The profile must stay") })
         XCTAssertEqual(store.accounts.map(\.id), [first.id, second.id])
         XCTAssertNil(try store.credential(for: first.id))
         XCTAssertNil(try store.credential(for: second.id))
@@ -161,7 +161,7 @@ final class AntigravityIntegrationTests: XCTestCase {
         ollama.antigravityProfile = google.antigravityProfile
         try vault.save(.apiKey("test"), for: ollama.id)
         defaults.set(try JSONEncoder().encode([google, ollama]), forKey: AccountStore.storageKey)
-        let store = AccountStore(defaults: defaults, vault: vault, removeProfile: { _ in XCTFail() })
+        let store = AccountStore(defaults: defaults, vault: vault, removeProfile: { _ in XCTFail("The profile must stay") })
         store.remove(ollama.id)
         XCTAssertNil(try vault.load(ollama.id))
         XCTAssertEqual(store.accounts, [google])

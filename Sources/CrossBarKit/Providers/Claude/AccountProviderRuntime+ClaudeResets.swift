@@ -59,14 +59,20 @@ extension AccountProviderRuntime {
             let grants = status?.availableGrants(now: now) ?? []
             AppLog.notice(
                 tag,
-                "\(account.cardID) reset grants read: \(grants.count) grants, \(grants.reduce(0) { $0 + $1.resetsLeft }) resets left, \(grants.count(where: \.usableNow)) usable now"
+                """
+                \(account.cardID) reset grants read: \(grants.count) grants, \
+                \(grants.reduce(0) { $0 + $1.resetsLeft }) resets left, \(grants.count(where: \.usableNow)) usable now
+                """
             )
         } catch {
             guard !Task.isCancelled, session.resetGrants.claimEpoch == epoch else { throw error }
             let offlineBeforeAnswer = !answered && ResetClaimFailure(error) == .connection
             AppLog.warn(
                 tag,
-                "\(account.cardID) reset grants lookup failed; retrying \(offlineBeforeAnswer ? "on the next pass" : "in an hour"): \(error.localizedDescription)"
+                """
+                \(account.cardID) reset grants lookup failed; \
+                retrying \(offlineBeforeAnswer ? "on the next pass" : "in an hour"): \(error.localizedDescription)
+                """
             )
             if !offlineBeforeAnswer { session.resetGrants.askedAt = now }
             throw error

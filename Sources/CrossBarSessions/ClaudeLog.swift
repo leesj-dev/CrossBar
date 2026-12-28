@@ -14,7 +14,8 @@ public struct ClaudeIdentity: Hashable, Codable, Sendable {
 /// Reads the active Claude Desktop account from `main.log`.
 public enum ClaudeLog {
     /// Claude Desktop logs this when an account finishes loading its Code sessions.
-    private static let pattern = try! NSRegularExpression(
+    /// The pattern is a constant, so it can only fail while it is being written.
+    private static let pattern = try! NSRegularExpression( // swiftlint:disable:this force_try
         pattern: #"\[LocalSessionManager\] Initialization succeeded — accountId=([0-9a-f-]{36}), orgId=([0-9a-f-]{36})"#)
 
     /// The account named in Claude's settings file, `config.json`; nil when it can't be read.

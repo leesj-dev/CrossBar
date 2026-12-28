@@ -248,12 +248,12 @@ final class OpenCodeUsageMapperTests: XCTestCase {
     }
 
     func testErrorTypeFromDocumentedErrorBody() {
-        let entitlement = """
+        let entitlement = Data("""
         {"type":"error","error":{"type":"EntitlementError","message":"OpenCode Go subscription required."}}
-        """.data(using: .utf8)!
-        let auth = """
+        """.utf8)
+        let auth = Data("""
         {"type":"error","error":{"type":"AuthError","message":"Unauthorized"}}
-        """.data(using: .utf8)!
+        """.utf8)
         XCTAssertEqual(
             OpenCodeUsageMapper.errorType(in: HTTPResponse(statusCode: 403, headers: [:], body: entitlement)),
             "EntitlementError"

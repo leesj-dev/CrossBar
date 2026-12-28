@@ -3,7 +3,8 @@ import Foundation
 /// Reads the account the Claude app loaded from `main.log`.
 enum ClaudeAppLog {
     /// The app logs this when an account finishes loading its Code sessions.
-    private static let pattern = try! NSRegularExpression(
+    /// The pattern is a constant, so it can only fail while it is being written.
+    private static let pattern = try! NSRegularExpression( // swiftlint:disable:this force_try
         pattern: #"\[LocalSessionManager\] Initialization succeeded — accountId=([0-9a-f-]{36}), orgId=([0-9a-f-]{36})"#)
 
     /// `accountId/orgId`, as CrossBar names a Claude account. The last line wins.

@@ -125,9 +125,13 @@ final class ModelIdentityTests: XCTestCase {
             ("openai/gpt-5.4", "openai/gpt-5.4", "openai/gpt-5.4", (218, 70, 75)),
             ("google/gemini-3.5-flash", "google/gemini-3.5-flash", "google/gemini-3.5-flash", (184, 70, 70)),
             ("llama-3-70b", "llama-3-70b", "llama-3-70b", (104, 70, 55)),
-            ("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", (312, 70, 55)),
-            ("model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", "model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", "model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-model-with-a-name-of-medium-length-", (88, 70, 55)),
-            ("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", (240, 70, 55))
+            (String(repeating: "b", count: 150), String(repeating: "b", count: 150), String(repeating: "b", count: 150), (312, 70, 55)),
+            (
+                String(repeating: "model-with-a-name-of-medium-length-", count: 4),
+                String(repeating: "model-with-a-name-of-medium-length-", count: 4),
+                String(repeating: "model-with-a-name-of-medium-length-", count: 4),
+                (88, 70, 55)),
+            (String(repeating: "x", count: 60), String(repeating: "x", count: 60), String(repeating: "x", count: 60), (240, 70, 55))
         ]
         for (raw, id, name, _) in cases {
             XCTAssertEqual(ModelIdentity.id(raw), id, raw)

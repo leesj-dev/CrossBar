@@ -136,7 +136,7 @@ public struct SessionUsage: Codable, Hashable, Sendable {
 
     mutating func add(tokens: TokenCounts, cost price: Double?, model: String, timestamp: Date, latest: inout Date?) {
         requests += 1
-        self.tokens = self.tokens + tokens
+        self.tokens += tokens
         if let price {
             cost += price
             pricedRequests += 1

@@ -168,7 +168,9 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         XCTAssertEqual(http.requests.filter { !$0.isClaudeResetGrantsCheck }.count, 1)
         XCTAssertEqual(http.requests.filter(\.isClaudeResetGrantsCheck).count, 1, "the second card waits for the first card's grants read")
         for runtime in runtimes {
-            XCTAssertEqual(store.snapshots[runtime.provider.id]?.line(label: "Session"), .percent("Session", 42, resetsAt: Self.farFuture, periodMs: MetricPeriod.sessionMs))
+            XCTAssertEqual(
+                store.snapshots[runtime.provider.id]?.line(label: "Session"),
+                .percent("Session", 42, resetsAt: Self.farFuture, periodMs: MetricPeriod.sessionMs))
         }
     }
 
@@ -458,7 +460,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         RoutingHTTPClient { request in
             switch request.url.path {
             case "/api/oauth/usage":
-                request.isClaudeResetGrantsCheck ? grants() : usage()
+                if request.isClaudeResetGrantsCheck { grants() } else { usage() }
             case "/api/oauth/profile":
                 .json(#"{"account":{"uuid":"acct"},"organization":{"uuid":"\#(orgUUID)","organization_type":"claude_max"}}"#)
             case "/api/organizations/\(orgUUID)/reset_rate_limits":

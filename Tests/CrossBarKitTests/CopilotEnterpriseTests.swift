@@ -17,7 +17,10 @@ final class CopilotEnterpriseTests: XCTestCase {
             XCTAssertEqual(GitHubDomain(parsing: typed), Self.enterprise, typed)
         }
         XCTAssertEqual(GitHubDomain(parsing: "octo-corp-2"), .enterprise("octo-corp-2.ghe.com"))
-        for invalid in ["github.acme.com", "ghe.com", ".ghe.com", "a.b.ghe.com", "-octo.ghe.com", "octo-.ghe.com", "octo corp", "octo_corp.ghe.com", "octocorp.ghe.com:8443"] {
+        for invalid in [
+            "github.acme.com", "ghe.com", ".ghe.com", "a.b.ghe.com", "-octo.ghe.com", "octo-.ghe.com", "octo corp",
+            "octo_corp.ghe.com", "octocorp.ghe.com:8443"
+        ] {
             XCTAssertNil(GitHubDomain(parsing: invalid), invalid)
         }
     }

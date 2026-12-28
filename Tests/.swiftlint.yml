@@ -1,0 +1,14 @@
+# On top of .swiftlint.yml in the root: a test may crash on a fixture that can't be made, and a fixture
+# stays on one line where the app reads one line.
+disabled_rules:
+  - force_cast
+  - force_try
+
+line_length:
+  warning: 160
+  error: 250
+  ignores_comments: true
+  ignores_urls: true
+  ignores_multiline_strings: true
+  excluded_lines_patterns:
+    - '#"\{'

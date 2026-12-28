@@ -143,7 +143,8 @@ struct SeatRows {
         let about = provider.map { limits($0) ?? "Limits not available yet" } ?? (isElsewhere ? nil : "Add it to CrossBar to see its limits")
         return SeatChoice(
             key: key, title: title(for: key), detail: [isEnded ? "Sign-in expired" : nil, about, effect].compactMap { $0 }.joined(separator: " · "),
-            action: action, email: addresses[key] ?? provider?.accountLabel.flatMap { $0.contains("@") ? $0 : nil }, isRegistered: provider != nil, isRefused: isRefused)
+            action: action, email: addresses[key] ?? provider?.accountLabel.flatMap { $0.contains("@") ? $0 : nil },
+            isRegistered: provider != nil, isRefused: isRefused)
     }
 
     private static func text(_ effect: SeatEffect, of app: SeatApp) -> String? {

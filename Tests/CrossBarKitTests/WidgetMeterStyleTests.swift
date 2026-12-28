@@ -4,10 +4,15 @@ import XCTest
 @MainActor
 final class WidgetMeterStyleTests: XCTestCase {
     func testMeterStyleFlipsEveryBoundedFormat() async {
-        let cases: [(name: String, format: ProgressFormat, used: Double, limit: Double, remaining: String, consumed: String)] = [
-            ("percent", .percent, 80, 100, "20%", "80%"),
-            ("dollars", .dollars, 80, 100, "$20", "$80"),
-            ("count", .count(suffix: "credits"), 320, 1_000, "680", "320")
+        struct Case {
+            let name: String, format: ProgressFormat
+            let used: Double, limit: Double
+            let remaining: String, consumed: String
+        }
+        let cases = [
+            Case(name: "percent", format: .percent, used: 80, limit: 100, remaining: "20%", consumed: "80%"),
+            Case(name: "dollars", format: .dollars, used: 80, limit: 100, remaining: "$20", consumed: "$80"),
+            Case(name: "count", format: .count(suffix: "credits"), used: 320, limit: 1_000, remaining: "680", consumed: "320")
         ]
 
         for item in cases {

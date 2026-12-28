@@ -16,7 +16,10 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let host: NSView
     }
 
-    private func make(tailscale: String = FakeTailscale.running, app: URL? = nil, conceals: Bool = false, main: FakeMainMac? = nil, tab: SettingsTab = .devices) -> Tab {
+    private func make(
+        tailscale: String = FakeTailscale.running, app: URL? = nil, conceals: Bool = false, main: FakeMainMac? = nil,
+        tab: SettingsTab = .devices
+    ) -> Tab {
         readsAccessibility()
         opened = []
         let servers = FakeServers()
@@ -204,7 +207,9 @@ final class DevicesSettingsTests: QuietWindowTestCase {
                 if phone { tab.link.servesPhone = true } else { tab.link.recordsHistory = true }
                 try await waitFor(text, in: tab)
                 XCTAssertEqual(
-                    accessibleNodes(in: tab.host).filter { $0.value(forKey: "accessibilityRole") as? String == "AXStaticText" && accessibleTexts(in: $0).contains(text) }.count,
+                    accessibleNodes(in: tab.host).filter {
+                        $0.value(forKey: "accessibilityRole") as? String == "AXStaticText" && accessibleTexts(in: $0).contains(text)
+                    }.count,
                     1, "it shows once")
             }
         }

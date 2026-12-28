@@ -79,6 +79,7 @@ struct ChangeJournal: Sendable {
     }
 
     private var unreadable: SeatError {
-        SeatError("CrossBar can't read its record of account changes. Check each app's account, then delete \((url.path as NSString).abbreviatingWithTildeInPath).")
+        let path = (url.path as NSString).abbreviatingWithTildeInPath
+        return SeatError("CrossBar can't read its record of account changes. Check each app's account, then delete \(path).")
     }
 }

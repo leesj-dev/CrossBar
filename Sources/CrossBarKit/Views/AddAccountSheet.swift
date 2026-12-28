@@ -261,7 +261,11 @@ private struct ClaudeAppStep: View {
         SheetHeader(
             provider: .claude,
             title: "Sign In to Claude Desktop Too?",
-            message: "To use this account in Claude Desktop later, sign in to it there once. It reopens on its sign-in screen, and Code sessions running in it stop. CrossBar keeps the sign-in of the account it’s on now, so you can go back to it."
+            message: """
+            To use this account in Claude Desktop later, sign in to it there once. It reopens on its sign-in screen, \
+            and Code sessions running in it stop. CrossBar keeps the sign-in of the account it’s on now, \
+            so you can go back to it.
+            """
         )
         LabeledContent("Account") {
             Text(accountName).lineLimit(1).truncationMode(.middle)
@@ -373,8 +377,11 @@ private struct OrganizationTokenStep: View {
                     .onSubmit { flow.addKey() }
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Shows your organization’s Copilot credits and spend. Use a personal access token from an organization owner or billing manager: fine-grained, with Organization permissions → Administration → Read-only.")
-                        .foregroundStyle(.secondary)
+                    Text("""
+                    Shows your organization’s Copilot credits and spend. Use a personal access token from an organization \
+                    owner or billing manager: fine-grained, with Organization permissions → Administration → Read-only.
+                    """)
+                    .foregroundStyle(.secondary)
                     Link("Create a Token", destination: URL(string: "https://github.com/settings/personal-access-tokens/new")!)
                     if let errorMessage = flow.errorMessage {
                         ErrorText(errorMessage)

@@ -35,6 +35,8 @@ public struct TokenCounts: Codable, Hashable, Sendable {
             cacheRead: lhs.cacheRead + rhs.cacheRead,
             cacheWrite: lhs.cacheWrite + rhs.cacheWrite)
     }
+
+    public static func += (lhs: inout TokenCounts, rhs: TokenCounts) { lhs = lhs + rhs }
 }
 
 public struct UsageEvent: Codable, Hashable, Sendable {

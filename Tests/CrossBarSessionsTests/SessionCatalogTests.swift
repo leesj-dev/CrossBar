@@ -290,7 +290,7 @@ final class SessionCatalogTests: XCTestCase {
 
         let cat = catalog(limit: 3)
         var collected: [SessionSummary] = []
-        var cursor: SessionPageCursor? = nil
+        var cursor: SessionPageCursor?
         var pages = 0
         repeat {
             let page = cat.loadPage(after: cursor, pageSize: 3)

@@ -611,7 +611,9 @@ final class ClaudeAppSeatTests: XCTestCase {
             try? append(loadedLine(accountB, orgB), to: paths.log)
         }
         processes.set([.fake(500, claudePath)])
-        await assertRefused(try await home.controller(seat()).change(.claudeApp, to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude Desktop again.")
+        await assertRefused(
+            try await home.controller(seat()).change(.claudeApp, to: keyA),
+            "The previous sign-in couldn't be restored. Sign in to Claude Desktop again.")
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.phase, .notPutBack)
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.previous, keyB)
 

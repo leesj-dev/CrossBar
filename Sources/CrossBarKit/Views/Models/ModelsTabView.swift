@@ -58,7 +58,11 @@ struct ModelsTabView: View {
                 } else if let focusDay {
                     DailyTimelineChart(
                         model: model, metric: metric,
-                        summary: "Hourly timeline, \(metric.title), \(Self.title(focusDay, today: history.modelsTab(metric: metric, range: .days7, hidden: hidden).end)), total \(metric.format(model.total, compact: false))")
+                        summary: """
+                        Hourly timeline, \(metric.title), \
+                        \(Self.title(focusDay, today: history.modelsTab(metric: metric, range: .days7, hidden: hidden).end)), \
+                        total \(metric.format(model.total, compact: false))
+                        """)
                 } else if model.isHourly {
                     DailyTimelineChart(
                         model: model, metric: metric,

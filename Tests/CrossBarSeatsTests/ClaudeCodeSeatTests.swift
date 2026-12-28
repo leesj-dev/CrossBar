@@ -204,7 +204,8 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let other = json(["claudeAiOauth": claudeOAuth(account: "acct-x", org: "org-x", refresh: "x")])
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude CLI again.")
+            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA),
+            "The previous sign-in couldn't be restored. Sign in to Claude CLI again.")
 
         XCTAssertEqual(error?.leftChanged, true)
         XCTAssertEqual(error?.cause, "Claude Code's sign-in couldn't be updated.", "the log still says what went wrong")
@@ -566,7 +567,8 @@ final class ClaudeCodeSeatTests: XCTestCase {
             try await controller.adopt(newSignIn("acct-b", "org-b", refresh: "b1"), mayQuit: false),
             "A Claude Code session is running. Close it, then try again. Your sign-in was saved, so you can choose this account later.")
         await assertRefused(
-            try await controller.adopt(newSignIn("acct-a", "org-a", refresh: "a2"), mayQuit: false), "A Claude Code session is running. Close it, then try again.")
+            try await controller.adopt(newSignIn("acct-a", "org-a", refresh: "a2"), mayQuit: false),
+            "A Claude Code session is running. Close it, then try again.")
         await controller.capture()
         XCTAssertEqual(try item.read(), before)
         XCTAssertEqual(copyToken(keyA), "a1")
@@ -602,7 +604,8 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try signIn("acct-a", "org-a", refresh: "a1")
         let renewed = json(["claudeAiOauth": claudeOAuth(account: "acct-a", org: "org-a", refresh: "a2")])
         await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(renewed)])).adopt(newSignIn("acct-b", "org-b", refresh: "b1"), mayQuit: false), "sign-in couldn't be updated. Your sign-in was saved, so you can choose this account later.")
+            try await seat(item: FaultyItem(item, [.stores(renewed)])).adopt(newSignIn("acct-b", "org-b", refresh: "b1"), mayQuit: false),
+            "sign-in couldn't be updated. Your sign-in was saved, so you can choose this account later.")
         XCTAssertEqual(oauth["refreshToken"] as? String, "a2")
         XCTAssertEqual(copyToken(keyA), "a2")
         XCTAssertEqual(configEmail, "acct-a@example.com")

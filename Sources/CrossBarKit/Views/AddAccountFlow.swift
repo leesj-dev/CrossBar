@@ -50,7 +50,8 @@ final class AddAccountFlow {
     init(
         store: AccountStore,
         openURL: @escaping (URL) -> Void = { _ = NSWorkspace.shared.open($0) },
-        login: @escaping (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin = ProviderLoginCatalog.login(for:method:organization:domain:),
+        login: @escaping (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin
+            = ProviderLoginCatalog.login(for:method:organization:domain:),
         replaceCredential: @escaping @MainActor (AccountCredential, String) async throws -> Void = { _, _ in },
         claudeAppNeedsSignIn: @escaping @MainActor (_ identity: String) async -> Bool = { _ in false },
         openClaudeAppSignIn: @escaping @MainActor (_ identity: String) async throws -> Void = { _ in },

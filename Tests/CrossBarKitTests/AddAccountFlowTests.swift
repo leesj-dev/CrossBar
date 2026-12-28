@@ -313,7 +313,9 @@ private struct StubLogin: ProviderLogin {
         self.finish = finish
     }
 
-    func login(prompt show: @Sendable (LoginPrompt) async -> Void, pastedCode: AsyncStream<String>) async throws -> (label: String, credential: AccountCredential) {
+    func login(
+        prompt show: @Sendable (LoginPrompt) async -> Void, pastedCode: AsyncStream<String>
+    ) async throws -> (label: String, credential: AccountCredential) {
         if let prompt { await show(prompt) }
         return try await finish(pastedCode)
     }

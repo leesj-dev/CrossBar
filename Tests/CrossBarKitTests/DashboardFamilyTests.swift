@@ -48,7 +48,10 @@ final class DashboardFamilyTests: XCTestCase {
             let samples = ["resets": resets(resetCount), "weekly": weekly]
             let group = ProviderMetrics(
                 provider: Provider(id: "codex@1", kind: .codex),
-                metrics: ["resets", "weekly"].map { WidgetDescriptor(provider: Provider(id: "codex", kind: .codex), key: $0, metricLabel: samples[$0]!.title, sample: samples[$0]!) }
+                metrics: ["resets", "weekly"].map {
+                    WidgetDescriptor(
+                        provider: Provider(id: "codex", kind: .codex), key: $0, metricLabel: samples[$0]!.title, sample: samples[$0]!)
+                }
             )
             return DashboardFamily.make(groups: [group]) { DashboardLine(descriptor: $0, data: $0.sample) }[0].accounts[0]
         }

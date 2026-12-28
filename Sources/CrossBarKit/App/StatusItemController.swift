@@ -175,7 +175,8 @@ final class StatusItemController: NSObject {
 
         heightController.installBridge()
 
-        AppLog.info(.statusItem, "Status item ready (button: \(self.statusItem.button != nil), shortcut: \(KeyboardShortcuts.getShortcut(for: .togglePopover)?.description ?? "none"))")
+        let shortcut = KeyboardShortcuts.getShortcut(for: .togglePopover)?.description ?? "none"
+        AppLog.info(.statusItem, "Status item ready (button: \(self.statusItem.button != nil), shortcut: \(shortcut))")
     }
 
     private func configurePanel() {

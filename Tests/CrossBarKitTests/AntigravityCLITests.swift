@@ -83,7 +83,7 @@ final class AntigravityCLITests: XCTestCase {
     func testRejectsOldCLIWithoutStartingLogin() async throws {
         let cli = try fixture("exit 1", version: "1.5.21")
         do {
-            _ = try await AntigravityLogin(cli: cli).login(prompt: { _ in XCTFail() }, pastedCode: AsyncStream { $0.finish() })
+            _ = try await AntigravityLogin(cli: cli).login(prompt: { _ in XCTFail("Nothing should be asked") }, pastedCode: AsyncStream { $0.finish() })
             XCTFail("Accepted an old CLI")
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("1.5.22"))
@@ -137,7 +137,7 @@ final class AntigravityCLITests: XCTestCase {
         var cli = try fixture("exec sleep 30")
         cli.loginTimeout = .milliseconds(100)
         do {
-            _ = try await AntigravityLogin(cli: cli).login(prompt: { _ in XCTFail() }, pastedCode: AsyncStream { $0.finish() })
+            _ = try await AntigravityLogin(cli: cli).login(prompt: { _ in XCTFail("Nothing should be asked") }, pastedCode: AsyncStream { $0.finish() })
             XCTFail("Expected timeout")
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("timed out"))

@@ -29,7 +29,8 @@ extension String: SQLiteValue {
     func bind(_ statement: OpaquePointer, _ index: Int32) -> Int32 {
         var text = self
         return text.withUTF8 { bytes in
-            sqlite3_bind_text(statement, index, UnsafeRawPointer(bytes.baseAddress)?.assumingMemoryBound(to: CChar.self) ?? empty, Int32(bytes.count), transient)
+            let start = UnsafeRawPointer(bytes.baseAddress)?.assumingMemoryBound(to: CChar.self) ?? empty
+            return sqlite3_bind_text(statement, index, start, Int32(bytes.count), transient)
         }
     }
 }

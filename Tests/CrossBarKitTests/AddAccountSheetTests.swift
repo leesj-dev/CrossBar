@@ -115,7 +115,9 @@ private struct SheetHost: View {
 private struct SlowLogin: ProviderLogin {
     let prompt: LoginPrompt
 
-    func login(prompt show: @Sendable (LoginPrompt) async -> Void, pastedCode: AsyncStream<String>) async throws -> (label: String, credential: AccountCredential) {
+    func login(
+        prompt show: @Sendable (LoginPrompt) async -> Void, pastedCode: AsyncStream<String>
+    ) async throws -> (label: String, credential: AccountCredential) {
         await show(prompt)
         try await Task.sleep(for: .seconds(30))
         return ("late", .oauth(OAuthTokens(accessToken: "access")))

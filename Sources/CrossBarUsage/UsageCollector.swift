@@ -162,7 +162,7 @@ extension UsageRow {
 
     fileprivate mutating func add(tokens: TokenCounts, cost price: Double?, sessionKey: String?) {
         requests += 1
-        self.tokens = self.tokens + tokens
+        self.tokens += tokens
         if let key = sessionKey { sessionKeys.insert(key) }
         guard let price else { return }
         cost += price

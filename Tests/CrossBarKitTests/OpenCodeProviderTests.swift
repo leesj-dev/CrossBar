@@ -96,7 +96,8 @@ final class OpenCodeProviderTests: XCTestCase {
         let order = accounts.accounts.map(\.id)
         let signedInWithKey = await container.signsInWithKey(account.cardID)
         XCTAssertTrue(signedInWithKey)
-        let signIn = AccountCredential.oauth(.init(accessToken: "console", extras: [OAuthTokens.identityKey: "opencode:usr_01:wrk_01", OpenCodeLogin.orgKey: "wrk_01"]))
+        let signIn = AccountCredential.oauth(.init(
+            accessToken: "console", extras: [OAuthTokens.identityKey: "opencode:usr_01:wrk_01", OpenCodeLogin.orgKey: "wrk_01"]))
 
         try await container.replaceCredential(signIn, for: account.cardID)
 

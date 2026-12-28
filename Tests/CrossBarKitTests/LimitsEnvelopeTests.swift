@@ -137,7 +137,7 @@ final class LimitsEnvelopeTests: XCTestCase {
         )
 
         let root = try json(LimitsEnvelope.encode(input))
-        XCTAssertEqual(Set((root["providers"] as? [String: Any])?.keys.map { $0 } ?? []), ["claude@1", "claude@2"])
+        XCTAssertEqual((root["providers"] as? [String: Any]).map { Set($0.keys) } ?? [], ["claude@1", "claude@2"])
     }
 
     func testFlexibleConsumptionExportsUncappedValueWithoutInventingLimit() throws {

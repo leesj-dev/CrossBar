@@ -82,24 +82,13 @@ public enum SyncPlanner {
         return copies.contains { $0.copy.isArchived }
     }
 
-    /// Pure decision step: given what is on disk and what was remembered, say what to change.
-    public static func plan(folders unsorted: [SessionFolder], state: SyncState, protectedKeys: Set<String>,
-                            now: Double, heldResolution: HeldResolution?) -> SyncPlan {
-        let folders = unsorted.sorted { $0.key < $1.key }
-        var actions: [SyncAction] = []
-        var deferred: [SyncAction] = []
-        var notes: [String] = []
-        var tombstones = state.tombstones
-        var held = state.held
-
-        let files = folders.reduce(0) { $0 + $1.records.count + $1.invalid.count }
-        let valid = folders.reduce(0) { $0 + $1.records.count }
-        if files > 0, valid * 2 < files {
-            return SyncPlan(abort: "only \(valid) of \(files) record files are readable", tombstones: tombstones, held: held)
-        }
-
-        let byKey = Dictionary(folders.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-
+    /// Decides what the sessions that vanished since the last pass were: deleted, or gone with a folder that
+    /// was reset, which holds them for review. Then applies the user's answer about the held ones.
+    private static func settleDeletions(
+        _ folders: [SessionFolder], _ byKey: [String: SessionFolder], _ state: SyncState, now: Double,
+        _ heldResolution: HeldResolution?,
+        _ tombstones: inout [String: Double], _ held: inout [String: [String]], _ notes: inout [String]
+    ) {
         for key in state.known.keys.sorted() {
             let knownIds = state.known[key] ?? []
             let folder = byKey[key]
@@ -135,6 +124,60 @@ public enum SyncPlanner {
             let rest = (held[key] ?? []).filter { tombstones[$0] == nil }
             held[key] = rest.isEmpty ? nil : rest
         }
+    }
+
+    /// The copy with the latest activity; of equally recent ones, the one written last.
+    private static func newest(_ copies: [Copy]) -> Copy {
+        copies.dropFirst().reduce(copies[0]) { winner, c in
+            let isNewer = c.copy.lastActivityAt > winner.copy.lastActivityAt
+                || (c.copy.lastActivityAt == winner.copy.lastActivityAt && c.copy.mtimeMs > winner.copy.mtimeMs)
+            return isNewer ? c : winner
+        }
+    }
+
+    /// The lists of archived sessions to rewrite in the folders that `actions` change.
+    private static func hints(
+        _ folders: [SessionFolder], _ byKey: [String: SessionFolder], after actions: [SyncAction], _ protectedKeys: Set<String>
+    ) -> [SyncAction] {
+        var hints: [SyncAction] = []
+        for f in folders {
+            if protectedKeys.contains(f.key) || !f.hint.exists || !f.hint.known { continue }
+            let mine = actions.filter { $0.folder == f.key }
+            if mine.isEmpty { continue }
+            var flags = f.records.mapValues(\.isArchived)
+            for action in mine {
+                switch action {
+                case .trash(_, let id): flags[id] = nil
+                case .create(_, let id, let from, let flag), .overwrite(_, let id, let from, let flag):
+                    flags[id] = flag ?? byKey[from]?.records[id]?.isArchived ?? false
+                case .hint: break
+                }
+            }
+            let want = flags.filter(\.value).map(\.key).sorted()
+            if want != f.hint.ids { hints.append(.hint(folder: f.key, ids: want)) }
+        }
+        return hints
+    }
+
+    /// Pure decision step: given what is on disk and what was remembered, say what to change.
+    public static func plan(folders unsorted: [SessionFolder], state: SyncState, protectedKeys: Set<String>,
+                            now: Double, heldResolution: HeldResolution?) -> SyncPlan {
+        let folders = unsorted.sorted { $0.key < $1.key }
+        var actions: [SyncAction] = []
+        var deferred: [SyncAction] = []
+        var notes: [String] = []
+        var tombstones = state.tombstones
+        var held = state.held
+
+        let files = folders.reduce(0) { $0 + $1.records.count + $1.invalid.count }
+        let valid = folders.reduce(0) { $0 + $1.records.count }
+        if files > 0, valid * 2 < files {
+            return SyncPlan(abort: "only \(valid) of \(files) record files are readable", tombstones: tombstones, held: held)
+        }
+
+        let byKey = Dictionary(folders.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+
+        settleDeletions(folders, byKey, state, now: now, heldResolution, &tombstones, &held, &notes)
 
         func push(_ action: SyncAction, protected: Bool) {
             if protected { deferred.append(action) } else { actions.append(action) }
@@ -152,12 +195,7 @@ public enum SyncPlanner {
                 continue
             }
             let copies = folders.compactMap { f in f.records[id].map { Copy(key: f.key, copy: $0) } }
-            var winner = copies[0]
-            for c in copies.dropFirst() {
-                let better = c.copy.lastActivityAt > winner.copy.lastActivityAt
-                    || (c.copy.lastActivityAt == winner.copy.lastActivityAt && c.copy.mtimeMs > winner.copy.mtimeMs)
-                if better { winner = c }
-            }
+            let winner = newest(copies)
             let isArchived = decideArchived(id, copies, memory)
             // The winner's content, with the archive flag decided above.
             let patch: Bool? = winner.copy.isArchived == isArchived ? nil : isArchived
@@ -204,22 +242,7 @@ public enum SyncPlanner {
             }
         }
 
-        for f in folders {
-            if protectedKeys.contains(f.key) || !f.hint.exists || !f.hint.known { continue }
-            let mine = actions.filter { $0.folder == f.key }
-            if mine.isEmpty { continue }
-            var flags = f.records.mapValues(\.isArchived)
-            for action in mine {
-                switch action {
-                case .trash(_, let id): flags[id] = nil
-                case .create(_, let id, let from, let flag), .overwrite(_, let id, let from, let flag):
-                    flags[id] = flag ?? byKey[from]?.records[id]?.isArchived ?? false
-                case .hint: break
-                }
-            }
-            let want = flags.filter(\.value).map(\.key).sorted()
-            if want != f.hint.ids { actions.append(.hint(folder: f.key, ids: want)) }
-        }
+        actions += hints(folders, byKey, after: actions, protectedKeys)
 
         return SyncPlan(abort: nil, actions: actions, deferred: deferred, tombstones: tombstones,
                         held: held, notes: notes, archived: archived, acknowledged: acknowledged)

@@ -187,9 +187,11 @@ struct LinkAddressRow: View {
     var body: some View {
         switch link.address {
         case .notInstalled:
-            row(text("You need Tailscale on this Mac and on your other device to use the web dashboard.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
-                openURL(URL(string: "https://tailscale.com/download")!)
-            }
+            row(text(
+                "You need Tailscale on this Mac and on your other device to use the web dashboard.",
+                "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
+                    openURL(URL(string: "https://tailscale.com/download")!)
+                }
         case .off:
             tailscaleRow(text("Tailscale is off. Turn it on to use the web dashboard.", "Tailscale is off. Turn it on to let other Macs connect."))
         case .signedOut:
@@ -206,9 +208,13 @@ struct LinkAddressRow: View {
                 openURL(URL(string: "https://login.tailscale.com/admin/dns")!)
             }
         case .portTaken:
-            row(text("Another service uses the address of the web dashboard on this Mac.", "Another service uses the address other Macs connect to."), "Use Another Address") { link.useAnotherAddress() }
+            row(text(
+                "Another service uses the address of the web dashboard on this Mac.",
+                "Another service uses the address other Macs connect to."), "Use Another Address") { link.useAnotherAddress() }
         case .failed:
-            row(text("Tailscale couldn't publish the web dashboard.", "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
+            row(text(
+                "Tailscale couldn't publish the web dashboard.",
+                "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
         case .working(let origin):
             LabeledContent {
                 Button("Copy") {

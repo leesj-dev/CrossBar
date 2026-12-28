@@ -247,7 +247,11 @@ final class RespondTests: XCTestCase {
             XCTAssertEqual(got.header("x-frame-options"), "DENY")
             XCTAssertEqual(
                 got.header("content-security-policy"),
-                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                """
+                default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+                font-src data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; \
+                frame-ancestors 'none'
+                """)
             XCTAssertFalse(got.reply.headers.fields.contains { $0.name.hasPrefix("access-control") })
         }
         XCTAssertEqual(answers[4].header("content-type"), "application/json; charset=utf-8")

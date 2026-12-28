@@ -83,7 +83,10 @@ struct CostCard: View {
         .accessibilityValue(metric.title)
     }
 
-    static let infoTooltip = "API-equivalent cost at current list prices (LiteLLM, OpenRouter and models.dev), from local history. Each request is priced on its own. Models without a published price count toward tokens only."
+    static let infoTooltip = """
+    API-equivalent cost at current list prices (LiteLLM, OpenRouter and models.dev), from local history. \
+    Each request is priced on its own. Models without a published price count toward tokens only.
+    """
 
     // MARK: - Card
 

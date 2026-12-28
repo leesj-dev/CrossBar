@@ -260,31 +260,34 @@ struct ModelsTabModel: Equatable {
         average = averageNumerator / Double(count)
         visibleUnpricedRequests = models.filter { !hiddenModels.contains($0.modelID) }.reduce(0) { $0 + $1.unpricedRequests }
 
-        if focusDay != nil {
-            struct DayHour: Hashable {
-                let date: CrossBarUsage.UsageDay
-                let hour: Int
-            }
-            var hourlyTotals: [DayHour: Double] = [:]
-            var hourlySessions: [DayHour: Set<String>] = [:]
-            for row in report.rows where row.date >= start && row.date <= today {
-                let id = modelID(row.model)
-                if id == ModelIdentity.autoReviewID || hiddenModels.contains(id) { continue }
-                let key = DayHour(date: row.date, hour: calendar.component(.hour, from: row.hourStart))
-                switch metric {
-                case .total: hourlyTotals[key, default: 0] += Double(row.tokens.total)
-                case .requests: hourlyTotals[key, default: 0] += Double(row.requests)
-                case .cost: hourlyTotals[key, default: 0] += row.cost
-                case .sessions: hourlySessions[key, default: []].formUnion(row.sessionKeys)
-                }
-            }
-            if metric == .sessions {
-                hourlyTotals = hourlySessions.mapValues { Double($0.count) }
-            }
-            focusBaseValue = Self.percentile(Array(hourlyTotals.values), p: 0.95)
-        } else {
-            focusBaseValue = nil
+        focusBaseValue = focusDay == nil ? nil : Self.focusBaseValue(
+            rows: report.rows.filter {
+                guard $0.date >= start, $0.date <= today else { return false }
+                let id = modelID($0.model)
+                return id != ModelIdentity.autoReviewID && !hiddenModels.contains(id)
+            },
+            metric: metric, calendar: calendar)
+    }
+
+    /// The p95 of the hourly totals of `rows`, over every day they cover.
+    private static func focusBaseValue(rows: [UsageRow], metric: ModelsMetric, calendar: Calendar) -> Double? {
+        struct DayHour: Hashable {
+            let date: CrossBarUsage.UsageDay
+            let hour: Int
         }
+        var totals: [DayHour: Double] = [:]
+        var sessions: [DayHour: Set<String>] = [:]
+        for row in rows {
+            let key = DayHour(date: row.date, hour: calendar.component(.hour, from: row.hourStart))
+            switch metric {
+            case .total: totals[key, default: 0] += Double(row.tokens.total)
+            case .requests: totals[key, default: 0] += Double(row.requests)
+            case .cost: totals[key, default: 0] += row.cost
+            case .sessions: sessions[key, default: []].formUnion(row.sessionKeys)
+            }
+        }
+        if metric == .sessions { totals = sessions.mapValues { Double($0.count) } }
+        return percentile(Array(totals.values), p: 0.95)
     }
 
     static func percentile(_ values: [Double], p: Double) -> Double? {
@@ -459,7 +462,11 @@ enum ModelsAxis {
     /// breaking ties toward cleaner step multiples.
     static func step(for maximum: Double, unit: Double, maxIntervals: Int) -> Double {
         let magnitude = pow(10, log10(maximum / Double(maxIntervals)).rounded(.down))
-        var best: (step: Double, top: Double, tooFew: Int, rank: Int, count: Int)?
+        struct Choice {
+            let step: Double, top: Double
+            let tooFew: Int, rank: Int, count: Int
+        }
+        var best: Choice?
         for candidate in stepCandidates {
             let step = max(unit, candidate.multiplier * magnitude)
             let units = step / unit
@@ -480,7 +487,7 @@ enum ModelsAxis {
                 true
             }
             if isBetter {
-                best = (step, top, tooFew, candidate.rank, count)
+                best = Choice(step: step, top: top, tooFew: tooFew, rank: candidate.rank, count: count)
             }
         }
         return best?.step ?? max(unit, 10 * magnitude)

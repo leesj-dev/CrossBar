@@ -293,8 +293,10 @@ final class SessionsTabTests: QuietWindowTestCase {
         // The context menu is not reachable through accessibility, so the row's own decision is checked directly.
         let has = SessionSummary(id: "x", tool: .claudeCode, sessionID: "x", title: "t", projectPath: existing.path, lastActivity: Date(), isRunning: false)
         XCTAssertTrue(SessionRow.canShowInFinder(has))
-        XCTAssertFalse(SessionRow.canShowInFinder(SessionSummary(id: "y", tool: .codex, sessionID: "y", title: "t", projectPath: base.appendingPathComponent("missing").path, lastActivity: Date(), isRunning: false)))
-        XCTAssertFalse(SessionRow.canShowInFinder(SessionSummary(id: "z", tool: .codex, sessionID: "z", title: "t", projectPath: nil, lastActivity: Date(), isRunning: false)))
+        for path in [base.appendingPathComponent("missing").path, nil] {
+            XCTAssertFalse(SessionRow.canShowInFinder(SessionSummary(
+                id: "y", tool: .codex, sessionID: "y", title: "t", projectPath: path, lastActivity: Date(), isRunning: false)))
+        }
         SessionRow.showInFinder(has, using: recorder.actions)
         XCTAssertEqual(recorder.revealed, [existing])
     }

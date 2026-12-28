@@ -17,7 +17,13 @@ final class WidgetPercentClampTests: XCTestCase {
                 let data = store.data(for: descriptor)
                 XCTAssertEqual(data.used, clamped, suite)
                 XCTAssertEqual(data.valueText, value, suite)
-                XCTAssertEqual(data.dashboardRow().mark, .bar(fill: mode == .remaining ? 1 - clamped / 100 : clamped / 100, severity: clamped == 100 ? .critical : .normal, value: value, reset: nil, isUsedUp: clamped == 100), suite)
+                XCTAssertEqual(
+                    data.dashboardRow().mark,
+                    .bar(
+                        fill: mode == .remaining ? 1 - clamped / 100 : clamped / 100,
+                        severity: clamped == 100 ? .critical : .normal,
+                        value: value, reset: nil, isUsedUp: clamped == 100),
+                    suite)
                 XCTAssertEqual(data.menuBarValue, value, suite)
             }
         }
