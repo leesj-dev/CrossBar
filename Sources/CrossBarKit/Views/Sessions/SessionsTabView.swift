@@ -89,15 +89,14 @@ struct SessionsTabView: View {
                 Toggle("Project", isOn: $groupByProject)
                 Toggle("Provider", isOn: $groupByProvider)
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: "line.3.horizontal.decrease")
-                        .font(.system(size: 10))
                     Text("Group")
                         .font(.system(size: 11))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(.secondary)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -108,15 +107,14 @@ struct SessionsTabView: View {
                 Toggle("Tokens", isOn: $showTokens)
                 Toggle("Model", isOn: $showModel)
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: "eye")
-                        .font(.system(size: 10))
                     Text("Show")
                         .font(.system(size: 11))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(.secondary)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
