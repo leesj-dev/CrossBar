@@ -67,7 +67,7 @@ CrossBar는 Apple Developer ID로 서명하거나 공증하지 않았기 때문�
   xattr -dr com.apple.quarantine /Applications/CrossBar.app
   ```
 
-CrossBar는 하루에 한 번 업데이트를 확인하고, 설치하기 전에 먼저 묻습니다. 패널의 ⋯ 메뉴에 있는 **Check for Updates…**를 누르면 바로 확인하고, **Settings → Advanced → Updates**에서 자동 확인을 끌 수 있습니다. 업데이트는 설치 전에 CrossBar의 업데이트 키로 검증됩니다. 모든 릴리스는 같은 인증서로 서명되므로, 업데이트한 뒤에도 macOS가 CrossBar의 키체인 접근 권한을 유지합니다.
+CrossBar는 하루에 한 번 업데이트를 확인하고, 설치하기 전에 먼저 묻습니다. 패널의 ⋯ 메뉴에 있는 **Check for Updates…**를 누르면 바로 확인하고, **Settings → Advanced**에서 자동 확인을 끌 수 있습니다. 업데이트는 설치 전에 CrossBar의 업데이트 키로 검증됩니다. 모든 릴리스는 같은 인증서로 서명되므로, 업데이트한 뒤에도 macOS가 CrossBar의 키체인 접근 권한을 유지합니다.
 
 ### 직접 서명해서 빌드하기
 
@@ -124,7 +124,7 @@ open dist/release/CrossBar-*.dmg
 
 ### Settings
 
-General(Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, 화면 모드), Display, Alerts(Warning, Critical, Burning Fast, Use It or Lose It), Devices([웹 대시보드](#웹-대시보드)와 한도 기록), Advanced(Privacy Mode, 업데이트, 명령줄 도구, 로그 수준)로 구성되어 있습니다.
+General(Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, 화면 모드), Display, Alerts(Warning, Critical, Burning Fast, Use It or Lose It), Devices([웹 대시보드](#웹-대시보드)와 다른 Mac), Advanced(업데이트, Privacy Mode, 한도 기록, 명령줄 도구, 로그 수준)로 구성되어 있습니다.
 
 ## 지원하는 도구
 
@@ -154,7 +154,7 @@ Claude와 ChatGPT에 더해, OpenUsage 0.8.2에서 가져온 다음 제공자의
 | OpenRouter  | API 키 (Management 키는 계정 잔액을, 일반 키는 그 키의 한도를 보여 줍니다)       |
 | Z.ai        | API 키                                                                           |
 
-Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 설치되어 있어야 합니다. Antigravity 한도는 백그라운드에서 주기적으로 갱신되지 않으며, CrossBar를 열거나 Refresh를 선택하거나 ⌘R을 누를 때 읽습니다.
+Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 설치되어 있어야 합니다. Antigravity 한도는 CrossBar를 열거나 Refresh를 선택하거나 ⌘R을 누를 때 읽습니다. 백그라운드에서는 이 Mac에서 Antigravity를 새로 사용한 뒤에만 `agy`를 실행해 읽습니다.
 
 API 키와 토큰은 키체인에 보관합니다. Antigravity 로그인 정보는 `agy`가 `~/Library/Application Support/io.github.leesj-dev.crossbar/` 아래의 비공개 폴더에 계정별로 보관합니다. Antigravity를 제외한 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 녹화된 응답으로 작성한 테스트로만 동작을 검증했습니다.
 
@@ -217,17 +217,17 @@ CrossBar는 이 Mac의 Claude Desktop, Claude CLI(터미널과 VS Code의 Claude
 
 agentsmeter는 휴대폰이나 다른 기기의 브라우저에서 모든 계정의 사용 한도와 최근 몇 주간의 변화, 한도를 쓰는 속도를 볼 수 있는 페이지입니다. 허용한 기기에서는 이 Mac의 앱이 쓰는 계정도 바꿀 수 있습니다. 기본으로 꺼져 있으며, 쓰려면 Mac과 그 기기 모두에 [Tailscale](https://tailscale.com)이 있어야 합니다. Tailscale의 DNS 설정에서 MagicDNS와 HTTPS Certificates도 켜야 합니다.
 
-1. **Settings → Devices → agentsmeter**를 켭니다. Tailscale로 페이지가 열리면 그 자리에 주소가 나타납니다.
+1. **Settings → Devices → Web Dashboard**를 켭니다. Tailscale로 페이지가 열리면 그 자리에 주소가 나타납니다.
 2. **Add Device…** 를 누르고, 이 기기에서 계정을 바꿀 수 있게 할지 정한 다음 **Create Code**를 누릅니다.
 3. 휴대폰으로 QR 코드를 찍거나 브라우저에서 주소를 열어 코드를 입력한 뒤 Connect를 누릅니다. 홈 화면에 두고 쓰려면 먼저 홈 화면에 추가한 뒤 거기에서 코드를 입력하세요. Safari와 홈 화면의 페이지는 연결 정보를 공유하지 않습니다.
 
 - 주소는 Tailscale로 이 Mac에 접속할 수 있는 기기에서만 열리고, 코드로 연결한 기기에서만 한도를 볼 수 있습니다. 코드는 10분 동안 한 번만 쓸 수 있으며, 다섯 번 틀리면 무효가 됩니다.
 - 페이지는 CrossBar가 실행 중이고 Mac이 깨어 있는 동안 열립니다. 기능을 끄거나 CrossBar를 종료하면 닫힙니다.
-- **Connected Devices**에는 연결된 기기가 나옵니다. 옆의 메뉴에서 계정을 바꿀 수 있는지를 정하거나 기기를 제거합니다.
+- 대시보드가 켜져 있는 동안 연결된 기기가 페이지 주소 아래에 나옵니다. 옆의 메뉴에서 계정을 바꿀 수 있는지를 정하거나 기기를 제거합니다.
 - 계정을 바꿀 때는 [Accounts 탭](#앱이-쓰는-계정-바꾸기)과 같은 규칙을 따릅니다. 앱을 종료했다가 다시 열어야 하면 페이지에서 먼저 묻습니다. 로그인은 Mac에서만 할 수 있습니다.
 - 한도를 쓰는 속도는 이 Mac과 [연결된 Mac](#다른-mac)의 비용으로 계산하므로, 연결하지 않은 Mac에서도 작업하는 동안에는 실제보다 낮게 나옵니다.
 
-같은 곳의 **Record Limit History**는 페이지 없이 한도 기록만 남깁니다. 페이지에는 이 기록이 필요하므로, 페이지를 켜 두면 항상 함께 기록합니다. 기록은 `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`에 저장됩니다.
+**Settings → Advanced**의 **Record Limit History**는 페이지 없이 한도 기록만 남깁니다. 페이지에는 이 기록이 필요하므로, 페이지를 켜 두면 항상 함께 기록합니다. 기록은 `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`에 저장됩니다.
 
 ## 다른 Mac
 
@@ -239,7 +239,7 @@ Mac을 서로 연결하면 모든 Mac의 앱이 어느 계정을 쓰는지 각 M
 **My Macs**는 모든 Mac에서 똑같이 보이고, 어느 Mac에서든 다른 Mac을 추가할 수 있습니다. 나머지는 Mac 옆의 메뉴에 있습니다.
 
 - **Rename…** 은 모든 Mac에서 보이는 이름을 바꿉니다.
-- **Use as Hub…** 는 다른 Mac을 허브로 만듭니다. 가장 오래 켜 두는 Mac을 고르세요. 한도 기록이 새 허브로 복사되고, 다른 Mac은 스스로 새 허브에 연결됩니다. 지금 꺼져 있는 Mac도 30일 안에 CrossBar를 열면 연결되며, 그때 이전 허브가 켜져 있어야 합니다. agentsmeter를 쓰면 함께 옮겨 가면서 주소가 바뀌므로, 휴대폰 등은 다시 연결해야 합니다. 복사가 끝나기 전에 문제가 생기면 허브는 바뀌지 않습니다.
+- **Use as Hub…** 는 다른 Mac을 허브로 만듭니다. 가장 오래 켜 두는 Mac을 고르세요. 한도 기록이 새 허브로 복사되고, 다른 Mac은 스스로 새 허브에 연결됩니다. 지금 꺼져 있는 Mac도 30일 안에 CrossBar를 열면 연결되며, 그때 이전 허브가 켜져 있어야 합니다. 웹 대시보드를 쓰면 함께 옮겨 가면서 주소가 바뀌므로, 휴대폰 등은 다시 연결해야 합니다. 복사가 끝나기 전에 문제가 생기면 허브는 바뀌지 않습니다.
 - 허브의 **Remove…** 와 다른 Mac의 **Disconnect…** 는 연결을 끊습니다.
 
 로그인 정보는 각 Mac 밖으로 나가지 않으므로, 계정을 쓰려면 그 Mac에서 로그인한 적이 있어야 합니다. Mac끼리는 허브에서 CrossBar가 열려 있는 동안 서로를 볼 수 있습니다.

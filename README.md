@@ -67,7 +67,7 @@ CrossBar is not signed with an Apple Developer ID or notarized, so macOS blocks 
   xattr -dr com.apple.quarantine /Applications/CrossBar.app
   ```
 
-CrossBar checks for updates once a day and asks before installing one. **Check for Updates…** in the panel's ⋯ menu checks right away, and **Settings → Advanced → Updates** turns the daily check off. Updates are verified with CrossBar's update key before they are installed. Every release is signed with the same certificate, so macOS keeps CrossBar's Keychain access after an update.
+CrossBar checks for updates once a day and asks before installing one. **Check for Updates…** in the panel's ⋯ menu checks right away, and **Settings → Advanced** turns the daily check off. Updates are verified with CrossBar's update key before they are installed. Every release is signed with the same certificate, so macOS keeps CrossBar's Keychain access after an update.
 
 ### Build and sign it yourself
 
