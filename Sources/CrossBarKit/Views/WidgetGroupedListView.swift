@@ -52,7 +52,7 @@ struct WidgetGroupedListView: View {
     }
 
     /// Read only: the Accounts tab changes them.
-    private func apps(using account: DashboardAccount) -> [SeatApp] {
+    private func apps(using account: DashboardAccount) -> [SeatAppMark] {
         guard SeatRows.namesApps(for: layout.registry.providers) else { return [] }
         return container.seats.apps(using: account.id)
     }

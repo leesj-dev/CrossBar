@@ -126,7 +126,7 @@ impl Db {
 }
 
 /// Stores a day under the next revision, unless it is known like this.
-fn write(connection: &Connection, mac: &str, day: i64, parts: &str) -> Result<()> {
+pub fn write(connection: &Connection, mac: &str, day: i64, parts: &str) -> Result<()> {
     connection
         .prepare_cached(
             "INSERT INTO usage(mac, day, parts, revision)

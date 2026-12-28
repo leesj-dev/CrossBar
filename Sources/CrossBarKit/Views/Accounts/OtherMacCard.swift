@@ -38,7 +38,7 @@ struct OtherMacCard: View {
         let asking = asking
         VStack(alignment: .leading, spacing: DashboardGrid.headerGap) {
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                MacCardHeader(name: mac.name, note: Self.note(mac, now: context.date))
+                MacCardHeader(name: mac.name, note: Self.note(mac, now: context.date), isHub: link.hubID == mac.id)
             }
             VStack(spacing: 0) {
                 if rows.isEmpty {

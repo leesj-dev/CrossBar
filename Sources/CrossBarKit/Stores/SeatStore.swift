@@ -76,10 +76,16 @@ final class SeatStore {
 
     func state(of app: SeatApp) -> SeatState? { states.first { $0.app == app } }
 
-    /// The apps signed in to the account of this card, leaving out apps that aren't used.
-    func apps(using cardID: String) -> [SeatApp] {
+    /// The apps signed in to the account of this card, whether or not they were used lately.
+    func apps(using cardID: String) -> [SeatAppMark] {
         guard let account = keys.keys[cardID] else { return [] }
-        return states.filter { $0.presence == .inUse && $0.current.contains(account) }.map(\.app)
+        let signedIn = states.filter {
+            $0.presence != .notInstalled && $0.app.provider == account.provider && !$0.current.isEmpty
+        }
+        let here = signedIn.filter { $0.current.contains(account) }.map(\.app)
+        guard !here.isEmpty else { return [] }
+        if Set(signedIn.map(\.current)).count == 1 { return [.mac(here)] }
+        return here.map(SeatAppMark.app)
     }
 
     func refresh() async {

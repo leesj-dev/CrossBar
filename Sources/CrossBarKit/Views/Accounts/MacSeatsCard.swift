@@ -32,7 +32,7 @@ struct MacSeatsCard: View {
         let unused = Set(rows.map(\.app).filter(isHidden))
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: DashboardGrid.headerGap) {
-                MacCardHeader(name: macName)
+                MacCardHeader(name: container.link.chosenName?.name ?? macName, isHub: container.link.hubID.map { $0 == container.link.ownID } ?? false)
                 VStack(spacing: 0) {
                     ForEach(rows.filter { showsUnusedApps || !unused.contains($0.app) }) { row in
                         SeatRowView(row: row, content: content) { choice in
@@ -86,6 +86,7 @@ struct MacCardHeader: View {
     let name: String
     /// Such as when it was last seen.
     var note: String?
+    var isHub = false
 
     @Environment(\.concealsAccountNames) private var concealsAccountNames
 
@@ -96,6 +97,13 @@ struct MacCardHeader: View {
                 .lineLimit(1)
                 // Many Macs are named after their owner.
                 .blur(radius: concealsAccountNames ? 4 : 0)
+            if isHub {
+                Text("Hub")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .padding(.leading, Theme.Spacing.s)
+            }
             Spacer(minLength: DashboardGrid.columnGap)
             if let note {
                 Text(note)

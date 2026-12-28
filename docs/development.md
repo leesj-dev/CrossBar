@@ -7,7 +7,7 @@ This page is for working on CrossBar itself. To install or build the app for eve
 - macOS 15 or later
 - Xcode 26: its Swift 6.2 toolchain (the package uses `swift-tools-version: 6.2`), and `actool`, which compiles the Icon Composer document `assets/AppIcon.icon` into the app icon
 - Rust through rustup (`brew install rustup`). `script/build_engine.sh` builds the usage engine with the toolchain pinned in `engine/rust-toolchain.toml`, and `script/build_server.sh` the server with the one in `server/rust-toolchain.toml`.
-- Node.js (`brew install node`), for the phone page; `web/package.json` says which versions work. The built page isn't in Git.
+- Node.js (`brew install node`), for the web dashboard; `web/package.json` says which versions work. The built page isn't in Git.
 
 ## Layout
 
@@ -22,7 +22,7 @@ Sources/CrossBarFiles/     Private file helpers that CrossBarSeats and CrossBarS
 Sources/CrossBarCLI/       The `crossbar` command line tool
 engine/                    Rust usage engine (`crossbar-engine`) built on tokscale-core
 server/                    Rust server (`crossbar-server`): the limit history, the phone's API and the API of other Macs
-web/                       The phone page (Svelte), built into the server
+web/                       The web dashboard (Svelte), built into the server
 script/                    Build, test, signing and release scripts
 ```
 
@@ -85,17 +85,19 @@ CROSSBAR_SERVER="$(script/build_server.sh)" script/test_quiet.sh --filter LinkIn
 - The app publishes two values in its settings for the tool: `crossbar.accountKeys.v1`, the key of each account id, and `crossbar.seats.v1`, the last state of the apps. Neither holds an email address or a credential.
 - An account key is the provider and the first 16 hex digits of the SHA-256 of the account's identity. An account without an identity, such as an API key's, gets a key made of this Mac's id and its own.
 
-## The phone page and the limit history
+## The web dashboard and the limit history
 
-`crossbar-server` keeps the history of the limits and answers the phone. It reads no sign-in and calls no provider: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History**, **agentsmeter** or **Let Other Macs Connect** is on in **Settings → Devices**; all are off by default.
+`crossbar-server` keeps the history of the limits and answers the phone. It reads no sign-in and calls no provider: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History** or **agentsmeter** is on in **Settings → Devices**, or while this Mac is the hub, or was it until some Macs that were off have followed; all are off by default.
 
 - The app and the server exchange one JSON object per line over the server's standard input and output. `LinkMessages` holds the messages. The server ends when its input does, so it can't outlive the app.
 - `LinkServer` starts the server again when it ends, after longer and longer waits. Exit codes 10, 11 and 13 are final: a newer database, unreadable data, a damaged program.
 - `LinkBridge` turns the stores into messages. It collects changes for 200 ms and sends whole states, and everything again once a server is ready. Never send it `SeatStore.addresses`, or a text that still has an address in it.
 - A phone's change goes through `SeatStore.changeForPhone`. It never quits an app, or ends more sessions, than the phone has confirmed.
 - The server listens on `127.0.0.1` only. `PhonePublisher` runs `tailscale serve` in the foreground on a free port from 8443 to 8452, so the address disappears with the app, and never touches another service's entry. A shell holds the command, and it is ended only by closing the shell's input.
-- Another Mac's app connects to the main Mac's server, which never connects to it. `MainMacLink` takes the same messages as `LinkServer`, so `LinkBridge` doesn't know which one it feeds. It reports with `PUT /api/v1/mac/state` and waits for news with `GET /api/v1/mac/updates`, which answers as soon as something is new, or after 25 seconds. A Mac that hasn't asked for 40 seconds counts as off.
-- Usage travels in parts (`UsagePart`): what one session used with one model in a quarter of an hour, with no title, path or text. Each app sends the UTC days that changed, the server keeps them by Mac and day and passes them on unread, and `UsageReport.adding` adds them up in each app. Of a part that several Macs have, the one with the most tokens counts. A connected Mac keeps the others' usage in `OtherMacsUsage.json`, for when it can't reach the main Mac.
+- Another Mac's app connects to the server of the hub (`MainMac` in the code), which never connects to it. `MainMacLink` takes the same messages as `LinkServer`, so `LinkBridge` doesn't know which one it feeds. It reports with `PUT /api/v1/mac/state` and waits for news with `GET /api/v1/mac/updates`, which answers as soon as something is new, or after 25 seconds. A Mac that hasn't asked for 40 seconds counts as off.
+- Usage travels in parts (`UsagePart`): what one session used with one model in a quarter of an hour, with no title, path or text. Each app sends the UTC days that changed, the server keeps them by Mac and day and passes them on unread, and `UsageReport.adding` adds them up in each app. Of a part that several Macs have, the one with the most tokens counts. A connected Mac keeps the others' usage in `OtherMacsUsage.json`, for when it can't reach the hub.
+- A Mac's name goes with the time it was chosen (`named_at`), and the latest one counts, so it can be changed on any Mac.
+- The next hub does the work of a move (`LinkStore+Hub.swift`, `server/src/hub.rs`). It starts its server, copies `GET /api/v1/mac/hub/archive` page by page, and only then sends `POST /api/v1/mac/hub/hand-over`, which can be repeated. From then on the hub so far answers every Mac with 410 `moved` and the new address. The archive holds the hashes of the Macs' tokens, so each Mac keeps its own. The hub so far runs that way until every Mac has left it, or for 30 days (`moved` in its database).
 - A Mac asks the server before it carries out a request, and the server agrees once and in time, so a Mac that wakes up later changes nothing. Its token is good only for its own state, and is kept in its Keychain.
 - `ServerProgram.live()` and `Tailscale.live()` stop a test that calls them. `AppContainer` gets a `LinkStore` that does nothing unless it is given another; tests use `FakeServers`.
 - The development build has its own history, in `~/Library/Application Support/io.github.leesj-dev.crossbar.dev/Server/`.

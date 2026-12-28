@@ -53,8 +53,8 @@ final class AccountsTabTests: QuietWindowTestCase {
         let fixture = try await AccountsFixture.make([personal, work], seats: [seat], link: { servers.store($0) }, in: self)
         let link = fixture.container.link
         addTeardownBlock { @MainActor in link.stop() }
-        link.servesMacs = true
         link.start(macID: UUID())
+        link.servesMacs = true
         try await waitUntil { link.isReady }
         let hosted = open(fixture)
         func say(_ state: String, changes: String = "") {

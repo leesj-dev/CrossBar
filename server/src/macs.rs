@@ -4,12 +4,15 @@ use crate::changes::{Change, Wish};
 use crate::channel::{Account, Busy, Costs, Kind, Mac, Outcome, Outgoing, PROTOCOL, Seat, Seats};
 use crate::db::{Device, describe};
 use crate::http::{Answer, BAD_REQUEST, Failure, NOT_FOUND, NOT_READY, OTHER_VERSION, SAME_MAC};
-use crate::http::{BUSY, ID_REUSED, OFFLINE, STARTING, TOO_LATE, json, nothing_new, parameter};
+use crate::http::{
+    BUSY, ID_REUSED, MACS_OFF, OFFLINE, STARTING, TOO_LATE, json, nothing_new, parameter,
+};
+use crate::hub::Move;
 use crate::limits;
 use crate::pair::{self, Guest};
 use crate::state::State;
 use crate::usage::Usage;
-use hyper::StatusCode;
+use hyper::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, to_value};
 use std::collections::BTreeMap;
@@ -24,8 +27,12 @@ const LONGEST_MAC_NAME: usize = 100;
 #[derive(Default)]
 pub struct Other {
     /// Its entry among the devices.
-    device: String,
-    name: String,
+    pub device: String,
+    pub name: String,
+    /// When a user chose the name, or 0.
+    pub named_at: i64,
+    /// Whether its CrossBar can follow the hub to another Mac.
+    pub can_move: bool,
     pub accounts: Vec<Account>,
     pub seats: Option<Seats>,
     pub costs: Costs,
@@ -104,6 +111,16 @@ pub enum MacRoute {
     Request(String),
     Change(String),
     Leave,
+    /// Names a Mac.
+    Name,
+    /// Makes a code for one more Mac.
+    Invite,
+    /// Makes another Mac the hub.
+    Hub,
+    /// What the next hub copies.
+    Archive,
+    HandOver,
+    GiveUp,
 }
 
 impl State {
@@ -118,6 +135,7 @@ impl State {
                 other = Other::default();
             }
             (other.device, other.name) = (device.id, device.name);
+            other.named_at = device.named_at;
             other.last_seen_at = device.last_seen_at;
             self.others.insert(mac, other);
         }
@@ -128,12 +146,14 @@ impl State {
 
     /// Tells the app about the other Macs if anything about them changed.
     pub fn tell_macs(&mut self, now: i64) {
+        self.settle_move(now);
         if !self.serves_macs || (self.others.is_empty() && self.told.is_null()) {
             return;
         }
         let view = serde_json::json!({
             "macs": self.others_of(&self.mac.id, now),
             "changes": self.requests.asked_by(&self.mac.id),
+            "move": self.hub_move,
         });
         if view != self.told {
             self.told = view.clone();
@@ -288,6 +308,8 @@ impl State {
             protocol: u32,
             code: String,
             mac: Mac,
+            #[serde(default)]
+            named_at: i64,
         }
         #[derive(Serialize)]
         struct Paired<'a> {
@@ -305,6 +327,9 @@ impl State {
         if id == self.mac.id {
             return Err(SAME_MAC);
         }
+        if self.moved.is_some() {
+            return Err(MACS_OFF);
+        }
         let Guest::Mac = self.enter_code(&typed.code, true, now)? else {
             unreachable!("asked for a Mac's code")
         };
@@ -312,6 +337,7 @@ impl State {
         let device = Device {
             id: pair::uuid(),
             name,
+            named_at: typed.named_at,
             can_change: false,
             mac: Some(id),
             created_at: now,
@@ -333,7 +359,7 @@ impl State {
         &mut self,
         route: MacRoute,
         device: Device,
-        is_read: bool,
+        method: &Method,
         query: &str,
         body: &[u8],
         now: i64,
@@ -341,10 +367,18 @@ impl State {
         #[derive(Serialize)]
         struct Done {}
         let mac = device.mac.clone().unwrap_or_default();
+        self.settle_move(now);
+        let goes_on = matches!(
+            route,
+            MacRoute::Leave | MacRoute::Archive | MacRoute::HandOver
+        );
+        if !goes_on && let Some(answer) = self.moved_answer() {
+            return answer;
+        }
         match route {
             MacRoute::Pair => unreachable!("goes without a token"),
             MacRoute::State => self.report(&mac, &device, body, now)?,
-            MacRoute::Usage if is_read => {
+            MacRoute::Usage if method == Method::GET => {
                 let after = parameter(query, "after").unwrap_or_default();
                 return Ok(json(StatusCode::OK, &self.db.usage_news(&mac, &after)?));
             }
@@ -366,6 +400,30 @@ impl State {
                 return Ok(json(status, change));
             }
             MacRoute::Leave => self.remove(&device.id)?,
+            MacRoute::Name => {
+                #[derive(Deserialize)]
+                struct Named {
+                    mac: String,
+                    name: String,
+                }
+                let named: Named = serde_json::from_slice(body).map_err(|_| BAD_REQUEST)?;
+                self.rename(&named.mac, &named.name, None, now)?;
+            }
+            MacRoute::Invite if method == Method::DELETE => {
+                self.out.extend(self.codes.cancel().map(Outgoing::Pairing))
+            }
+            MacRoute::Invite => return self.invite(now),
+            MacRoute::Hub => {
+                #[derive(Deserialize)]
+                struct Next {
+                    mac: String,
+                }
+                let next: Next = serde_json::from_slice(body).map_err(|_| BAD_REQUEST)?;
+                self.move_hub(&next.mac, now)?;
+            }
+            MacRoute::Archive => return self.archive(&mac, query, now),
+            MacRoute::HandOver => self.hand_over(&device, body, now)?,
+            MacRoute::GiveUp => self.give_up_move(&mac, body)?,
         }
         Ok(json(StatusCode::OK, &Done {}))
     }
@@ -377,6 +435,10 @@ impl State {
             protocol: u32,
             now: i64,
             name: String,
+            #[serde(default)]
+            named_at: i64,
+            #[serde(default)]
+            can_move: bool,
             /// Whether this is all there is to tell, as asked for with `wants_state`.
             #[serde(default)]
             is_all: bool,
@@ -389,12 +451,17 @@ impl State {
             return Err(OTHER_VERSION);
         }
         let name = mac_name(&report.name).ok_or(BAD_REQUEST)?;
-        if name != device.name {
-            self.db.rename_device(&device.id, &name)?;
+        // The name that was chosen last counts, wherever that was.
+        let is_newer = report.named_at >= device.named_at;
+        if is_newer && (&name, report.named_at) != (&device.name, device.named_at) {
+            self.db.rename_device(&device.id, &name, report.named_at)?;
             self.send_devices()?;
         }
         let other = self.others.get_mut(mac).ok_or(NOT_FOUND)?;
-        other.name = name;
+        if is_newer {
+            (other.name, other.named_at) = (name, report.named_at);
+        }
+        other.can_move = report.can_move;
         if let Some(mut accounts) = report.accounts {
             let ahead = report.now.saturating_sub(now);
             if ahead.saturating_abs() > CLOCK_DIFFERENCE {
@@ -434,6 +501,17 @@ impl State {
             requests: Vec<Waiting<'a>>,
             /// The revision of what the others used.
             usage: String,
+            /// What this Mac is called.
+            own: Own<'a>,
+            #[serde(rename = "move")]
+            hub_move: Option<&'a Move>,
+            /// Whether this Mac is to become the hub.
+            take_over: bool,
+        }
+        #[derive(Serialize)]
+        struct Own<'a> {
+            name: &'a str,
+            named_at: i64,
         }
         #[derive(Serialize)]
         struct Waiting<'a> {
@@ -449,6 +527,12 @@ impl State {
             changes: self.requests.asked_by(mac),
             requests: waiting.map(|(id, kind)| Waiting { id, kind }).collect(),
             usage: self.db.usage_revision(mac)?,
+            own: Own {
+                name: &other.name,
+                named_at: other.named_at,
+            },
+            hub_move: self.hub_move.as_ref(),
+            take_over: self.is_next_hub(mac),
         };
         let mut content = to_value(&updates).expect("answers have only text as keys");
         let version = pair::hex(&pair::hash(content.to_string())[..8]);
@@ -478,7 +562,7 @@ impl State {
     }
 }
 
-fn mac_name(name: &str) -> Option<String> {
+pub fn mac_name(name: &str) -> Option<String> {
     let name: String = name
         .trim()
         .chars()

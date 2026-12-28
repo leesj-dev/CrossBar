@@ -85,10 +85,41 @@ public struct LinkChange: Decodable, Equatable, Identifiable, Sendable {
 public struct LinkMacs: Decodable, Equatable, Sendable {
     public var macs: [LinkMac]
     public var changes: [LinkChange]
+    public var move: LinkHubMove?
 
-    public init(macs: [LinkMac] = [], changes: [LinkChange] = []) {
+    public init(macs: [LinkMac] = [], changes: [LinkChange] = [], move: LinkHubMove? = nil) {
         self.macs = macs
         self.changes = changes
+        self.move = move
+    }
+}
+
+/// The hub on its way to another Mac, or why it didn't get there.
+public struct LinkHubMove: Decodable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var to: String
+    public var problem: String?
+
+    public init(id: String, to: String, problem: String? = nil) {
+        self.id = id
+        self.to = to
+        self.problem = problem
+    }
+}
+
+/// What this Mac is called, and when its user chose that. 0 stands for the computer's own name.
+public struct LinkOwnName: Decodable, Equatable, Sendable {
+    public var name: String
+    public var namedAt: Int
+
+    public init(name: String, namedAt: Int) {
+        self.name = name
+        self.namedAt = namedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name
+        case namedAt = "named_at"
     }
 }
 
@@ -129,10 +160,14 @@ struct MainMacNews: Decodable {
     let requests: [LinkWaiting]
     /// The revision of what the other Macs used.
     let usage: String
+    /// Nil from an earlier version, which knows no names, invitations or moves.
+    let own: LinkOwnName?
+    let takeOver: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case version, requests, usage
+        case version, requests, usage, own
         case wantsState = "wants_state"
+        case takeOver = "take_over"
     }
 
     init(from decoder: any Decoder) throws {
@@ -141,6 +176,8 @@ struct MainMacNews: Decodable {
         wantsState = try news.decode(Bool.self, forKey: .wantsState)
         usage = try news.decode(String.self, forKey: .usage)
         macs = try LinkMacs(from: decoder)
+        own = try news.decodeIfPresent(LinkOwnName.self, forKey: .own)
+        takeOver = try news.decodeIfPresent(Bool.self, forKey: .takeOver) ?? false
         requests = try news.decode([Known<LinkWaiting>].self, forKey: .requests).compactMap(\.value)
     }
 }
@@ -157,8 +194,10 @@ struct MacReport: Encodable, Equatable {
     var costs: [String: [LinkCost]]?
     /// Whether this is everything there is to tell.
     var isAll = false
+    /// Whether this Mac has another name. The name goes with every report.
+    var isRenamed = false
 
-    var isEmpty: Bool { accounts == nil && seats == nil && costs == nil && !isAll }
+    var isEmpty: Bool { accounts == nil && seats == nil && costs == nil && !isAll && !isRenamed }
 
     /// Puts back what could not be sent, unless there is something newer.
     mutating func putBack(_ earlier: MacReport) {
@@ -166,5 +205,6 @@ struct MacReport: Encodable, Equatable {
         seats = seats ?? earlier.seats
         costs = costs ?? earlier.costs
         isAll = isAll || earlier.isAll
+        isRenamed = isRenamed || earlier.isRenamed
     }
 }

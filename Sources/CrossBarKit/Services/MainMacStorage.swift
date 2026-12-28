@@ -47,6 +47,13 @@ struct MainMacStorage {
         defaults.set(try JSONEncoder().encode(Saved(origin: main.origin, id: id, name: main.name)), forKey: Self.key)
     }
 
+    /// Forgets the one before, whose token is the same when the hub has moved.
+    func replace(with main: MainMac) throws {
+        let before = saved?.id
+        try write(main)
+        if let before, before != saved?.id { try? delete(before) }
+    }
+
     func remove() {
         guard let saved else { return }
         defaults.removeObject(forKey: Self.key)

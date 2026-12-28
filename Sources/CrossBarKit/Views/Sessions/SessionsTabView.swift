@@ -94,10 +94,13 @@ struct SessionsTabView: View {
                         .font(.system(size: 10))
                     Text("Group")
                         .font(.system(size: 11))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
                 }
                 .foregroundStyle(.secondary)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
 
             Menu {
@@ -110,10 +113,13 @@ struct SessionsTabView: View {
                         .font(.system(size: 10))
                     Text("Show")
                         .font(.system(size: 11))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
                 }
                 .foregroundStyle(.secondary)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
         }
     }

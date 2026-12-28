@@ -127,7 +127,7 @@ final class MainMacLinkTests: XCTestCase {
         link.start()
         try await waitUntil { self.main.count("PUT /state") == 1 }
         let all = try XCTUnwrap(main.last("PUT /state"))
-        XCTAssertEqual(Set(all.keys), ["protocol", "now", "name", "is_all", "accounts", "seats", "costs"])
+        XCTAssertEqual(Set(all.keys), ["protocol", "now", "name", "named_at", "can_move", "is_all", "accounts", "seats", "costs"])
         XCTAssertEqual(all["is_all"] as? Bool, true)
         XCTAssertEqual(all["name"] as? String, "MacBook")
         try await waitUntil { link.status == .connected && self.main.count("GET /updates?after=v1") > 0 }
@@ -135,7 +135,7 @@ final class MainMacLinkTests: XCTestCase {
 
         link.send(.seats([], busy: LinkBusy(app: .codex, account: account)))
         try await waitUntil { self.main.count("PUT /state") == 2 }
-        XCTAssertEqual(Set(try XCTUnwrap(main.last("PUT /state")).keys), ["protocol", "now", "name", "is_all", "seats"])
+        XCTAssertEqual(Set(try XCTUnwrap(main.last("PUT /state")).keys), ["protocol", "now", "name", "named_at", "can_move", "is_all", "seats"])
         XCTAssertEqual(main.last("PUT /state")?["is_all"] as? Bool, false)
     }
 
@@ -315,5 +315,36 @@ final class MainMacLinkTests: XCTestCase {
         let count = main.asked.count
         try await Task.sleep(for: .milliseconds(80))
         XCTAssertEqual(main.asked.count, count)
+    }
+
+    // MARK: The hub
+
+    func testAMacFollowsTheHubWithTheTokenItHas() async throws {
+        let link = make()
+        var moved: [MainMac] = []
+        link.onMoved = { moved.append($0) }
+        for unsafe in ["http://book.example.ts.net", "https://book.example.ts.net:8443"] {
+            main.state.change { $0.answers["/state"] = (410, #"{"code":"moved","error":"E","hub":{"id":"b","name":"Book","origin":"\#(unsafe)"}}"#) }
+            link.start()
+            link.send(.seats([], busy: LinkBusy(app: .codex, account: AccountKey(rawValue: unsafe))))
+            if unsafe.hasPrefix("https") { try await waitUntil { !moved.isEmpty } } else {
+                try await waitUntil { self.main.count("PUT /state") > 0 }
+            }
+        }
+        XCTAssertEqual(moved, [MainMac(origin: "https://book.example.ts.net:8443", id: "b", name: "Book", token: "secret")])
+        XCTAssertEqual(link.status, .moved)
+    }
+
+    func testAnEarlierVersionIsTold() async throws {
+        let link = make()
+        main.tell("v1")
+        link.start()
+        try await waitUntil { link.status == .connected }
+        XCTAssertFalse(link.isCurrent)
+        main.state.change { $0.refusal = (404, "unknown_path") }
+        do {
+            _ = try await link.invite()
+            XCTFail("it can't")
+        } catch { XCTAssertEqual(error.localizedDescription, "Update CrossBar on Mac mini first.") }
     }
 }

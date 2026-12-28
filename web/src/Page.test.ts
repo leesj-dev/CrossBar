@@ -239,7 +239,7 @@ describe("accounts", () => {
     await fireEvent.click(await row("Claude Desktop Work"));
     const items = within(await card()).getAllByRole("listitem");
     expect(items.every((item) => within(item).queryByRole("button") === null)).toBe(true);
-    expect(screen.getByText(/^This phone can only view\./)).toBeTruthy();
+    expect(screen.getByText(/^This device can only view\./)).toBeTruthy();
   });
 
   it("hides unused apps until asked", async () => {

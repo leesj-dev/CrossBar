@@ -96,6 +96,7 @@ final class LinkStoreTests: XCTestCase {
         try await waitUntil { store.ended == .locked }
         XCTAssertNil(store.code)
         XCTAssertTrue(store.isAddingPhone, "the user makes another one")
+        servers.current?.say(#"{"type":"pairing","code":"AAAA-BBBB","can_change":true,"expires_at":1798341000}"#)
         servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
         servers.current?.say(#"{"type":"devices","devices":[\#(iPhone)]}"#)
         try await waitUntil { store.devices.count == 1 }
@@ -279,5 +280,57 @@ final class LinkStoreTests: XCTestCase {
         XCTAssertTrue(next.otherMacs.isEmpty)
         XCTAssertNil(storage.read())
         try await waitUntil { main.requests.contains { $0.hasPrefix("DELETE") } }
+    }
+
+    // MARK: Names and the hub
+
+    func testANameIsKeptAndTheOneThatWasChosenLastCounts() async throws {
+        let (store, servers, defaults) = make()
+        store.start(macID: UUID())
+        let computer = store.ownName
+        store.rename(nil, to: "  ")
+        XCTAssertEqual(store.ownName, computer)
+        store.rename(nil, to: " Desk ")
+        XCTAssertEqual(store.ownName, "Desk")
+        store.servesMacs = true
+        try await waitUntil { servers.current?.last("rename") != nil }
+        XCTAssertEqual((servers.current?.sent.first?["mac"] as? [String: Any])?["name"] as? String, "Desk")
+        let at = try XCTUnwrap(store.chosenName?.namedAt)
+        servers.current?.say(#"{"type":"renamed","name":"Old","named_at":\#(at - 1)}"#)
+        servers.current?.say(#"{"type":"renamed","name":"New","named_at":\#(at + 1)}"#)
+        try await waitUntil { store.ownName == "New" }
+        XCTAssertEqual(servers.store(defaults).ownName, "New")
+    }
+
+    func testAddingIsGivenUpWithoutATrace() async throws {
+        let (store, servers, _) = make()
+        store.start(macID: UUID())
+        store.addMac()
+        try await waitUntil { servers.current?.last("pair_start") != nil }
+        store.cancelAddingMac()
+        XCTAssertFalse(store.servesMacs)
+        store.addMac()
+        try await waitUntil { servers.all.count == 2 && servers.current?.last("pair_start") != nil }
+        servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":4000000000}"#)
+        try await waitUntil { store.macInvitation != nil }
+        servers.current?.say(#"{"type":"pairing","ended":"expired"}"#)
+        try await waitUntil { !store.servesMacs && !store.isAddingMac }
+        XCTAssertEqual(store.ended, .expired)
+    }
+
+    func testAHubWithoutMacsEndsWhenCrossBarIsOpenedAgain() async throws {
+        let (store, servers, defaults) = make()
+        store.start(macID: UUID())
+        store.servesMacs = true
+        try await waitUntil { store.isReady }
+        servers.current?.say(#"{"type":"devices","devices":[]}"#)
+        servers.current?.say(#"{"type":"macs","macs":[{"id":"m2","name":"Mac mini","online":true,"apps":[],"names":{}}],"changes":[]}"#)
+        try await waitUntil { !store.otherMacs.isEmpty }
+        XCTAssertTrue(store.servesMacs, "a Mac that was removed still has to learn it")
+        store.stop()
+        let next = servers.store(defaults)
+        addTeardownBlock { @MainActor in next.stop() }
+        next.start(macID: UUID())
+        try await waitUntil { !next.servesMacs }
     }
 }

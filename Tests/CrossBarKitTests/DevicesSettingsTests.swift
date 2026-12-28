@@ -62,7 +62,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
             try await waitFor(message, in: tab)
             if let button { try press(button, in: tab) }
             XCTAssertEqual(opened, [url].compactMap { $0 })
-            XCTAssertNil(accessibleButton("Add Phone…", in: tab.host))
+            XCTAssertNil(accessibleButton("Add Device…", in: tab.host))
         }
         let noApp = make(tailscale: "{}")
         noApp.link.servesPhone = true
@@ -74,7 +74,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let tab = make()
         tab.link.servesPhone = true
         try await waitFor("https://test-mac.example.ts.net:8443", in: tab)
-        try press("Add Phone…", in: tab)
+        try press("Add Device…", in: tab)
         try await waitFor("Can change accounts", in: tab)
         try press("Create Code", in: tab)
         try await waitUntil { tab.servers.current?.last("pair_start")?["can_change"] as? Bool == false }
@@ -86,30 +86,36 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         tab.servers.current?.say(#"{"type":"devices","devices":[{"id":"a","name":"iPhone","can_change":false,"created_at":2,"last_seen_at":2},{"id":"b","name":"iPad","can_change":false,"created_at":1,"last_seen_at":1}]}"#)
         try await waitFor("iPhone connected.", in: tab)
         XCTAssertFalse(accessibleTexts(in: tab.host).contains("7K3M-Q9TD"))
-        XCTAssertNotNil(accessibleButton("Add Phone…", in: tab.host))
+        XCTAssertNotNil(accessibleButton("Add Device…", in: tab.host))
     }
 
     func testAddingAMac() async throws {
         let tab = make()
-        tab.link.servesMacs = true
-        try await waitUntil { self.accessibleButton("Add Mac…", in: tab.host) != nil }
-        XCTAssertNil(accessibleButton("Connect to Another Mac…", in: tab.host), "a main Mac connects to no other")
+        try await waitFor("This Mac", in: tab)
         try press("Add Mac…", in: tab)
         try await waitUntil { tab.servers.current?.last("pair_start")?["mac"] as? Bool == true }
+        XCTAssertTrue(tab.link.servesMacs, "the first Mac that adds another one is the hub")
+        XCTAssertNotNil(accessibleButton("Connect", in: tab.host))
 
         tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":4000000000}"#)
         try await waitFor("https://test-mac.example.ts.net:8443/#7K3M-Q9TD", in: tab)
         tab.servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
         tab.servers.current?.say(#"{"type":"devices","devices":[{"id":"a","name":"MacBook Pro","can_change":false,"mac":"m2","created_at":2,"last_seen_at":2}]}"#)
-        try await waitUntil { self.accessibleButton("Remove MacBook Pro", in: tab.host) != nil }
+        try await waitFor("This Mac · Hub", in: tab)
+        try await waitFor("MacBook Pro connected.", in: tab)
         XCTAssertFalse(accessibleTexts(in: tab.host).contains { $0.contains("7K3M") })
+        try press("Add Mac…", in: tab)
+        try await waitUntil { self.accessibleButton("Cancel", in: tab.host) != nil }
+        XCTAssertNil(accessibleButton("Connect", in: tab.host), "a hub connects to no other")
+        try press("Cancel", in: tab)
+        XCTAssertTrue(tab.link.servesMacs)
     }
 
-    func testConnectingToTheMainMac() async throws {
+    func testConnectingToTheHub() async throws {
         let main = FakeMainMac()
         let tab = make(main: main)
-        try await waitUntil { self.accessibleButton("Connect to Another Mac…", in: tab.host) != nil }
-        try press("Connect to Another Mac…", in: tab)
+        try await waitFor("This Mac", in: tab)
+        try press("Add Mac…", in: tab)
         tab.link.typedLink = "https://mac-mini.example.ts.net:8443"
         try await waitUntil { self.accessibleButton("Connect", in: tab.host)?.value(forKey: "isAccessibilityEnabled") as? Bool == true }
         try press("Connect", in: tab)
@@ -117,11 +123,29 @@ final class DevicesSettingsTests: QuietWindowTestCase {
 
         tab.link.typedLink = "https://mac-mini.example.ts.net:8443/#7K3M-Q9TD"
         try press("Connect", in: tab)
-        try await waitFor("Connected to Mac mini", in: tab)
-        XCTAssertNotNil(accessibleButton("Disconnect…", in: tab.host))
+        try await waitFor("Hub · Connected", in: tab)
+        XCTAssertFalse(tab.link.servesMacs)
+        // The hub makes the link.
+        try press("Add Mac…", in: tab)
+        try await waitFor("https://mac-mini.example.ts.net:8443/#AAAA-BBBB", in: tab)
+        try press("Cancel", in: tab)
+        try await waitUntil { main.requests.contains("DELETE /api/v1/mac/invite") }
         main.set { $0.isReachable = false }
         try await waitFor("Can't reach Mac mini. Make sure CrossBar is open on it and both Macs use Tailscale.", in: tab)
-        try await waitFor("Not connected to Mac mini", in: tab)
+    }
+
+    func testWhatIsWrittenUnderAMac() {
+        let now = Date(timeIntervalSince1970: 1_798_340_400)
+        func status(_ isOwn: Bool, _ isHub: Bool, online: Bool = true, seen: Int? = nil, hub: MainMacLink.Status? = nil) -> String {
+            MyMacsSettings.status(
+                .init(id: "m", name: "Mac", isOwn: isOwn, isHub: isHub, isOnline: online, lastSeenAt: seen), hub: hub, now: now)
+        }
+        XCTAssertEqual(status(true, false), "This Mac")
+        XCTAssertEqual(status(true, true), "This Mac · Hub")
+        XCTAssertEqual(status(false, true, hub: .connected), "Hub · Connected")
+        XCTAssertEqual(status(false, true, online: false, hub: .connecting), "Hub · Connecting…")
+        XCTAssertEqual(status(false, false, online: false, seen: 1_798_340_100), "Last seen 5 minutes ago")
+        XCTAssertEqual(status(false, false, online: false), "Not connected")
     }
 
     func testPrivacyModeHidesTheCodeAndTheAddress() async throws {

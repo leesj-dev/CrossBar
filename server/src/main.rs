@@ -6,6 +6,7 @@ mod changes;
 mod channel;
 mod db;
 mod http;
+mod hub;
 mod import;
 mod limits;
 mod macs;
@@ -167,6 +168,8 @@ fn run(folder: &Path) -> Result<(), Exit> {
         mac,
         phone,
         macs,
+        named_at,
+        forwards,
         ..
     } = hello;
     log(format_args!(
@@ -204,8 +207,12 @@ fn run(folder: &Path) -> Result<(), Exit> {
         };
         let mut state = State::new(db, mac, port);
         (state.serves_phones, state.serves_macs) = (phone, macs);
+        state.named_at = named_at;
         let state = Rc::new(RefCell::new(state));
-        state.borrow_mut().greet().map_err(OpenError::from)?;
+        state
+            .borrow_mut()
+            .greet(forwards)
+            .map_err(OpenError::from)?;
         state.borrow_mut().flush();
         if let Some(listener) = listener {
             log(format_args!("listening on this Mac"));
@@ -226,6 +233,7 @@ async fn watch_macs(state: Rc<RefCell<State>>) {
         let mut state = state.borrow_mut();
         let now = zone::now();
         state.requests.settle(now);
+        state.settle_move(now);
         state.tell_macs(now);
         state.flush();
         state.news.notify_waiters();

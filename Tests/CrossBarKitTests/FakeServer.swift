@@ -48,6 +48,12 @@ final class FakeServer: ProgramRun {
 final class FakeTailscale: TailscaleCommands {
     private let state = OSAllocatedUnfairLock<(status: String, runs: [(port: Int, target: String, run: FakeServer)])>(
         initialState: (FakeTailscale.running, []))
+    private let host: String
+
+    init(host: String = "test-mac.example.ts.net") {
+        self.host = host
+        set(status: Self.running.replacingOccurrences(of: "test-mac.example.ts.net", with: host))
+    }
 
     static let running = """
         {"BackendState":"Running","Self":{"DNSName":"test-mac.example.ts.net."},"CertDomains":["test-mac.example.ts.net"],
@@ -70,7 +76,7 @@ final class FakeTailscale: TailscaleCommands {
         return TailscaleServices(
             TCP: Dictionary(uniqueKeysWithValues: runs.map { (String($0.port), .init()) }),
             Web: Dictionary(uniqueKeysWithValues: runs.map {
-                ("test-mac.example.ts.net:\($0.port)", .init(Handlers: ["/": .init(Proxy: $0.target)]))
+                ("\(host):\($0.port)", .init(Handlers: ["/": .init(Proxy: $0.target)]))
             }))
     }
 
@@ -142,11 +148,12 @@ final class FakeMainMac: MacTransport {
             let part = #"[1798383600,"codex","m","codex:a",1,7,0,0,0,0.5,1,7]"#
             return answer(200, #"{"revision":"s.1","is_all":true,"is_last":true,"days":[{"mac":"5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10","day":20814,"parts":[\#(part)]}]}"#)
         }
+        if path.hasSuffix("/invite"), method == "POST" { return answer(200, #"{"code":"AAAA-BBBB","expires_at":4000000000}"#) }
         guard path.hasSuffix("/updates") else { return answer(200, "{}") }
         if request.url!.query() == "after=v1" {
             try await Task.sleep(for: .milliseconds(50))
             return answer(204, "")
         }
-        return answer(200, #"{"version":"v1","wants_state":true,"macs":\#(now.macs),"changes":[],"requests":[],"usage":"s.1"}"#)
+        return answer(200, #"{"version":"v1","wants_state":true,"macs":\#(now.macs),"changes":[],"requests":[],"usage":"s.1","own":{"name":"MacBook","named_at":0},"take_over":false}"#)
     }
 }

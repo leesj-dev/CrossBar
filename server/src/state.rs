@@ -2,6 +2,7 @@
 use crate::changes::{REQUEST_VALID_FOR, Requests};
 use crate::channel::{Account, Costs, Incoming, Kind, Mac, Outgoing, PROTOCOL, Seats};
 use crate::db::{Db, describe};
+use crate::hub::{Move, Moved};
 use crate::limits;
 use crate::macs::Other;
 use crate::pair::{Codes, Guest};
@@ -13,6 +14,8 @@ use tokio::sync::Notify;
 pub struct State {
     pub db: Db,
     pub mac: Mac,
+    /// When its user chose its name, or 0.
+    pub named_at: i64,
     /// The port on 127.0.0.1, while phones or other Macs can connect.
     pub port: Option<u16>,
     pub serves_phones: bool,
@@ -33,6 +36,9 @@ pub struct State {
     /// Wakes the Macs that wait for news.
     pub news: Rc<Notify>,
     pub codes: Codes,
+    pub hub_move: Option<Move>,
+    /// Set once another Mac is the hub in place of this one.
+    pub moved: Option<Moved>,
     pub requests: Requests,
     /// Messages to the app that wait to be written.
     pub out: Vec<Outgoing>,
@@ -46,6 +52,7 @@ impl State {
                 id: mac.id.to_lowercase(),
                 ..mac
             },
+            named_at: 0,
             port,
             serves_phones: true,
             serves_macs: true,
@@ -59,12 +66,14 @@ impl State {
             told_usage: None,
             news: Rc::default(),
             codes: Codes::default(),
+            hub_move: None,
+            moved: None,
             requests: Requests::default(),
             out: Vec::new(),
         }
     }
 
-    pub fn greet(&mut self) -> rusqlite::Result<()> {
+    pub fn greet(&mut self, forwards: bool) -> rusqlite::Result<()> {
         let history_since = self.db.history_since()?;
         self.out.push(Outgoing::Ready {
             protocol: PROTOCOL,
@@ -72,9 +81,11 @@ impl State {
             port: self.port,
             history_since,
         });
+        let now = crate::zone::now();
+        self.find_moved(forwards, now)?;
         self.send_devices()?;
         self.know_macs()?;
-        self.tell_macs(crate::zone::now());
+        self.tell_macs(now);
         Ok(())
     }
 
@@ -154,6 +165,19 @@ impl State {
                 self.remove(&id)?;
             }
             Incoming::Change { id, wish } => self.change_elsewhere(id, wish, now),
+            Incoming::Rename {
+                mac,
+                name,
+                named_at,
+            } => {
+                // Only a name without any letter is refused, and a database error is in the log of the next change.
+                let _ = self.rename(&mac, &name, named_at, now);
+            }
+            Incoming::MoveHub { mac } => self.move_hub_from_here(&mac, now),
+            Incoming::Followed => self.followed()?,
+            Incoming::TakeOver { hub } => self.begin_taking_over(hub, now)?,
+            Incoming::TakePage(page) => self.take_page(page)?,
+            Incoming::StopTakingOver => self.stop_taking_over()?,
             Incoming::Started { id } => self.requests.started(&id, &self.mac.id, now),
             Incoming::Result(outcome) => self.requests.ended(outcome, &self.mac.id, now),
         }

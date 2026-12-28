@@ -97,13 +97,21 @@ public struct LinkHello: Equatable, Sendable {
     /// Whether phones can connect, and whether other Macs can. Without either the server only records.
     public var phone: Bool
     public var macs: Bool
+    /// When the user chose the name, or 0.
+    public var namedAt: Int
+    /// Whether Macs only come here to learn where the hub went.
+    public var forwards: Bool
 
-    public init(appVersion: String, macID: UUID, macName: String, phone: Bool, macs: Bool = false) {
+    public init(
+        appVersion: String, macID: UUID, macName: String, phone: Bool, macs: Bool = false, namedAt: Int = 0, forwards: Bool = false
+    ) {
         self.appVersion = appVersion
         self.macID = macID.uuidString.lowercased()
         self.macName = macName
         self.phone = phone
         self.macs = macs
+        self.namedAt = namedAt
+        self.forwards = forwards
     }
 }
 
@@ -178,6 +186,16 @@ public enum LinkMessage: Equatable, Sendable {
     case started(id: String)
     case result(id: String, LinkResult)
     case change(id: String, LinkWish)
+    /// A name for a Mac. `namedAt` goes with this one's own.
+    case rename(mac: String, String, namedAt: Int?)
+    /// Makes another Mac the hub.
+    case moveHub(to: String)
+    /// This Mac is connected to the new hub.
+    case followed
+    /// This Mac becomes the hub in place of `hub`, and gets its history page by page.
+    case takeOver(id: String, name: String, origin: String)
+    case takePage(Data)
+    case stopTakingOver
 }
 
 public struct LinkBusy: Codable, Equatable, Sendable {
@@ -192,9 +210,10 @@ public struct LinkBusy: Codable, Equatable, Sendable {
 
 extension LinkMessage: Encodable {
     private enum CodingKeys: String, CodingKey {
-        case type, `protocol`, mac, macs, phone, accounts, apps, busy, costs, origin, id
+        case type, `protocol`, mac, macs, phone, accounts, apps, busy, costs, origin, id, name, hub, forwards
         case appVersion = "app_version"
         case canChange = "can_change"
+        case namedAt = "named_at"
     }
 
     private struct Mac: Encodable {
@@ -212,6 +231,8 @@ extension LinkMessage: Encodable {
             try line.encode(Mac(id: hello.macID, name: hello.macName), forKey: .mac)
             try line.encode(hello.phone, forKey: .phone)
             try line.encode(hello.macs, forKey: .macs)
+            if hello.namedAt > 0 { try line.encode(hello.namedAt, forKey: .namedAt) }
+            if hello.forwards { try line.encode(true, forKey: .forwards) }
         case .limits(let accounts):
             try line.encode("limits", forKey: .type)
             try line.encode(accounts, forKey: .accounts)
@@ -255,11 +276,33 @@ extension LinkMessage: Encodable {
             try line.encode("change", forKey: .type)
             try line.encode(id, forKey: .id)
             try wish.encode(to: encoder)
+        case .rename(let mac, let name, let namedAt):
+            try line.encode("rename", forKey: .type)
+            try line.encode(mac, forKey: .mac)
+            try line.encode(name, forKey: .name)
+            try line.encodeIfPresent(namedAt, forKey: .namedAt)
+        case .moveHub(let mac):
+            try line.encode("move_hub", forKey: .type)
+            try line.encode(mac, forKey: .mac)
+        case .followed:
+            try line.encode("followed", forKey: .type)
+        case .takeOver(let id, let name, let origin):
+            struct Hub: Encodable { var id, name, origin: String }
+            try line.encode("take_over", forKey: .type)
+            try line.encode(Hub(id: id, name: name, origin: origin), forKey: .hub)
+        case .takePage:
+            try line.encode("take_page", forKey: .type)
+        case .stopTakingOver:
+            try line.encode("stop_taking_over", forKey: .type)
         }
     }
 
     /// The message with its line end.
     func line() throws -> Data {
+        if case .takePage(let page) = self {
+            // Passed on as it came. JSON has line ends only between its parts.
+            return Data(#"{"type":"take_page","archive":"#.utf8) + page.map { $0 == 0x0A || $0 == 0x0D ? 0x20 : $0 } + Data("}\n".utf8)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         return try encoder.encode(self) + [0x0A]
@@ -348,11 +391,23 @@ public enum LinkEvent: Equatable, Sendable {
     case request(LinkRequest)
     case macs(LinkMacs)
     case usage(LinkUsageNews)
+    /// Another Mac gave this one a name.
+    case renamed(LinkOwnName)
+    /// Another Mac is the hub now, and this is how to connect to it.
+    case moved(MainMac)
+    case takingOver(LinkTakingOver)
+}
+
+/// How far the server is with taking over.
+public enum LinkTakingOver: Equatable, Sendable {
+    /// The hub so far connects with this token.
+    case begun(token: String)
+    case tookPage
 }
 
 extension LinkEvent {
     private enum CodingKeys: String, CodingKey {
-        case type, `protocol`, devices, code, ended, mac
+        case type, `protocol`, devices, code, ended, mac, step, token
         case canChange = "can_change"
         case expiresAt = "expires_at"
     }
@@ -388,6 +443,16 @@ extension LinkEvent {
                 event = .macs(try LinkMacs(from: decoder))
             case "usage":
                 event = .usage(try LinkUsageNews(from: decoder))
+            case "renamed":
+                event = .renamed(try LinkOwnName(from: decoder))
+            case "moved":
+                event = .moved(try MainMac(from: decoder))
+            case "hub":
+                switch try line.decode(String.self, forKey: .step) {
+                case "begun": event = .takingOver(.begun(token: try line.decode(String.self, forKey: .token)))
+                case "taken": event = .takingOver(.tookPage)
+                default: break
+                }
             default:
                 break
             }

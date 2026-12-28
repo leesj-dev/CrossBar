@@ -14,7 +14,7 @@ struct DevicesSettings: View {
     var body: some View {
         phonePage
         if !link.phones.isEmpty { phones }
-        OtherMacsSettings(openURL: openURL)
+        MyMacsSettings(openURL: openURL)
         limitHistory
     }
 
@@ -25,20 +25,20 @@ struct DevicesSettings: View {
         @Bindable var link = link
         Section {
             Toggle(isOn: $link.servesPhone) {
-                SettingsTitle("agentsmeter", info: "See limits and change accounts from your phone, over Tailscale.")
+                SettingsTitle("agentsmeter", info: "See limits and change accounts from any browser, over Tailscale.")
             }
             if link.servesPhone, link.problem == nil {
                 LinkAddressRow(use: .phones, link: link, openURL: openURL)
                 if case .working = link.address { addPhone }
             }
         } header: {
-            Text("Phone")
+            Text("Web Dashboard")
         } footer: {
             SectionNotes {
                 if link.servesPhone { ServerProblemNote(link: link) }
                 if link.endedGuest != .mac, let ended = endedText { SettingsNote(ended, isInfo: link.ended == .used) }
                 if !container.launchAtLogin.isEnabled {
-                    SettingsNote("Your phone can reach agentsmeter while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
+                    SettingsNote("Your devices can reach agentsmeter while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
                 }
             }
         }
@@ -53,7 +53,7 @@ struct DevicesSettings: View {
         } else if link.isAddingPhone {
             NewCodeRows(link: link)
         } else {
-            Button("Add Phone…") { link.isAddingPhone = true }
+            Button("Add Device…") { link.isAddingPhone = true }
         }
     }
 
@@ -69,7 +69,7 @@ struct DevicesSettings: View {
     // MARK: Phones
 
     private var phones: some View {
-        Section("Phones") {
+        Section("Connected Devices") {
             ForEach(link.phones) { device in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -197,7 +197,7 @@ struct LinkAddressRow: View {
     var body: some View {
         switch link.address {
         case .notInstalled:
-            row(text("You need Tailscale on this Mac and on your phone to use agentsmeter.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
+            row(text("You need Tailscale on this Mac and on your other device to use agentsmeter.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
                 openURL(URL(string: "https://tailscale.com/download")!)
             }
         case .off:

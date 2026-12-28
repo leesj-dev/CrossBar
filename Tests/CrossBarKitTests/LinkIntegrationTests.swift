@@ -123,7 +123,7 @@ final class LinkIntegrationTests: XCTestCase {
         let asks = try await change("claudeApp", to: home.key, on: mac)
         XCTAssertEqual(asks["state"] as? String, "needs_confirmation", "\(asks)")
         XCTAssertEqual(asks["sessions"] as? Int, 2)
-        XCTAssertEqual(asks["message"] as? String, "Claude will quit and reopen. 2 Code sessions in it will stop.")
+        XCTAssertEqual(asks["message"] as? String, "Claude Desktop will quit and reopen. 2 Code sessions in it will stop.")
         XCTAssertEqual(app.now.changes, [])
         let confirmed = try await change("claudeApp", to: home.key, on: mac, confirmed: 2)
         XCTAssertEqual(confirmed["state"] as? String, "done", "\(confirmed)")
@@ -174,6 +174,148 @@ final class LinkIntegrationTests: XCTestCase {
         }
     }
 
+    /// What Tailscale does between more Macs. One that is off is reached by nobody.
+    private struct Net: MacTransport {
+        let macs: [String: FakeTailscale]
+        let session = MacURLSession()
+
+        func send(_ request: URLRequest) async throws -> (status: Int, body: Data) {
+            guard let url = request.url, let target = macs[url.host() ?? ""]?.target,
+                  let there = URL(string: target + url.path() + (url.query().map { "?\($0)" } ?? "")) else { throw URLError(.cannotConnectToHost) }
+            var request = request
+            request.url = there
+            return try await session.send(request)
+        }
+    }
+
+    private func sql(_ statement: String, in folder: URL) throws -> String {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = ["-cmd", ".timeout 5000", folder.appendingPathComponent("crossbar.db").path, statement]
+        process.standardOutput = pipe
+        try process.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0, statement)
+        return String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func testTheHubMovesWithItsHistoryWhileOneMacIsOff() async throws {
+        guard let path = ProcessInfo.processInfo.environment["CROSSBAR_SERVER"] else {
+            throw XCTSkip("CROSSBAR_SERVER names no server")
+        }
+        continueAfterFailure = false
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("LinkIntegrationTests-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let names = ["mini", "book", "studio"]
+        let tailscales = Dictionary(uniqueKeysWithValues: names.map { ("\($0).example.ts.net", FakeTailscale(host: "\($0).example.ts.net")) })
+        let work = AccountsFixture.Entry(kind: .claude, label: "Work", used: (42, 31))
+        var containers: [String: AppContainer] = [:], links: [String: LinkStore] = [:], ids: [String: String] = [:], defaults: [String: UserDefaults] = [:], storages: [String: MainMacStorage] = [:]
+        func store(_ name: String, _ defaults: UserDefaults) -> LinkStore {
+            let program = ServerProgram(locate: { URL(fileURLWithPath: path) }, dataFolder: root.appendingPathComponent(name))
+            let storage = storages[name] ?? MainMacStorage.memory(defaults)
+            storages[name] = storage
+            return LinkStore(
+                defaults: defaults, server: LinkServer(program: program, log: { _ in }),
+                publisher: PhonePublisher(commands: tailscales["\(name).example.ts.net"]!), storage: storage,
+                transport: Net(macs: tailscales), computerName: name)
+        }
+        for (index, name) in names.enumerated() {
+            let container = try await AccountsFixture.make(
+                [work], seats: [FakeSeat(.claudeCode, current: work.key, saved: [work.key])],
+                usageHistory: UsageHistoryStore(collector: SessionsCollector(sessions: ["codex:\(name)": 10 * (index + 1)])),
+                link: { defaults[name] = $0; return store(name, $0) }, in: self).container
+            let link = container.link
+            addTeardownBlock { @MainActor in link.stop() }
+            link.start(macID: container.accountKeys.macID)
+            (containers[name], links[name]) = (container, link)
+            ids[name] = container.accountKeys.macID.uuidString.lowercased()
+        }
+        let (mini, book, studio) = (links["mini"]!, links["book"]!, links["studio"]!)
+
+        // The first Mac that adds another one is the hub, and any of them can add the next.
+        XCTAssertNil(mini.hubID)
+        mini.addMac()
+        try await waitUntil(timeout: .seconds(10)) { mini.macInvitation != nil }
+        book.typedLink = mini.macInvitation!.link
+        await book.connect()
+        XCTAssertNil(book.connectFailure)
+        try await waitUntil(timeout: .seconds(10)) { book.canManageMacs && mini.hubID == ids["mini"] && !mini.isAddingMac }
+        book.addMac()
+        try await waitUntil { book.macInvitation != nil }
+        studio.typedLink = book.macInvitation!.link
+        await studio.connect()
+        XCTAssertNil(studio.connectFailure)
+        try await waitUntil(timeout: .seconds(10)) { book.addedMac == "studio" && studio.otherMacs.count == 2 && mini.connectedMacs.count == 2 }
+        XCTAssertFalse(book.isAddingMac)
+
+        // Names, from every side
+        studio.rename(ids["mini"], to: "Server")
+        try await waitUntil { mini.ownName == "Server" && book.mainMacName == "Server" }
+        mini.rename(ids["studio"], to: "Desk")
+        try await waitUntil { studio.ownName == "Desk" && book.otherMacs.contains { $0.name == "Desk" } }
+        book.rename(nil, to: "Travel")
+        try await waitUntil { studio.otherMacs.contains { $0.name == "Travel" } && mini.otherMacs.contains { $0.name == "Travel" } }
+
+        // A long history, and a phone that is not copied
+        let miniData = root.appendingPathComponent("mini"), bookData = root.appendingPathComponent("book")
+        mini.servesPhone = true
+        try await waitUntil(timeout: .seconds(20)) { mini.isReady && book.mainMacStatus == .connected && studio.mainMacStatus == .connected }
+        _ = try sql("""
+            INSERT INTO series(account, resource, mac) VALUES ('claude:old', 'weekly', '\(ids["mini"]!)');
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+            INSERT INTO sample(series, fetched_at, used, limit_value)
+            SELECT (SELECT id FROM series WHERE account = 'claude:old'), 1700000000 + i * 60, i % 100, 100 FROM n;
+            """, in: miniData)
+        for container in containers.values { await container.usageHistory.refresh() }
+        try await waitUntil(timeout: .seconds(10)) { mini.usageElsewhere.macs.count == 2 && book.usageElsewhere.macs.count == 2 }
+
+        // One is off while the hub moves.
+        studio.stop()
+        try await waitUntil(timeout: .seconds(60)) { mini.otherMacs.first { $0.id == ids["studio"] }?.isOnline == false }
+        mini.moveHub(to: ids["studio"]!)
+        try await waitUntil { mini.hubMove?.problem != nil }
+        // Without Tailscale nothing changes.
+        let bookTailscale = tailscales["book.example.ts.net"]!
+        bookTailscale.set(status: #"{"BackendState":"Stopped"}"#)
+        mini.moveHub(to: ids["book"]!)
+        try await waitUntil(timeout: .seconds(20)) { book.hubMove?.problem == "Turn on Tailscale on that Mac." && book.takingOver == nil }
+        XCTAssertEqual(book.hubID, ids["mini"])
+        XCTAssertFalse(book.servesMacs)
+        XCTAssertEqual(book.mainMacStatus, .connected)
+        bookTailscale.set(status: FakeTailscale.running.replacingOccurrences(of: "test-mac", with: "book"))
+        mini.moveHub(to: ids["book"]!)
+        try await waitUntil(timeout: .seconds(60)) { book.hubID == ids["book"] && mini.hubID == ids["book"] && mini.mainMacStatus == .connected }
+        XCTAssertTrue(book.servesMacs && book.servesPhone)
+        XCTAssertFalse(mini.servesMacs || mini.servesPhone)
+        XCTAssertTrue(mini.forwards)
+        XCTAssertEqual(mini.mainMacName, "Travel")
+        try await waitUntil(timeout: .seconds(20)) { book.takingOver == nil && book.otherMacs.contains { $0.name == "Server" && $0.isOnline } }
+        let old = "SELECT count(*), sum(used) FROM sample JOIN series ON id = series WHERE account = 'claude:old'"
+        XCTAssertEqual(try sql(old, in: bookData), try sql(old, in: miniData))
+        XCTAssertEqual(try sql("SELECT count(*) FROM device WHERE mac IS NOT NULL", in: bookData), "2")
+        XCTAssertEqual(try sql("SELECT count(*) FROM moved WHERE token IS NULL", in: miniData), "1")
+        try await waitUntil(timeout: .seconds(10)) { book.usageElsewhere.macs.count == 2 && mini.usageElsewhere.macs.count == 2 }
+
+        // The one that was off finds the new hub by itself, also when the first try is long after.
+        let late = store("studio", defaults["studio"]!)
+        addTeardownBlock { @MainActor in late.stop() }
+        late.start(macID: UUID(uuidString: ids["studio"]!)!)
+        try await waitUntil(timeout: .seconds(20)) { late.mainMacStatus == .connected && late.hubID == ids["book"] }
+        XCTAssertEqual(late.ownName, "Desk")
+        // Nobody needs the way there any more.
+        try await waitUntil(timeout: .seconds(20)) { !mini.forwards }
+
+        // And back again.
+        try await waitUntil(timeout: .seconds(20)) { mini.canManageMacs && mini.otherMacs.allSatisfy(\.isOnline) }
+        mini.moveHub(to: ids["mini"]!)
+        try await waitUntil(timeout: .seconds(60)) { mini.hubID == ids["mini"] && book.hubID == ids["mini"] && late.hubID == ids["mini"] }
+        try await waitUntil(timeout: .seconds(20)) { book.mainMacStatus == .connected && late.mainMacStatus == .connected }
+        try await waitUntil(timeout: .seconds(20)) { !book.forwards }
+        XCTAssertEqual(mini.connectedMacs.count, 2)
+        XCTAssertEqual(try sql(old, in: miniData), try sql(old, in: bookData))
+    }
+
     func testTwoMacsSeeAndChangeEachOther() async throws {
         guard let path = ProcessInfo.processInfo.environment["CROSSBAR_SERVER"] else {
             throw XCTSkip("CROSSBAR_SERVER names no server")
@@ -203,8 +345,8 @@ final class LinkIntegrationTests: XCTestCase {
             book.link.stop()
             mini.link.stop()
         }
-        mini.link.servesMacs = true
         mini.link.start(macID: mini.accountKeys.macID)
+        mini.link.servesMacs = true
         book.link.start(macID: book.accountKeys.macID)
         let (miniID, bookID) = (mini.accountKeys.macID.uuidString.lowercased(), book.accountKeys.macID.uuidString.lowercased())
         try await waitUntil(timeout: .seconds(10)) { if case .working = mini.link.address { true } else { false } }

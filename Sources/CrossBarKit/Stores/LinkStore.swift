@@ -5,7 +5,7 @@ import Foundation
 import Observation
 
 /// The limit history, the phone page and the other Macs. It starts and stops the server and keeps its address up, or
-/// connects to the main Mac, whose server knows the other Macs. Made without a server it only remembers the
+/// connects to the main Mac, the hub, whose server knows the other Macs. Made without a server it only remembers the
 /// settings, so no test starts a process.
 @MainActor
 @Observable
@@ -14,11 +14,20 @@ final class LinkStore {
     nonisolated static let phoneKey = "crossbar.link.phone"
     nonisolated static let macsKey = "crossbar.link.macs"
     nonisolated static let portKey = "crossbar.link.servePort"
+    nonisolated static let forwardsKey = "crossbar.link.forwards"
+    nonisolated static let nameKey = "crossbar.link.macName"
+    nonisolated static let namedAtKey = "crossbar.link.macNamedAt"
 
     /// A code that a phone or a Mac can be connected with now.
     struct PairingCode: Equatable {
         let code: String
         let guest: LinkGuest
+        let expiresAt: Date
+    }
+
+    /// A link that connects one more Mac to the hub.
+    struct MacInvitation: Equatable {
+        let link: String
         let expiresAt: Date
     }
 
@@ -36,22 +45,29 @@ final class LinkStore {
             guard servesPhone != oldValue else { return }
             defaults.set(servesPhone, forKey: Self.phoneKey)
             isAddingPhone = false
-            apply()
+            if !isAdopting { apply() }
         }
     }
 
-    /// Makes this Mac the main Mac.
+    /// Makes this Mac the hub.
     var servesMacs: Bool {
         didSet {
             guard servesMacs != oldValue else { return }
             defaults.set(servesMacs, forKey: Self.macsKey)
+            guard !isAdopting else { return }
             cancelCode(for: .mac)
+            if servesMacs { forwards = false }
             apply()
         }
     }
 
+    /// Whether this Mac was the hub, and still tells the Macs that were off where it is now.
+    private(set) var forwards: Bool {
+        didSet { if forwards != oldValue { defaults.set(forwards, forKey: Self.forwardsKey) } }
+    }
+
     /// Whether phones or other Macs can connect to this one.
-    var isServing: Bool { servesPhone || servesMacs }
+    var isServing: Bool { servesPhone || servesMacs || forwards }
 
     private(set) var problem: LinkServer.Problem?
     private(set) var historySince: Date?
@@ -71,7 +87,7 @@ final class LinkStore {
     private(set) var otherMacs: [LinkMac] = []
     private(set) var changesElsewhere: [OtherMacSeat: OtherMacChange] = [:]
     /// What the other Macs used, and what they are called.
-    @ObservationIgnored private(set) var usageElsewhere = OtherMacsUsage()
+    @ObservationIgnored var usageElsewhere = OtherMacsUsage()
     @ObservationIgnored private(set) var macNames: [String: String] = [:]
     /// The Mac this one is connected to.
     private(set) var mainMacName: String?
@@ -79,6 +95,19 @@ final class LinkStore {
     private(set) var isConnecting = false
     /// Why the last link didn't connect this Mac.
     private(set) var connectFailure: String?
+    /// The name the user gave this Mac, and when. Nil while it goes by the computer's name.
+    private(set) var chosenName: LinkOwnName?
+    /// Whether Settings shows how to add a Mac.
+    private(set) var isAddingMac = false
+    /// The link that another Mac, the hub, made for this one to show.
+    private(set) var invitationFromHub: MacInvitation?
+    /// Why a Mac could not be added or renamed, or the hub not be moved.
+    private(set) var macsFailure: String?
+    /// The Mac that was just added.
+    private(set) var addedMac: String?
+    /// The hub on its way to another Mac, or why it didn't get there.
+    private(set) var hubMove: LinkHubMove?
+    @ObservationIgnored private var dismissedMove: String?
     /// Whether Settings shows the field for the link, and what is in it. The panel closes while the user copies it.
     var isEnteringLink = false {
         didSet { if !isEnteringLink { (typedLink, connectFailure) = ("", nil) } }
@@ -95,13 +124,31 @@ final class LinkStore {
     @ObservationIgnored var onRequest: (LinkRequest) -> Void = { _ in }
 
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let server: LinkServer?
+    @ObservationIgnored let server: LinkServer?
     @ObservationIgnored private let publisher: PhonePublisher?
-    @ObservationIgnored private let storage: MainMacStorage
-    @ObservationIgnored private let usageFile: OtherMacsUsageFile?
+    @ObservationIgnored let storage: MainMacStorage
+    @ObservationIgnored let usageFile: OtherMacsUsageFile?
     @ObservationIgnored private let transport: (any MacTransport)?
     @ObservationIgnored private let changeEnds: Duration
-    @ObservationIgnored private var mainMac: MainMacLink?
+    @ObservationIgnored private(set) var mainMac: MainMacLink?
+    /// The hub so far, until this Mac is connected to the new one.
+    @ObservationIgnored var leaving: MainMacLink?
+    // While this Mac becomes the hub: what its server says is kept until it is one.
+    @ObservationIgnored var takingOver: Task<Void, Never>?
+    @ObservationIgnored var lastTakeOver: String?
+    @ObservationIgnored var takeOverTiming = TakeOverTiming()
+    @ObservationIgnored var hubToken: String?
+    @ObservationIgnored var pagesTaken = 0
+    @ObservationIgnored var timesReady = 0
+    @ObservationIgnored var serverMacs = LinkMacs()
+    @ObservationIgnored var serverUsage = OtherMacsUsage()
+    /// Whether this Mac was a hub when CrossBar was opened, until the server says for which Macs.
+    @ObservationIgnored private var wasHubBefore = false
+    /// Whether this Mac only became the hub to add the first Mac.
+    @ObservationIgnored private var isNewHub = false
+    /// Whether the settings only follow what happened already.
+    @ObservationIgnored private var isAdopting = false
+    @ObservationIgnored private let computerName: String
     /// Since when the main Mac can't be reached.
     @ObservationIgnored private var lostAt: Date?
     @ObservationIgnored private var macID: UUID?
@@ -113,7 +160,7 @@ final class LinkStore {
         defaults: UserDefaults, server: LinkServer? = nil, publisher: PhonePublisher? = nil, dataFolder: URL? = nil,
         tailscaleApp: @escaping () -> URL? = { nil }, storage: MainMacStorage? = nil, usageFile: OtherMacsUsageFile? = nil,
         transport: (any MacTransport)? = nil,
-        changeEnds: Duration = .seconds(220)
+        changeEnds: Duration = .seconds(220), computerName: String = MacName.current
     ) {
         self.defaults = defaults
         self.server = server
@@ -124,9 +171,12 @@ final class LinkStore {
         self.usageFile = usageFile
         self.transport = transport
         self.changeEnds = changeEnds
+        self.computerName = computerName
         recordsHistory = defaults.bool(forKey: Self.historyKey)
         servesPhone = defaults.bool(forKey: Self.phoneKey)
         servesMacs = defaults.bool(forKey: Self.macsKey)
+        forwards = defaults.bool(forKey: Self.forwardsKey)
+        chosenName = defaults.string(forKey: Self.nameKey).map { LinkOwnName(name: $0, namedAt: defaults.integer(forKey: Self.namedAtKey)) }
         server?.didChange = { [weak self] in self?.serverChanged() }
         server?.onEvent = { [weak self] in self?.receive($0) }
         publisher?.didChange = { [weak self] in self?.addressChanged() }
@@ -158,6 +208,7 @@ final class LinkStore {
     func start(macID: UUID) {
         guard self.macID == nil else { return }
         self.macID = macID
+        wasHubBefore = servesMacs
         apply()
         if transport != nil, let main = storage.read() { follow(main) }
         guard publisher != nil else { return }
@@ -172,20 +223,36 @@ final class LinkStore {
     /// For quitting: the server and Tailscale's command end with their pipes, and nothing waits for them.
     func stop() {
         wakes?.cancel()
+        takingOver?.cancel()
+        leaving?.stop()
         mainMac?.stop()
         publisher?.closeNow()
         server?.closeNow()
     }
 
-    private func apply() {
-        guard let macID else { return }
+    func apply() {
+        guard macID != nil, takingOver == nil else { return }
         if !servesMacs, mainMac == nil { forgetUsage() }
         guard isServing || recordsHistory else {
             server?.stop()
             (devices, historySince) = ([], nil)
             return
         }
-        server?.run(LinkHello(appVersion: AppInfo.version, macID: macID, macName: MacName.current, phone: servesPhone, macs: servesMacs))
+        server?.run(hello(phone: servesPhone, macs: servesMacs || forwards, forwards: forwards))
+    }
+
+    func hello(phone: Bool, macs: Bool, forwards: Bool) -> LinkHello {
+        LinkHello(
+            appVersion: AppInfo.version, macID: macID ?? UUID(), macName: ownName, phone: phone, macs: macs,
+            namedAt: chosenName?.namedAt ?? 0, forwards: forwards)
+    }
+
+    /// Notes what this Mac is from now on, without starting anything over.
+    func adopt(phone: Bool, macs: Bool, forwards: Bool) {
+        isAdopting = true
+        defer { isAdopting = false }
+        (servesPhone, servesMacs) = (phone, macs)
+        self.forwards = forwards
     }
 
     /// Try Now: starts the server without waiting for its next turn.
@@ -216,22 +283,44 @@ final class LinkStore {
     func receive(_ event: LinkEvent) {
         switch event {
         case .ready:
+            timesReady += 1
+            // The server may have been greeted with an earlier name.
+            if let chosenName, let ownID { server?.send(.rename(mac: ownID, chosenName.name, namedAt: chosenName.namedAt)) }
             onReady()
         case .devices(let devices):
             self.devices = devices
+            // A Mac that is removed learns it from the server, which therefore runs until CrossBar is opened again.
+            if takingOver == nil, connectedMacs.isEmpty, forwards || (wasHubBefore && !isAddingMac) { stopServingMacs() }
+            wasHubBefore = false
         case .pairing(.code(let text, let guest, let expiresAt)):
             ended = nil
             code = PairingCode(code: text, guest: guest, expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt)))
         case .pairing(.ended(let end)):
-            endedGuest = code?.guest ?? endedGuest
+            // Another Mac showed that code.
+            guard let guest = code?.guest else { return }
+            endedGuest = guest
             code = nil
             ended = end == .cancelled ? nil : end
             if end == .used { isAddingPhone = false }
+            if guest == .mac, end != .cancelled {
+                isAddingMac = false
+                if end != .used, isNewHub { servesMacs = false }
+                isNewHub = false
+            }
         case .request(let request):
             onRequest(request)
         case .macs(let macs):
-            show(macs)
+            if takingOver != nil { serverMacs = macs } else if mainMac == nil { show(macs) }
+        case .renamed(let name):
+            adopt(name)
+        case .moved(let hub):
+            handedOver(to: hub)
+        case .takingOver(.begun(let token)):
+            hubToken = token
+        case .takingOver(.tookPage):
+            pagesTaken += 1
         case .usage(let news):
+            if takingOver != nil { return serverUsage.take(news) }
             // After it was switched off, or on its way to another main Mac.
             guard servesMacs, mainMac == nil else { return }
             usageElsewhere.take(news)
@@ -249,6 +338,7 @@ final class LinkStore {
         guard origin != publishedOrigin else { return }
         publishedOrigin = origin
         server?.send(.publish(origin: origin))
+        makeInvitation()
     }
 
     /// Something about Tailscale may have changed.
@@ -289,6 +379,129 @@ final class LinkStore {
         return "\(origin)/#\(code.code)"
     }
 
+    // MARK: Names
+
+    var ownID: String? { macID?.uuidString.lowercased() }
+    var ownName: String { chosenName?.name ?? computerName }
+
+    /// The Mac that the others are connected to. Nil while there is only this one.
+    var hubID: String? { mainMac?.main.id ?? (servesMacs && !connectedMacs.isEmpty ? ownID : nil) }
+
+    /// Whether names of other Macs, links and the hub can be changed from here now.
+    var canManageMacs: Bool { mainMac == nil ? server?.ready != nil : mainMacStatus == .connected && mainMac?.isCurrent == true }
+
+    func rename(_ mac: String?, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        macsFailure = nil
+        if mac == nil || mac == ownID {
+            guard name != ownName else { return }
+            adopt(LinkOwnName(name: name, namedAt: max(Int(Date().timeIntervalSince1970), (chosenName?.namedAt ?? 0) + 1)))
+            if let chosenName, let ownID { server?.send(.rename(mac: ownID, name, namedAt: chosenName.namedAt)) }
+        } else if let mac {
+            manage({ try await $0.rename(mac: mac, name) }, here: .rename(mac: mac, name, namedAt: nil))
+        }
+    }
+
+    /// The name that was chosen last counts, wherever that was.
+    func adopt(_ name: LinkOwnName) {
+        guard name.namedAt > chosenName?.namedAt ?? 0 else { return }
+        chosenName = name
+        defaults.set(name.name, forKey: Self.nameKey)
+        defaults.set(name.namedAt, forKey: Self.namedAtKey)
+        mainMac?.rename(name)
+    }
+
+    /// Asks the hub, which can be this Mac.
+    private func manage(_ ask: @escaping (MainMacLink) async throws -> Void, here message: LinkMessage) {
+        guard let mainMac else {
+            server?.send(message)
+            return
+        }
+        Task {
+            do { try await ask(mainMac) } catch { macsFailure = error.localizedDescription }
+        }
+    }
+
+    // MARK: Adding Macs
+
+    var macInvitation: MacInvitation? {
+        if let invitationFromHub { return invitationFromHub }
+        guard let code, code.guest == .mac, let pairingLink else { return nil }
+        return MacInvitation(link: pairingLink, expiresAt: code.expiresAt)
+    }
+
+    /// Makes a link. The first Mac that adds another one becomes the hub.
+    func addMac() {
+        (isAddingMac, macsFailure, addedMac, ended) = (true, nil, nil, nil)
+        guard let mainMac else {
+            if servesMacs {
+                makeInvitation()
+            } else {
+                isNewHub = true
+                servesMacs = true
+            }
+            return
+        }
+        Task {
+            do {
+                let (link, expiresAt) = try await mainMac.invite()
+                guard isAddingMac else { return await mainMac.cancelInvitation() }
+                let end = Date(timeIntervalSince1970: TimeInterval(expiresAt))
+                let invitation = MacInvitation(link: link, expiresAt: end)
+                invitationFromHub = invitation
+                try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+                guard invitationFromHub == invitation else { return }
+                (isAddingMac, invitationFromHub, macsFailure) = (false, nil, "The link expired.")
+            } catch {
+                (isAddingMac, macsFailure) = (false, error.localizedDescription)
+            }
+        }
+    }
+
+    /// Once this Mac has an address.
+    private func makeInvitation() {
+        guard isAddingMac, mainMac == nil, code?.guest != .mac, case .working = address else { return }
+        createCode(for: .mac)
+    }
+
+    func cancelAddingMac() {
+        isAddingMac = false
+        isEnteringLink = false
+        if let mainMac {
+            if invitationFromHub != nil { Task { await mainMac.cancelInvitation() } }
+            invitationFromHub = nil
+        } else {
+            cancelCode(for: .mac)
+            if isNewHub { servesMacs = false }
+            isNewHub = false
+        }
+    }
+
+    /// No Mac is left that needs this one.
+    private func stopServingMacs() {
+        let wasRunning = servesMacs || forwards
+        adopt(phone: servesPhone, macs: false, forwards: false)
+        if wasRunning { apply() }
+    }
+
+    // MARK: Moving the hub
+
+    /// Makes a Mac the hub. It takes over by itself, and every Mac hears how that goes.
+    func moveHub(to mac: String) {
+        macsFailure = nil
+        manage({ try await $0.moveHub(to: mac) }, here: .moveHub(to: mac))
+    }
+
+    /// The user has read what is written under the Macs.
+    func dismissMacsNote() {
+        (macsFailure, addedMac) = (nil, nil)
+        if let hubMove, hubMove.problem != nil {
+            dismissedMove = hubMove.id
+            self.hubMove = nil
+        }
+    }
+
     // MARK: The main Mac
 
     /// Connects this Mac to the one that made the link.
@@ -302,9 +515,11 @@ final class LinkStore {
         connectFailure = nil
         defer { isConnecting = false }
         do {
-            let main = try await MainMacLink.connect(invitation, macID: macID, macName: MacName.current, transport: transport)
+            let main = try await MainMacLink.connect(
+                invitation, macID: macID, macName: ownName, namedAt: chosenName?.namedAt ?? 0, transport: transport)
             try storage.write(main)
             isEnteringLink = false
+            isAddingMac = false
             // The others are connected to one Mac.
             servesMacs = false
             follow(main)
@@ -316,22 +531,33 @@ final class LinkStore {
     }
 
     func disconnect() {
-        guard let leaving = mainMac else { return }
-        mainMac = nil
-        (mainMacName, mainMacStatus) = (nil, nil)
+        guard let old = mainMac else { return }
+        leaveMainMac()
         storage.remove()
         show(LinkMacs())
         forgetUsage()
         usageFile?.remove()
-        Task { await leaving.leave() }
+        Task { await old.leave() }
     }
 
-    private func follow(_ main: MainMac) {
+    func leaveMainMac() {
+        mainMac = nil
+        (mainMacName, mainMacStatus, isAddingMac, invitationFromHub) = (nil, nil, false, nil)
+    }
+
+    /// `usage` is what the hub so far said, when this one takes its place.
+    func follow(_ main: MainMac, usage: OtherMacsUsage? = nil) {
         guard let transport else { return }
         mainMac?.stop()
-        let saved = usageFile?.read(main: main.id)
-        (usageElsewhere, macNames) = (saved?.usage ?? OtherMacsUsage(), saved?.names ?? [:])
-        let link = MainMacLink(main: main, macName: MacName.current, usage: usageElsewhere, transport: transport) {
+        if let usage {
+            usageElsewhere = usage
+        } else {
+            let saved = usageFile?.read(main: main.id)
+            (usageElsewhere, macNames) = (saved?.usage ?? OtherMacsUsage(), saved?.names ?? [:])
+        }
+        let link = MainMacLink(
+            main: main, macName: ownName, namedAt: chosenName?.namedAt ?? 0, usage: usageElsewhere, transport: transport
+        ) {
             AppLog.notice(.link, $0)
         }
         mainMac = link
@@ -339,6 +565,12 @@ final class LinkStore {
         link.didChange = { [weak self] in self?.mainMacChanged() }
         link.onWantsState = { [weak self] in self?.onReady() }
         link.onRequest = { [weak self] in self?.onRequest($0) }
+        link.onName = { [weak self] in self?.adopt($0) }
+        link.onTakeOver = { [weak self] in self?.takeOver($0) }
+        link.onMoved = { [weak self, weak link] hub in
+            guard let self, let link else { return }
+            hubMoved(from: link, to: hub)
+        }
         link.usageDidChange = { [weak self, weak link] in
             guard let self, let link, link === mainMac else { return }
             usageElsewhere = link.usage
@@ -357,6 +589,10 @@ final class LinkStore {
         if let name = macs.macs.first(where: { $0.id == mainMac.main.id })?.name { mainMacName = name }
         if mainMac.status == .connected {
             lostAt = nil
+            if let old = leaving {
+                leaving = nil
+                Task { await old.leaveMoved() }
+            }
         } else {
             // Nothing is known about any of them now.
             let since = lostAt ?? Date()
@@ -384,8 +620,13 @@ final class LinkStore {
 
     // MARK: Changes on other Macs
 
-    private func show(_ macs: LinkMacs) {
+    func show(_ macs: LinkMacs) {
+        if invitationFromHub != nil, let new = macs.macs.first(where: { mac in !otherMacs.contains { $0.id == mac.id } }) {
+            (isAddingMac, invitationFromHub, addedMac) = (false, nil, new.name)
+        }
         if macs.macs != otherMacs { otherMacs = macs.macs }
+        let move = macs.move?.id == dismissedMove ? nil : macs.move
+        if move != hubMove { hubMove = move }
         let names = macNames.merging(macs.macs.map { ($0.id, $0.name) }) { $1 }
         if names != macNames {
             macNames = names

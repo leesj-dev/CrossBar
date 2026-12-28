@@ -406,17 +406,28 @@ final class SeatStoreTests: XCTestCase {
         XCTAssertEqual(store.failures, [:], "a copy that wasn't saved is not a failed change")
     }
 
-    func testAppsAreNamedByCardAndUnusedOnesLeftOut() async {
+    func testAppsAreMarkedByTheirSignIn() async {
         defaults.set(["claude@aaaa1111": a.rawValue, "claude@bbbb2222": b.rawValue], forKey: AccountKeyStore.storageKey)
         let app = FakeSeat(.claudeApp, current: a), code = FakeSeat(.claudeCode, current: b)
         let store = makeStore([app, code])
         await store.refresh()
-        XCTAssertEqual(store.apps(using: "claude@aaaa1111"), [.claudeApp])
-        XCTAssertEqual(store.apps(using: "claude@bbbb2222"), [.claudeCode])
+        XCTAssertEqual(store.apps(using: "claude@aaaa1111"), [.app(.claudeApp)])
+        XCTAssertEqual(store.apps(using: "claude@bbbb2222"), [.app(.claudeCode)])
         XCTAssertEqual(store.apps(using: "claude@cccc3333"), [])
+
         code.set { $0.presence = .unused }
         await store.refresh()
+        XCTAssertEqual(store.apps(using: "claude@bbbb2222"), [.app(.claudeCode)], "it is still signed in")
+
+        code.set { $0.current = [] }
+        await store.refresh()
+        XCTAssertEqual(store.apps(using: "claude@aaaa1111"), [.mac([.claudeApp])], "the other app is signed out")
         XCTAssertEqual(store.apps(using: "claude@bbbb2222"), [])
+
+        code.set { [a] in $0.current = [a] }
+        await store.refresh()
+        XCTAssertEqual(store.apps(using: "claude@aaaa1111"), [.mac([.claudeApp, .claudeCode])])
+        XCTAssertEqual(store.apps(using: "claude@aaaa1111").map(\.tooltip), ["Claude Desktop and Claude CLI use this account"])
     }
 
     func testTheLastStateIsPublishedWithoutAddresses() async throws {

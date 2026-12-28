@@ -44,6 +44,15 @@ CREATE TABLE usage(
   PRIMARY KEY(mac, day)) STRICT;
 CREATE TABLE store(id TEXT NOT NULL) STRICT;  -- one row that names this database
 ",
+    "
+ALTER TABLE device ADD COLUMN named_at INTEGER NOT NULL DEFAULT 0;  -- when a user chose the name, or 0
+CREATE TABLE moved(             -- at most one row: the Mac that is the hub in place of this one
+  id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  token TEXT,                   -- what this Mac connects with, until the app has it
+  at INTEGER NOT NULL) STRICT;
+",
 ];
 
 /// How far back `last_seen_at` may be before it is written again.
@@ -126,6 +135,9 @@ pub enum OnConflict {
 pub struct Device {
     pub id: String,
     pub name: String,
+    /// When a user chose the name. 0 for the one a device has by itself.
+    #[serde(skip)]
+    pub named_at: i64,
     pub can_change: bool,
     /// The id of a Mac. Nothing for a phone.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -290,7 +302,7 @@ impl Db {
 
     pub fn devices(&self) -> Result<Vec<Device>> {
         self.connection
-            .prepare_cached("SELECT id, name, role, mac, created_at, last_seen_at FROM device ORDER BY created_at, id")?
+            .prepare_cached("SELECT id, name, role, mac, created_at, last_seen_at, named_at FROM device ORDER BY created_at, id")?
             .query_map([], device)?
             .collect()
     }
@@ -298,7 +310,7 @@ impl Db {
     pub fn device_by_token(&self, hash: &[u8; 32]) -> Result<Option<Device>> {
         self.connection
             .prepare_cached(
-                "SELECT id, name, role, mac, created_at, last_seen_at FROM device WHERE token_hash = ?1",
+                "SELECT id, name, role, mac, created_at, last_seen_at, named_at FROM device WHERE token_hash = ?1",
             )?
             .query_row([&hash[..]], device)
             .optional()
@@ -322,8 +334,8 @@ impl Db {
             role(device.can_change)
         };
         transaction.execute(
-            "INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![device.id, device.name, &hash[..], role, device.mac, device.created_at, device.last_seen_at],
+            "INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at, named_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![device.id, device.name, &hash[..], role, device.mac, device.created_at, device.last_seen_at, device.named_at],
         )?;
         transaction.commit()
     }
@@ -336,9 +348,11 @@ impl Db {
         Ok(())
     }
 
-    pub fn rename_device(&self, id: &str, name: &str) -> Result<()> {
-        self.connection
-            .execute("UPDATE device SET name = ?2 WHERE id = ?1", [id, name])?;
+    pub fn rename_device(&self, id: &str, name: &str, named_at: i64) -> Result<()> {
+        self.connection.execute(
+            "UPDATE device SET name = ?2, named_at = ?3 WHERE id = ?1",
+            params![id, name, named_at],
+        )?;
         Ok(())
     }
 
@@ -375,6 +389,7 @@ fn device(row: &Row) -> Result<Device> {
         mac: row.get(3)?,
         created_at: row.get(4)?,
         last_seen_at: row.get(5)?,
+        named_at: row.get(6)?,
     })
 }
 

@@ -188,11 +188,11 @@ async fn discard(body: &mut Incoming) {
 #[derive(Debug)]
 pub struct Failure {
     status: StatusCode,
-    code: &'static str,
+    pub code: &'static str,
     pub text: &'static str,
 }
 
-const fn failure(status: StatusCode, code: &'static str, text: &'static str) -> Failure {
+pub const fn failure(status: StatusCode, code: &'static str, text: &'static str) -> Failure {
     Failure { status, code, text }
 }
 
@@ -219,7 +219,7 @@ const FORBIDDEN_ORIGIN: Failure = failure(
 const NOT_PAIRED: Failure = failure(
     StatusCode::UNAUTHORIZED,
     "not_paired",
-    "This phone isn't connected.",
+    "This device isn't connected.",
 );
 const NOT_CONNECTED: Failure = failure(
     StatusCode::UNAUTHORIZED,
@@ -229,7 +229,7 @@ const NOT_CONNECTED: Failure = failure(
 const VIEW_ONLY: Failure = failure(
     StatusCode::FORBIDDEN,
     "view_only",
-    "This phone can only view.",
+    "This device can only view.",
 );
 const TOO_LARGE: Failure = failure(
     StatusCode::PAYLOAD_TOO_LARGE,
@@ -302,7 +302,7 @@ pub const OTHER_VERSION: Failure = failure(
     "other_version",
     "The Macs have different versions of CrossBar. Update it on both.",
 );
-const MACS_OFF: Failure = failure(
+pub const MACS_OFF: Failure = failure(
     StatusCode::FORBIDDEN,
     "macs_off",
     "Other Macs can't connect to this one.",
@@ -415,6 +415,12 @@ fn mac_route(path: &str) -> Option<MacRoute> {
         "/state" => MacRoute::State,
         "/usage" => MacRoute::Usage,
         "/updates" => MacRoute::Updates,
+        "/name" => MacRoute::Name,
+        "/invite" => MacRoute::Invite,
+        "/hub" => MacRoute::Hub,
+        "/hub/archive" => MacRoute::Archive,
+        "/hub/hand-over" => MacRoute::HandOver,
+        "/hub/give-up" => MacRoute::GiveUp,
         _ => match path.strip_prefix("/requests/") {
             Some(rest) => MacRoute::Request(id(rest)?),
             None => MacRoute::Change(id(path.strip_prefix("/changes/")?)?),
@@ -445,10 +451,15 @@ fn route(method: &Method, path: &str) -> Result<Route, Failure> {
     let allowed = match &route {
         Route::Pair | Route::Refresh => method == Method::POST,
         Route::Mac(route) => match route {
-            MacRoute::Pair | MacRoute::Request(_) => method == Method::POST,
-            MacRoute::State | MacRoute::Change(_) => method == Method::PUT,
+            MacRoute::Pair | MacRoute::Request(_) | MacRoute::HandOver | MacRoute::GiveUp => {
+                method == Method::POST
+            }
+            MacRoute::State | MacRoute::Change(_) | MacRoute::Name | MacRoute::Hub => {
+                method == Method::PUT
+            }
+            MacRoute::Invite => matches!(*method, Method::POST | Method::DELETE),
             MacRoute::Usage => matches!(*method, Method::GET | Method::PUT),
-            MacRoute::Updates => method == Method::GET,
+            MacRoute::Updates | MacRoute::Archive => method == Method::GET,
             MacRoute::Leave => method == Method::DELETE,
         },
         Route::Change(_) => reads || method == Method::PUT,
@@ -635,7 +646,7 @@ impl State {
             Route::Mac(MacRoute::Pair) => self.connect_mac(body, now),
             Route::Mac(route) => {
                 let (device, _) = access.from.ok_or(NOT_CONNECTED)?;
-                self.answer_mac(route, device, head.method == Method::GET, query, body, now)
+                self.answer_mac(route, device, &head.method, query, body, now)
             }
             Route::Pair => self.pair(&access, &head.headers, body, now),
             Route::Limits => {
@@ -809,6 +820,7 @@ impl State {
         let device = Device {
             id: pair::uuid(),
             name: pair::device_name(agent).into(),
+            named_at: 0,
             can_change,
             mac: None,
             created_at: now,

@@ -1,6 +1,7 @@
 //! The messages between CrossBar and this program: one JSON object per line on stdin and stdout.
 use crate::changes::Wish;
 use crate::db::Device;
+use crate::hub::{Archive, Moved};
 use crate::usage::{News, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -46,12 +47,36 @@ pub enum Incoming {
     DeviceRemove {
         id: String,
     },
+    /// A name the user gave this Mac, with the time, or another one.
+    Rename {
+        mac: String,
+        name: String,
+        named_at: Option<i64>,
+    },
+    /// Makes another Mac the hub.
+    MoveHub {
+        mac: String,
+    },
+    /// This Mac is connected to the new hub.
+    Followed,
+    /// This Mac becomes the hub in place of `hub`, whose history comes page by page.
+    TakeOver {
+        hub: Moved,
+    },
+    TakePage(Page),
+    StopTakingOver,
     Started {
         id: String,
     },
     Result(Outcome),
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Page {
+    /// As the hub so far sent it.
+    pub archive: Archive,
 }
 
 /// Per provider, the start of a ten-minute step and what it cost in US dollars.
@@ -66,6 +91,12 @@ pub struct Hello {
     pub phone: bool,
     #[serde(default)]
     pub macs: bool,
+    /// When the user chose this Mac's name, or 0.
+    #[serde(default)]
+    pub named_at: i64,
+    /// Whether Macs only come here to learn where the hub went.
+    #[serde(default)]
+    pub forwards: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -159,6 +190,25 @@ pub enum Outgoing {
     Macs(serde_json::Value),
     /// What they used.
     Usage(News),
+    /// Another Mac gave this one a name.
+    Renamed {
+        name: String,
+        named_at: i64,
+    },
+    /// Another Mac is the hub now, and this is how to connect to it.
+    Moved(Moved),
+    /// How far this Mac is with taking over.
+    Hub(HubStep),
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum HubStep {
+    /// `token` is what the hub so far connects with.
+    Begun {
+        token: String,
+    },
+    Taken,
 }
 
 #[derive(Debug, Serialize)]
@@ -387,6 +437,7 @@ pub mod tests {
         let device = Device {
             id: "0b6f8a3e-5a0e-4a53-8f0b-0f6f2c0f7f11".into(),
             name: "iPhone".into(),
+            named_at: 0,
             can_change: true,
             mac: None,
             created_at: 1798340000,

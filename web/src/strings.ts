@@ -53,7 +53,7 @@ export const m = {
   account_ended: () => "Signed out. Sign in on your Mac.",
   account_not_signed_in: () => "Sign in on your Mac to use it here.",
   view_only: () =>
-    "This phone can only view. To allow changes, open CrossBar on your Mac and go to Settings > Devices.",
+    "This device can only view. To allow changes, open CrossBar on your Mac and go to Settings > Devices.",
   show_unused: () => "Show Unused Apps",
   hide_unused: () => "Hide Unused Apps",
   change_unknown: () =>
@@ -62,7 +62,7 @@ export const m = {
 
   pair_title: () => "Connect to CrossBar",
   pair_text: () =>
-    "On your Mac, open CrossBar, go to Settings > Devices, and click Add Phone. Then enter the code here.",
+    "On your Mac, open CrossBar, go to Settings > Devices, and click Add Device. Then enter the code here.",
   pair_code: () => "Code",
   pair_connect: () => "Connect",
   pair_connecting: () => "Connecting…",

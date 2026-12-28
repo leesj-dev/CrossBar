@@ -34,7 +34,7 @@ struct UsageScopeMenu: View {
 
     private func title(_ scope: UsageScope) -> String {
         switch scope {
-        case .allMacs: "All Macs"
+        case .allMacs: "All Devices"
         case .thisMac: "This Mac"
         case .mac(let id): history.otherMacs.first { $0.id == id }?.name ?? "Other Mac"
         }

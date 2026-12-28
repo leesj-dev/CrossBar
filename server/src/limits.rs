@@ -21,11 +21,21 @@ impl Sample {
     }
 }
 
-/// Whether the window started over between two readings in a row. Less use before the same reset time is a
-/// correction by the provider.
+/// The fewest points that use falls by when a provider resets a limit ahead of time.
+const EARLY_RESET: f64 = 5.0;
+
+/// Whether the window started over between two readings in a row. A provider can also reset a limit ahead of
+/// time and keep its reset time: use then falls by half or more. A smaller fall is a correction, and with
+/// another plan the same use is another percentage.
 pub fn was_reset(before: &Sample, after: &Sample) -> bool {
     match (before.resets_at, after.resets_at) {
-        (Some(before), Some(after)) => after - before > SAME_RESET,
+        (Some(resets_before), Some(resets_after)) => {
+            let (from, to) = (before.percent(), after.percent());
+            let same_plan =
+                before.plan.is_none() || after.plan.is_none() || before.plan == after.plan;
+            resets_after - resets_before > SAME_RESET
+                || (same_plan && from - to >= EARLY_RESET && to <= from / 2.0)
+        }
         _ => after.percent() < before.percent(),
     }
 }
@@ -180,19 +190,16 @@ pub fn history(db: &Db, account: &str, resource: &str, now: i64, zone: Tz) -> Re
         if last.fetched_at < first {
             continue;
         }
-        let start = last
+        let scheduled = last
             .resets_at
             .filter(|_| window_seconds > 0)
-            .map(|resets_at| {
-                let start = resets_at - window_seconds;
-                match index
-                    .checked_sub(1)
-                    .and_then(|before| groups[before].last())
-                {
-                    Some(before) => start.max(before.fetched_at),
-                    None => start,
-                }
-            });
+            .map(|resets_at| resets_at - window_seconds);
+        // It started after the last reading of the window before, also when its reset time is unknown.
+        let before = index
+            .checked_sub(1)
+            .and_then(|before| groups[before].last())
+            .map(|before| before.fetched_at);
+        let start = scheduled.max(before);
         windows.push(Window {
             start: start.map(text),
             resets_at: last.resets_at.map(text),
@@ -545,11 +552,40 @@ mod tests {
             [(some("00:01"), 90.0), (some("05:00"), 2.0)]
         );
         let unknown = at(&[("05:00", 60.0, ""), ("06:00", 4.0, "")]);
-        assert_eq!(starts(&unknown), [(None, 60.0), (None, 4.0)]);
+        assert_eq!(starts(&unknown), [(None, 60.0), (some("05:00"), 4.0)]);
+        let unscheduled = at(&[
+            ("05:00", 90.0, "08:00"),
+            ("05:10", 1.0, "08:00"),
+            ("06:00", 9.0, "08:00"),
+        ]);
+        assert_eq!(
+            starts(&unscheduled),
+            [(some("03:00"), 90.0), (some("05:00"), 9.0)]
+        );
+        let corrected = at(&[
+            ("05:00", 62.35, "08:00"),
+            ("05:10", 55.0, "08:00"),
+            ("06:20", 3.0, "11:00"),
+            ("06:30", 1.0, "11:00"),
+        ]);
+        assert_eq!(
+            starts(&corrected),
+            [(some("03:00"), 55.0), (some("06:00"), 1.0)]
+        );
         assert!(
             windows(&unknown)[1].2,
             "without a reset time the last one is current"
         );
+    }
+
+    #[test]
+    fn a_change_of_plan_is_no_reset() {
+        let on = |plan: &str, used| Sample {
+            plan: Some(plan.into()),
+            ..sample(0, used, Some(WEEK), WEEK)
+        };
+        assert!(was_reset(&on("Pro", 50.0), &on("Pro", 10.0)));
+        assert!(!was_reset(&on("Pro", 50.0), &on("Max 5x", 10.0)));
     }
 
     #[test]

@@ -85,7 +85,7 @@ struct DashboardAccountCaption: View {
     var status = AccountStatus()
     var hasSiblingAccounts = false
     /// The apps signed in to the account. Empty while there is nothing to tell apart.
-    var apps: [SeatApp] = []
+    var apps: [SeatAppMark] = []
 
     @Environment(AccountRenameStore.self) private var renaming: AccountRenameStore?
 
@@ -103,6 +103,7 @@ struct DashboardAccountCaption: View {
 
     private var caption: some View {
         HStack(spacing: Theme.Spacing.s) {
+            if !apps.isEmpty { SeatAppMarks(apps: apps) }
             if showsName {
                 AccountNameLabel(account: account, font: DashboardGrid.captionFont)
                     .foregroundStyle(.secondary)
@@ -116,15 +117,6 @@ struct DashboardAccountCaption: View {
             }
             status.glyph
             Spacer(minLength: DashboardGrid.columnGap)
-            if !apps.isEmpty {
-                // Long names give way first: an app's name cut short could be another's.
-                Text(apps.map(\.displayName).joined(separator: ", "))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .accessibilityLabel("Used by \(apps.map(\.displayName).formatted(.list(type: .and).locale(Locale(identifier: "en_US"))))")
-            }
             if let plan {
                 PlanBadge(plan: plan)
             }
@@ -132,6 +124,52 @@ struct DashboardAccountCaption: View {
         .frame(height: DashboardGrid.captionHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+    }
+}
+
+/// Who on this Mac is signed in to an account.
+enum SeatAppMark: Hashable {
+    /// All the provider's apps that are signed in, which the Mac itself stands for.
+    case mac([SeatApp])
+    /// One app, while another of the provider is on a different account.
+    case app(SeatApp)
+
+    var apps: [SeatApp] {
+        switch self {
+        case .mac(let apps): apps
+        case .app(let app): [app]
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .mac: "laptopcomputer"
+        case .app(let app): app == .claudeApp ? "macwindow" : "terminal"
+        }
+    }
+
+    var tooltip: String { "\(Self.names(apps)) \(apps.count == 1 ? "uses" : "use") this account" }
+
+    static func names(_ apps: [SeatApp]) -> String {
+        apps.map(\.displayName).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+    }
+}
+
+private struct SeatAppMarks: View {
+    let apps: [SeatAppMark]
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            ForEach(apps, id: \.self) { mark in
+                Image(systemName: mark.symbol)
+                    .hoverTooltip(mark.tooltip)
+            }
+        }
+        .font(DashboardGrid.captionFont)
+        .foregroundStyle(.secondary)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Used by \(SeatAppMark.names(apps.flatMap(\.apps)))")
     }
 }
 
@@ -257,7 +295,7 @@ struct DashboardAccountRows: View {
     let account: DashboardAccount
     var plan: String?
     var hasSiblingAccounts = false
-    var apps: [SeatApp] = []
+    var apps: [SeatAppMark] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
