@@ -51,7 +51,7 @@ export const appsAnswer = (canChange = true, extra: object = {}) => ({
       apps: [
         {
           app: "claudeApp",
-          name: "Claude",
+          name: "Claude Desktop",
           presence: "inUse",
           effect: "restartsApp",
           accounts: [
@@ -64,7 +64,7 @@ export const appsAnswer = (canChange = true, extra: object = {}) => ({
         },
         {
           app: "claudeCode",
-          name: "Claude Code",
+          name: "Claude CLI",
           presence: "inUse",
           effect: "immediate",
           accounts: [

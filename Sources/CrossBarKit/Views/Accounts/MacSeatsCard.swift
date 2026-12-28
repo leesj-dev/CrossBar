@@ -162,8 +162,7 @@ struct SeatRowView: View {
         .padding(.horizontal, DashboardGrid.cardPadding)
         .padding(.vertical, PanelMetrics.controlRowPadding)
         .onHover { inside in
-            if inside { OptionKey.shared.update() }
-            // The menu is about to open, so what it says about running sessions should be true now.
+            // The menu is about to open, so what it turns off because of running sessions should be true now.
             if inside, row.hasMenu, !seats.isBusy { Task { await seats.refreshPlans() } }
         }
     }
@@ -222,10 +221,14 @@ extension SeatRow {
     }
 }
 
+private extension SeatChoice {
+    /// A menu item is named after what it does. Only the account's name is enough when choosing it uses it.
+    var menuTitle: String { action == .signIn ? "Sign In to \(title)…" : title }
+}
+
 /// The accounts an app can use, each with what is left of its limits and what choosing it does.
 struct SeatMenuItems: View {
     let row: SeatRow
-    var option = OptionKey.shared
     let choose: (SeatChoice) -> Void
 
     @Environment(PopoverState.self) private var popover: PopoverState?
@@ -241,14 +244,8 @@ struct SeatMenuItems: View {
             if toSignIn.count < row.choices.count { Divider() }
             ForEach(toSignIn, content: item)
         }
-        let again = option.isDown ? row.signInAgain : []
-        if !again.isEmpty || row.offersAdding { Divider() }
-        if !again.isEmpty {
-            Menu("Sign In Again") {
-                ForEach(again) { choice in Button(choice.title) { choose(choice) } }
-            }
-        }
         if row.offersAdding {
+            Divider()
             Button("Add New Account…") { popover?.isAddingAccount = true }
         }
     }
@@ -256,8 +253,8 @@ struct SeatMenuItems: View {
     private func item(_ choice: SeatChoice) -> some View {
         // A toggle draws the system's checkmark beside a two-line item.
         Toggle(isOn: Binding(get: { choice.action == .none }, set: { _ in choose(choice) })) {
-            Text(choice.title)
-            Text(choice.detail)
+            Text(choice.menuTitle)
+            if !choice.detail.isEmpty { Text(choice.detail) }
         }
         .disabled(choice.isRefused)
     }

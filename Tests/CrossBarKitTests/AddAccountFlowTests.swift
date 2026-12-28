@@ -66,7 +66,7 @@ final class AddAccountFlowTests: XCTestCase {
         let flow = claudeFlow(store: store, needsSignIn: true) { identity in
             XCTAssertEqual(identity, "account/org")
             attempts += 1
-            if attempts == 1 { throw LoginError.failed("The Claude app stayed open.") }
+            if attempts == 1 { throw LoginError.failed("Claude Desktop stayed open.") }
         }
         flow.choose(.claude)
         try await waitUntil { flow.claudeAppAccountName != nil }

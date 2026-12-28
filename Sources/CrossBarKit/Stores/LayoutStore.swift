@@ -37,8 +37,7 @@ final class LayoutStore {
             hiddenMetricIDs: saved.hiddenMetricIDs.filter { registry.descriptor(id: $0) != nil },
             providerOrder: saved.providerOrder,
             metricOrderByProvider: saved.metricOrderByProvider.filter { registry.provider(id: $0.key) != nil },
-            seededProviderIDs: saved.seededProviderIDs.filter { registry.provider(id: $0) != nil },
-            unifiedProviderKinds: saved.unifiedProviderKinds.filter(ProviderKind.unifiable.contains)
+            seededProviderIDs: saved.seededProviderIDs.filter { registry.provider(id: $0) != nil }
         )
     }
 
@@ -53,29 +52,9 @@ final class LayoutStore {
 
     @discardableResult
     func setMetric(_ descriptorID: String, shown: Bool) -> Bool {
-        setMetrics([descriptorID], shown: shown)
-    }
-
-    /// One undo step for them all, such as every account's copy of a unified limit.
-    @discardableResult
-    func setMetrics(_ descriptorIDs: [String], shown: Bool) -> Bool {
-        recordingUndoStep {
-            descriptorIDs.filter { registry.descriptor(id: $0) != nil }.reduce(false) { changed, id in
-                if shown { return state.hiddenMetricIDs.remove(id) != nil || changed }
-                return state.hiddenMetricIDs.insert(id).inserted || changed
-            }
-        }
-    }
-
-    /// Unify Multiple Accounts, saved per provider. Settings → Display and the provider's menu both set it.
-    func unifiesAccounts(of kind: ProviderKind) -> Bool {
-        state.unifiedProviderKinds.contains(kind)
-    }
-
-    @discardableResult
-    func setUnifiesAccounts(_ unifies: Bool, of kind: ProviderKind) -> Bool {
-        recordingUndoStep {
-            unifies ? state.unifiedProviderKinds.insert(kind).inserted : state.unifiedProviderKinds.remove(kind) != nil
+        guard registry.descriptor(id: descriptorID) != nil else { return false }
+        return recordingUndoStep {
+            shown ? state.hiddenMetricIDs.remove(descriptorID) != nil : state.hiddenMetricIDs.insert(descriptorID).inserted
         }
     }
 

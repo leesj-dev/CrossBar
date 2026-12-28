@@ -181,7 +181,7 @@ extension AppContainer {
             seats: seats ?? .isolated(home: home.url),
             runtimeFactory: runtimeFactory,
             // Under the same temporary home, so no test can sync or list the real Claude folders.
-            sessionSync: Self.sessionSyncForTesting(defaults: defaults, home: home.url),
+            sessionSync: Self.sessionSyncForTesting(home: home.url),
             sessionList: SessionListStore(catalog: SessionCatalog(
                 sources: .standard(environment: [:], home: home.url), isProcessAlive: { _ in false }, openPaths: { [] })),
             link: link
@@ -190,10 +190,10 @@ extension AppContainer {
 }
 
 extension AppContainer {
-    static func sessionSyncForTesting(defaults: UserDefaults, home: URL) -> SessionSyncStore {
+    static func sessionSyncForTesting(home: URL) -> SessionSyncStore {
         let paths = SessionSyncPaths.standard(home: home)
         return SessionSyncStore(engine: SessionSyncEngine(paths: paths, isClaudeRunning: { false }),
-                                sessionsRoot: paths.sessionsRoot, defaults: defaults)
+                                sessionsRoot: paths.sessionsRoot)
     }
 }
 

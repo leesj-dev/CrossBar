@@ -82,7 +82,7 @@ extension SavedSignInStore {
             // One session of the Claude app serves every organization of its account.
             if app == .claudeApp, let other = try load(app, key)?.identity,
                other.prefix(while: { $0 != "/" }) == identity.prefix(while: { $0 != "/" }) { continue }
-            throw SeatError("The current sign-in belongs to a different account. Sign in to \(app.inSentence) again.")
+            throw SeatError("The current sign-in belongs to a different account. Sign in to \(app.displayName) again.")
         }
     }
 

@@ -98,7 +98,7 @@ final class CommandLineToolInstallerTests: XCTestCase {
         installer.install()
 
         XCTAssertEqual(installer.status, .linkedToAnotherCopy(otherHelper), "the link did not change, so the footer must show the error, not the notice")
-        XCTAssertEqual(installer.errorMessage, "Couldn't install the terminal helper: x")
+        XCTAssertEqual(installer.errorMessage, "Couldn't install the command line tool: x")
     }
 
     func testAForeignLinkIsAConflictNeverClaimedOrRemoved() throws {

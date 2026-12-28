@@ -103,7 +103,7 @@ open dist/release/CrossBar-*.dmg
 ### Usage 탭
 
 - **Cost 카드**: Today, Yesterday, 30 Days의 사용량을 Cost, Cost/MTok, Tokens 중 하나로 보여 줍니다.
-- **사용 한도 카드**: 제공자마다 하나씩 표시되며, 계정별 세션 한도와 주간 한도, 각 한도가 초기화될 때까지 남은 시간을 보여 줍니다. 막대 위의 눈금은 일정한 속도로 사용했을 때의 위치이며, **Settings → Display**에서 켤 수 있습니다. 같은 곳의 **Unify Accounts**를 켜면 여러 Claude 계정이나 ChatGPT 계정을 하나로 합쳐 보여 줍니다.
+- **사용 한도 카드**: 제공자마다 하나씩 표시되며, 계정별 세션 한도와 주간 한도, 각 한도가 초기화될 때까지 남은 시간을 보여 줍니다. 막대 위의 눈금은 일정한 속도로 사용했을 때의 위치이며, **Settings → Display**에서 켤 수 있습니다.
 - **한도 초기화**: Claude, ChatGPT, Z.ai가 계정에 한도 초기화 기회를 제공하면 만료 시각과 함께 카드에 표시되며, 그 자리에서 바로 사용할 수 있습니다.
 - **메뉴 막대**: **Settings → Display → Menu Bar Icons**에서 체크한 계정은 제공자 마크 옆에 세션 한도와 주간 한도를 표시합니다. 한 제공자에 계정이 여러 개 있으면, 마크에 계정 이름의 첫 글자가 붙습니다.
 
@@ -120,7 +120,7 @@ open dist/release/CrossBar-*.dmg
 - 최근 세션을 보여 주고, 아직 실행 중인 세션에는 표시를 붙입니다. **Show**에서 세션마다 표시할 항목(비용, 토큰, 마지막으로 사용한 모델)을 고릅니다.
 - **Group**에서 세션을 프로젝트별 또는 제공자별로 묶을 수 있습니다.
 - 세션을 우클릭하면 resume 명령을 복사하거나, 프로젝트 폴더를 Finder에서 열 수 있습니다.
-- 하단에는 Claude 세션 목록 동기화 상태가 표시되며, Pause와 Resume으로 동기화를 멈추거나 다시 시작할 수 있습니다.
+- Claude 세션 목록 동기화는 항상 켜져 있습니다. 하단에는 세션을 복사하는 중이거나 결정이 필요할 때만 안내가 표시됩니다.
 
 ### Settings
 
@@ -177,7 +177,6 @@ CrossBar가 실행되는 동안에는 Claude 데스크톱 앱이 계정별로 �
 - Claude가 실행 중일 때도 새 세션은 열려 있는 계정에 바로 추가됩니다. 다만 그 계정에 이미 있는 기록은 Claude가 종료될 때까지 덮어쓰거나 삭제하지 않습니다.
 - 처음 변경하기 전에 세션 폴더를 `session-sync/backups/`에 복사합니다. 폴더 구조가 예상과 다르면 추측해서 진행하지 않고, 동기화를 멈춘 뒤 그 사실을 알립니다.
 - 계정 사이에 세션을 복사하는 동안에는 Usage 탭의 Claude 제목 옆에서 화살표 아이콘이 돌고, Sessions 탭 하단에 동기화 중인 계정 수가 표시됩니다. 화살표 대신 시계 아이콘이 보이면 일부 변경이 Claude를 종료하거나 계정을 바꿀 때까지 보류된 상태입니다.
-- Sessions 탭에서 Pause를 누르면 Resume을 누를 때까지 동기화하지 않습니다.
 
 동기화 상태와 백업, 휴지통은 `~/Library/Application Support/CrossBar/session-sync/`에 있습니다.
 
@@ -189,20 +188,20 @@ CrossBar가 실행되는 동안에는 Claude 데스크톱 앱이 계정별로 �
 
 ## 앱이 쓰는 계정 바꾸기
 
-CrossBar는 이 Mac의 Claude 앱, Claude Code, Codex, Antigravity가 로그인된 계정을 바꿀 수 있습니다. 앱은 하나씩 따로 바꿉니다. Claude 앱의 Code 탭은 앱 자체의 로그인으로 Claude Code를 실행하므로, Claude 앱과 터미널의 Claude Code는 서로 다른 계정을 쓸 수 있습니다.
+CrossBar는 이 Mac의 Claude Desktop, Claude CLI(터미널과 VS Code의 Claude Code), Codex, Antigravity가 로그인된 계정을 바꿀 수 있습니다. 앱은 하나씩 따로 바꿉니다. Claude 앱의 Code 탭은 앱 자체의 로그인으로 Claude Code를 실행하므로, Claude 앱과 터미널의 Claude Code는 서로 다른 계정을 쓸 수 있습니다.
 
 계정은 **Accounts** 탭에서 바꿉니다. Return 키를 누르면 이 탭이 열리고, 다시 누르면 이전 탭으로 돌아갑니다.
 
 - 맨 위의 카드는 사용 중인 Mac이며, 앱마다 한 줄씩 지금 쓰는 계정을 보여 줍니다. 계정을 누르면 다른 계정을 고를 수 있습니다. 메뉴에는 계정마다 남은 한도와 선택하면 일어나는 일이 표시되고, 지금 바꿀 수 없으면 그 이유가 표시됩니다.
 - 앱을 종료했다가 다시 열어야 할 때만 먼저 확인을 받습니다. 이때 Claude 앱에서 실행 중이어서 멈추게 될 Code 세션의 수도 알려 줍니다.
-- **Sign in…** 은 이 Mac에서 그 앱에 로그인한 적이 없는 계정, **Sign-in expired** 는 보관한 로그인이 끝난 계정이라는 뜻입니다. 나머지 계정도 로그인이 더 이상 듣지 않으면 Option 키를 누른 채 메뉴를 열고 메뉴 끝의 **Sign In Again**에서 같은 방법으로 다시 로그인할 수 있습니다. Claude Code와 Codex는 브라우저가 열리고, 거기서 로그인을 마칠 때까지 앱은 지금 계정을 그대로 씁니다. 브라우저에서 고른 계정이 아닌 다른 계정으로 로그인하면 아무것도 바뀌지 않습니다. 두 앱은 세션이 실행 중이면 거부합니다. Claude 앱과 Antigravity는 앱 자체의 로그인 화면으로 열립니다. 이때 앱이 지금 쓰는 로그인은 CrossBar가 보관하고, 앱은 이 Mac에서만 로그아웃합니다. 앱 아래의 **Cancel**을 누르면 로그인하기 전 상태로 남거나 돌아갑니다.
-- **앱 자체의 Log Out은 쓰지 마세요.** 계정을 바꾸려고 `codex login`이나 `/login`을 직접 실행하지도 마세요. 지금의 로그인이 서버에서 끝나서 CrossBar가 보관한 사본까지 쓸 수 없게 될 수 있습니다. 대신 메뉴의 **Sign in…** 을 쓰거나, Option 키를 누르고 메뉴를 열어 **Sign In Again**을 쓰세요.
+- 계정 이름 앞에 **Sign In to**가 있으면 이 Mac에서 그 앱에 로그인한 적이 없는 계정이라는 뜻입니다. 아래에 **Sign-in expired**도 표시되면 보관한 로그인이 끝난 계정입니다. Claude Code와 Codex는 브라우저가 열리고, 거기서 로그인을 마칠 때까지 앱은 지금 계정을 그대로 씁니다. 브라우저에서 고른 계정이 아닌 다른 계정으로 로그인하면 아무것도 바뀌지 않습니다. 두 앱은 세션이 실행 중이면 거부합니다. Claude 앱과 Antigravity는 앱 자체의 로그인 화면으로 열립니다. 이때 앱이 지금 쓰는 로그인은 CrossBar가 보관하고, 앱은 이 Mac에서만 로그아웃합니다. 앱 아래의 **Cancel**을 누르면 로그인하기 전 상태로 남거나 돌아갑니다.
+- **앱 자체의 Log Out은 쓰지 마세요.** 계정을 바꾸려고 `codex login`이나 `/login`을 직접 실행하지도 마세요. 지금의 로그인이 서버에서 끝나서 CrossBar가 보관한 사본까지 쓸 수 없게 될 수 있습니다. 대신 메뉴의 **Sign In to**를 쓰세요.
 - **Show unused apps**를 누르면 최근에 쓰지 않았거나 로그인하지 않은 앱도 보입니다. CrossBar에 추가하지 않은 계정으로 로그인된 앱에는 그 계정의 이메일 주소가 표시되고, 로그인 정보에 주소가 없으면 `Account`와 키의 앞부분이 표시됩니다.
 - 아래의 **All Accounts**는 CrossBar에 있는 모든 계정입니다. 끌어서 순서를 바꾸고, 오른쪽 클릭으로 이름을 바꾸고, 계정을 열어 표시할 항목을 고르거나 다시 로그인하거나 삭제합니다. **Add New Account**로 계정을 추가합니다.
 
 터미널에서는 `crossbar accounts`가 앱과 계정의 목록을 보여 주고, `crossbar accounts use claudeCode claude@1a2b3c4d`가 앱 하나의 계정을 바꿉니다. 동작 방식은 다음과 같습니다.
 
-- CrossBar는 실행 중에 확인한 로그인과, 계정을 바꿀 때 교체되는 로그인의 사본을 보관합니다. 앱마다 이 Mac에서 한 번 로그인한 계정(**Sign in…** 이나 앱에서 직접 한 로그인)으로만 바꿀 수 있습니다. CrossBar가 사용자 없이 로그인하지는 않습니다.
+- CrossBar는 실행 중에 확인한 로그인과, 계정을 바꿀 때 교체되는 로그인의 사본을 보관합니다. 앱마다 이 Mac에서 한 번 로그인한 계정(**Sign In to**나 앱에서 직접 한 로그인)으로만 바꿀 수 있습니다. CrossBar가 사용자 없이 로그인하지는 않습니다.
 - 브라우저 로그인은 앱 자체의 명령줄 프로그램(`claude auth login`, `codex login`)을 비어 있는 비공개 설정 폴더로 실행해서 합니다. 그래서 이전 로그인이 서버에서 끝나는 일이 없습니다. 이 폴더와 Claude Code가 이 폴더용으로 만든 키체인 항목은 끝나는 즉시 지웁니다. Codex의 프로그램은 데스크톱 앱에 들어 있고, Claude Code는 설치되어 있어야 합니다. 10분이 지나면 더 기다리지 않습니다.
 - Claude Code, Codex, Antigravity의 사본은 macOS 키체인에 보관합니다. Claude 앱의 사본은 앱 자체의 키로 암호화된 상태 그대로 `~/Library/Application Support/CrossBar/SignIns`에 본인만 읽을 수 있는 파일로 두므로, 이 Mac에서만 쓸 수 있습니다. 이전 버전이 이 폴더에 둔 Claude Code와 Codex의 사본은 CrossBar를 열 때 키체인으로 옮기며, 다시 로그인할 필요는 없습니다.
 - 바꾸다가 실패하면 이전 로그인을 되돌려 놓고, 되돌리지 못하면 그 사실을 알립니다. 바꾸는 중에 CrossBar를 종료하면 끝날 때까지 기다렸다가 종료합니다. 정전 등으로 중간에 끊긴 변경은 CrossBar를 다시 열 때 마무리하거나 되돌리며, 그 앱이 실행 중이면 먼저 종료해 달라고 Accounts 탭에 표시합니다.
@@ -218,7 +217,7 @@ CrossBar는 이 Mac의 Claude 앱, Claude Code, Codex, Antigravity가 로그인�
 
 휴대폰에서 모든 계정의 사용 한도와 최근 몇 주간의 변화, 한도를 쓰는 속도를 볼 수 있는 페이지입니다. 허용한 휴대폰에서는 이 Mac의 앱이 쓰는 계정도 바꿀 수 있습니다. 기본으로 꺼져 있으며, 쓰려면 Mac과 휴대폰 모두에 [Tailscale](https://tailscale.com)이 있어야 합니다. Tailscale의 DNS 설정에서 MagicDNS와 HTTPS Certificates도 켜야 합니다.
 
-1. **Settings → Devices → Phone Page**를 켭니다. Tailscale로 페이지가 열리면 그 자리에 주소가 나타납니다.
+1. **Settings → Devices → agentsmeter**를 켭니다. Tailscale로 페이지가 열리면 그 자리에 주소가 나타납니다.
 2. **Add Phone…** 을 누르고, 이 휴대폰에서 계정을 바꿀 수 있게 할지 정한 다음 **Create Code**를 누릅니다.
 3. 휴대폰으로 QR 코드를 찍고 Connect를 누릅니다. 홈 화면에 두고 쓰려면 먼저 홈 화면에 추가한 뒤 거기에서 코드를 입력하세요. Safari와 홈 화면의 페이지는 연결 정보를 공유하지 않습니다.
 
@@ -232,7 +231,7 @@ CrossBar는 이 Mac의 Claude 앱, Claude Code, Codex, Antigravity가 로그인�
 
 ## 명령줄 도구
 
-**Settings → Advanced → Terminal Helper → Install…** 을 누르면 명령줄 도구가 `crossbar`로 설치됩니다.
+**Settings → Advanced → Command Line Tool → Install…** 을 누르면 명령줄 도구가 `crossbar`로 설치됩니다.
 
 ```text
 crossbar [provider]

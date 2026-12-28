@@ -114,21 +114,6 @@ struct SettingsScreen: View {
                 SettingsTitle("Pace Marks", info: "Where usage would be at an even pace")
             }
         }
-        Section {
-            ForEach(ProviderKind.unifiable, id: \.self) { kind in
-                Toggle(isOn: Binding(
-                    get: { layout.unifiesAccounts(of: kind) },
-                    set: { unifies in withAnimation(Motion.spring) { _ = layout.setUnifiesAccounts(unifies, of: kind) } }
-                )) {
-                    HStack(spacing: 8) {
-                        ProviderIcon(id: kind.rawValue, side: 16, inset: 0.04)
-                        Text(kind.displayName)
-                    }
-                }
-            }
-        } header: {
-            SettingsTitle("Unify Accounts", info: "Show usage limits as if all accounts were one")
-        }
     }
 
     @ViewBuilder
@@ -220,7 +205,7 @@ struct SettingsScreen: View {
                         .foregroundStyle(.secondary)
                 }
             } label: {
-                SettingsTitle("Terminal Helper", info: "Adds a global crossbar command that prints the usage the app last fetched.")
+                SettingsTitle("Command Line Tool", info: "Adds a global crossbar command that prints the usage the app last fetched.")
             }
         } header: {
             Text("Command Line")

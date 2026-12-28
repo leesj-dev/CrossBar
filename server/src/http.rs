@@ -959,8 +959,8 @@ struct Choice<'a> {
 /// The name of an app and the provider its accounts are from.
 fn app_name(app: &str) -> Option<(&'static str, &'static str)> {
     Some(match app {
-        "claudeApp" => ("Claude", "claude"),
-        "claudeCode" => ("Claude Code", "claude"),
+        "claudeApp" => ("Claude Desktop", "claude"),
+        "claudeCode" => ("Claude CLI", "claude"),
         "codex" => ("Codex", "codex"),
         "antigravity" => ("Antigravity", "antigravity"),
         _ => return None,
@@ -1938,10 +1938,10 @@ pub mod tests {
         assert_eq!(
             server.get("/api/v1/apps", &cookie).json(),
             json!({"can_change":true,"macs":[{"id":MAC,"name":"Test Mac","online":true,"apps":[
-              {"app":"claudeApp","name":"Claude","presence":"inUse","effect":"restartsApp","accounts":[
+              {"app":"claudeApp","name":"Claude Desktop","presence":"inUse","effect":"restartsApp","accounts":[
                  {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
                  {"account_id":"claude:fedcba9876543210","name":"Personal","in_use":false,"state":"ready"}]},
-              {"app":"claudeCode","name":"Claude Code","presence":"inUse","effect":"immediate","accounts":[
+              {"app":"claudeCode","name":"Claude CLI","presence":"inUse","effect":"immediate","accounts":[
                  {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
                  {"account_id":"claude:fedcba9876543210","name":"Personal","in_use":false,"state":"ended"}]},
               {"app":"codex","name":"Codex","presence":"inUse","effect":"restartsApp","changing_to":"codex:00112233445566aa","problem":"The last account change didn't finish.","accounts":[

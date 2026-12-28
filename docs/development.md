@@ -87,7 +87,7 @@ CROSSBAR_SERVER="$(script/build_server.sh)" script/test_quiet.sh --filter LinkIn
 
 ## The phone page and the limit history
 
-`crossbar-server` keeps the history of the limits and answers the phone. It reads no sign-in and calls no provider: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History**, **Phone Page** or **Let Other Macs Connect** is on in **Settings → Devices**; all are off by default.
+`crossbar-server` keeps the history of the limits and answers the phone. It reads no sign-in and calls no provider: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History**, **agentsmeter** or **Let Other Macs Connect** is on in **Settings → Devices**; all are off by default.
 
 - The app and the server exchange one JSON object per line over the server's standard input and output. `LinkMessages` holds the messages. The server ends when its input does, so it can't outlive the app.
 - `LinkServer` starts the server again when it ends, after longer and longer waits. Exit codes 10, 11 and 13 are final: a newer database, unreadable data, a damaged program.

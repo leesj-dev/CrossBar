@@ -51,8 +51,8 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         func status(_ state: String) -> String { FakeTailscale.running.replacingOccurrences(of: "Running", with: state) }
         let app = URL(fileURLWithPath: "/fake/Tailscale.app")
         for (text, message, button, url) in [
-            ("{}", "Tailscale is off. Turn it on to use the phone page.", "Open Tailscale", app),
-            (status("NeedsLogin"), "Sign in to Tailscale to use the phone page.", "Open Tailscale", app),
+            ("{}", "Tailscale is off. Turn it on to use agentsmeter.", "Open Tailscale", app),
+            (status("NeedsLogin"), "Sign in to Tailscale to use agentsmeter.", "Open Tailscale", app),
             (status("NeedsMachineAuth"), "This Mac is waiting for approval in Tailscale.", nil, nil),
             (#"{"BackendState":"Running"}"#, "Turn on MagicDNS and HTTPS Certificates in Tailscale.", "Open Tailscale Settings…",
              URL(string: "https://login.tailscale.com/admin/dns")!)
@@ -66,7 +66,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         }
         let noApp = make(tailscale: "{}")
         noApp.link.servesPhone = true
-        try await waitFor("Tailscale is off. Turn it on to use the phone page.", in: noApp)
+        try await waitFor("Tailscale is off. Turn it on to use agentsmeter.", in: noApp)
         XCTAssertNil(accessibleButton("Open Tailscale", in: noApp.host))
     }
 
@@ -162,8 +162,6 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         XCTAssertEqual(used(20), "Last used just now")
         XCTAssertEqual(used(300), "Last used 5 minutes ago")
         XCTAssertEqual(used(3 * 86_400), "Last used 3 days ago")
-        XCTAssertEqual(DevicesSettings.recording(since: nil), "Recorded while CrossBar is open.")
-        XCTAssertTrue(DevicesSettings.recording(since: now).hasPrefix("Recorded while CrossBar is open. Recording since "))
         XCTAssertEqual(PairingCodeView.remaining(until: now.addingTimeInterval(581), now: now), "Expires in 9:41")
         XCTAssertEqual(PairingCodeView.remaining(until: now, now: now.addingTimeInterval(3)), "Expires in 0:00")
     }

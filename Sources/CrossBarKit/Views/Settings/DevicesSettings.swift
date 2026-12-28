@@ -25,20 +25,20 @@ struct DevicesSettings: View {
         @Bindable var link = link
         Section {
             Toggle(isOn: $link.servesPhone) {
-                SettingsTitle("Phone Page", info: "See limits and change accounts from your phone, over Tailscale.")
+                SettingsTitle("agentsmeter", info: "See limits and change accounts from your phone, over Tailscale.")
             }
             if link.servesPhone, link.problem == nil {
                 LinkAddressRow(use: .phones, link: link, openURL: openURL)
                 if case .working = link.address { addPhone }
             }
         } header: {
-            Text("Phone Page")
+            Text("Phone")
         } footer: {
             SectionNotes {
                 if link.servesPhone { ServerProblemNote(link: link) }
                 if link.endedGuest != .mac, let ended = endedText { SettingsNote(ended, isInfo: link.ended == .used) }
                 if !container.launchAtLogin.isEnabled {
-                    SettingsNote("The phone page works while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
+                    SettingsNote("Your phone can reach agentsmeter while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
                 }
             }
         }
@@ -133,15 +133,10 @@ struct DevicesSettings: View {
         } header: {
             Text("Limit History")
         } footer: {
-            SectionNotes {
-                if link.recordsHistory, !link.isServing { ServerProblemNote(link: link) }
-                SettingsNote(Self.recording(since: link.historySince), isInfo: true)
+            if link.recordsHistory, !link.isServing {
+                SectionNotes { ServerProblemNote(link: link) }
             }
         }
-    }
-
-    static func recording(since date: Date?) -> String {
-        "Recorded while CrossBar is open." + (date.map { " Recording since \(Formatters.monthDayLabel($0))." } ?? "")
     }
 }
 
@@ -202,13 +197,13 @@ struct LinkAddressRow: View {
     var body: some View {
         switch link.address {
         case .notInstalled:
-            row(text("The phone page needs Tailscale on this Mac and on your phone.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
+            row(text("You need Tailscale on this Mac and on your phone to use agentsmeter.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
                 openURL(URL(string: "https://tailscale.com/download")!)
             }
         case .off:
-            tailscaleRow(text("Tailscale is off. Turn it on to use the phone page.", "Tailscale is off. Turn it on to let other Macs connect."))
+            tailscaleRow(text("Tailscale is off. Turn it on to use agentsmeter.", "Tailscale is off. Turn it on to let other Macs connect."))
         case .signedOut:
-            tailscaleRow(text("Sign in to Tailscale to use the phone page.", "Sign in to Tailscale to let other Macs connect."))
+            tailscaleRow(text("Sign in to Tailscale to use agentsmeter.", "Sign in to Tailscale to let other Macs connect."))
         case .awaitingApproval:
             Text("This Mac is waiting for approval in Tailscale.")
         case .connecting:
@@ -221,9 +216,9 @@ struct LinkAddressRow: View {
                 openURL(URL(string: "https://login.tailscale.com/admin/dns")!)
             }
         case .portTaken:
-            row(text("Another service uses this Mac's phone page address.", "Another service uses the address other Macs connect to."), "Use Another Address") { link.useAnotherAddress() }
+            row(text("Another service uses the address of agentsmeter on this Mac.", "Another service uses the address other Macs connect to."), "Use Another Address") { link.useAnotherAddress() }
         case .failed:
-            row(text("Tailscale couldn't publish the phone page.", "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
+            row(text("Tailscale couldn't publish agentsmeter.", "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
         case .working(let origin):
             LabeledContent {
                 Button("Copy") {

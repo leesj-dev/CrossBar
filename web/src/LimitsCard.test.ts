@@ -186,10 +186,10 @@ describe("LimitsCard", () => {
   });
 
   describe("the account an app uses", () => {
-    const usedBy = new Map([["claude:a", "Claude and Claude Code"]]);
+    const usedBy = new Map([["claude:a", "Claude Desktop and Claude CLI"]]);
     const work = account("claude:a", "Work", { session: session(95, 1) });
     const home = account("claude:b", "Home", { session: session(10, 3) });
-    const marks = () => screen.queryAllByRole("img", { name: "Used by Claude and Claude Code" });
+    const marks = () => screen.queryAllByRole("img", { name: "Used by Claude Desktop and Claude CLI" });
 
     it("is marked where the provider has several", () => {
       render(LimitsCard, { provider: cardFor([work, home]), usedBy });

@@ -103,7 +103,7 @@ The first build downloads tokscale-core and the Swift, Rust and npm packages, an
 ### Usage tab
 
 - **Cost card**: Today, Yesterday and 30 Days, shown as Cost, Cost/MTok or Tokens.
-- **Usage-limit cards**: one per provider, with the session and weekly limits of each account and when they reset. The tick on a bar is where you would be at an even pace; **Settings → Display** turns it on. **Unify Accounts** there shows all your Claude or ChatGPT accounts as one.
+- **Usage-limit cards**: one per provider, with the session and weekly limits of each account and when they reset. The tick on a bar is where you would be at an even pace; **Settings → Display** turns it on.
 - **Limit resets**: when Claude, ChatGPT or Z.ai has granted your account a reset, the card lists it with its expiry, and you can use it from there.
 - **Menu bar**: every account checked under **Settings → Display → Menu Bar Icons** shows its session and weekly limits beside the provider's mark. When a provider has more than one account, the mark carries the first letter of the account's name.
 
@@ -120,7 +120,7 @@ When a provider has more than one account, the names of the apps signed in to an
 - Recent sessions with an indicator on the ones still running. **Show** picks what each one lists: cost, tokens and latest model.
 - **Group** groups them by project or by provider.
 - Right-click a session to copy its resume command or show its project in Finder.
-- The footer shows the Claude session list sync, with Pause and Resume.
+- The Claude session list sync is always on. The footer speaks up only while it copies sessions or needs a decision.
 
 ### Settings
 
@@ -179,7 +179,6 @@ While CrossBar runs, it watches the Claude desktop app's per-account session fol
 - While Claude is running, new sessions are added to its open account right away. Existing records in that account are not overwritten or removed until Claude quits.
 - Before its first change, CrossBar copies the sessions folder to `session-sync/backups/`. If the folder layout is not what it expects, it stops and says so instead of guessing.
 - While sessions are being copied between accounts, arrows turn beside the Claude heading in the Usage tab and the Sessions tab footer says how many accounts are syncing. A clock in their place means some changes wait until Claude quits or changes to another account.
-- Pause in the Sessions tab stops syncing until you choose Resume.
 
 Its state, backups and trash live in `~/Library/Application Support/CrossBar/session-sync/`.
 
@@ -191,20 +190,20 @@ Limits:
 
 ## Changing the account an app uses
 
-CrossBar can change which account the Claude app, Claude Code, Codex and Antigravity on this Mac are signed in to. Each is changed on its own: the Claude app's Code tab runs Claude Code with the app's own sign-in, so the Claude app and Claude Code in a terminal can be on different accounts.
+CrossBar can change which account Claude Desktop, Claude CLI (Claude Code in a terminal and in VS Code), Codex and Antigravity on this Mac are signed in to. Each is changed on its own: the Claude app's Code tab runs Claude Code with the app's own sign-in, so the Claude app and Claude Code in a terminal can be on different accounts.
 
 The **Accounts** tab does it. Return opens the tab, and pressed again goes back to the tab before.
 
 - The card at the top is your Mac, with a row for each app and the account it uses. Click the account to choose another: the menu shows what is left of each account's limits and what choosing it does. When the app can't change now, the menu says why.
 - CrossBar asks first only when an app has to quit and reopen, and says how many Code sessions running in the Claude app will stop.
-- **Sign in…** marks an account the app was never signed in to on this Mac, and **Sign-in expired** one whose saved sign-in has ended. If another account has stopped working, hold Option while you open the menu: **Sign In Again** at its end does the same for the other accounts. For Claude Code and Codex your browser opens, and the app keeps its account until you have signed in there; if the browser signs in to another account than the one you chose, nothing changes. Both are refused while a session of theirs is running. The Claude app and Antigravity open on their own sign-in screen instead: CrossBar keeps the sign-in the app has now and signs the app out on this Mac only. **Cancel** under the app leaves it, or puts it back, as it was.
-- **Don't use the apps' own Log Out**, and don't run `codex login` or `/login` yourself to change accounts. They can end the current sign-in on the server, and CrossBar's saved copy stops working with it. Use **Sign in…** in the menu instead, or **Sign In Again** with Option held.
+- **Sign In to** before an account's name means the app was never signed in to it on this Mac, or, with **Sign-in expired** below, that its saved sign-in has ended. For Claude Code and Codex your browser opens, and the app keeps its account until you have signed in there; if the browser signs in to another account than the one you chose, nothing changes. Both are refused while a session of theirs is running. The Claude app and Antigravity open on their own sign-in screen instead: CrossBar keeps the sign-in the app has now and signs the app out on this Mac only. **Cancel** under the app leaves it, or puts it back, as it was.
+- **Don't use the apps' own Log Out**, and don't run `codex login` or `/login` yourself to change accounts. They can end the current sign-in on the server, and CrossBar's saved copy stops working with it. Use **Sign In to** in the menu instead.
 - **Show unused apps** shows the apps you haven't used lately, or aren't signed in to. An app that is signed in to an account you haven't added shows its email address, or `Account` and the start of its key when the sign-in names none.
 - **All Accounts** below lists the accounts in CrossBar. Drag one to reorder, right-click to rename, or open it to choose its metrics, sign in again or remove it. **Add New Account** adds one.
 
 In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossbar accounts use claudeCode claude@1a2b3c4d` changes one app. How it works:
 
-- CrossBar keeps a copy of each sign-in it sees while it runs, and of the sign-in a change replaces. An app can change to an account once that account was signed in to it on this Mac (through **Sign in…**, or in the app itself). CrossBar never signs in without you.
+- CrossBar keeps a copy of each sign-in it sees while it runs, and of the sign-in a change replaces. An app can change to an account once that account was signed in to it on this Mac (through **Sign In to**, or in the app itself). CrossBar never signs in without you.
 - For a sign-in in the browser CrossBar runs the app's own command line program, `claude auth login` or `codex login`, with an empty private folder for its settings, so it finds no earlier sign-in to end. The folder, and the Keychain item Claude Code makes for it, are deleted right afterwards. Codex's program comes with its desktop app; Claude Code has to be installed. CrossBar stops waiting after 10 minutes.
 - The copies for Claude Code, Codex and Antigravity are in the macOS Keychain. The Claude app's stay encrypted with the app's own key, as private files in `~/Library/Application Support/CrossBar/SignIns`, so they work only on this Mac. Copies that earlier versions kept there for Claude Code and Codex are moved to the Keychain when CrossBar opens; you don't have to sign in again.
 - A change that fails puts the previous sign-in back, and says so if it can't. Quitting CrossBar waits for a change to end. One that is cut short, for example by a power cut, is finished or undone when CrossBar opens again; if the app is running, the Accounts tab asks you to quit it first.
@@ -220,7 +219,7 @@ In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossba
 
 A page for your phone shows every account's limits, how they went over the last weeks and how fast you are using them up. A phone you allow to can also change the account an app on this Mac uses. The page is off until you turn it on, and it needs [Tailscale](https://tailscale.com) on this Mac and on the phone, with MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
 
-1. Turn on **Settings → Devices → Phone Page**. Once Tailscale has published it, the page's address shows there.
+1. Turn on **Settings → Devices → agentsmeter**. Once Tailscale has published it, the page's address shows there.
 2. Click **Add Phone…**, choose whether the phone can change accounts, and click **Create Code**.
 3. Scan the QR code with the phone and press Connect. To keep the page on the Home Screen, add it there first and enter the code in it, because Safari and the Home Screen don't share the sign-in.
 
@@ -247,7 +246,7 @@ Connect your Macs to see on each of them, and on the phone page, which accounts 
 
 ## Command line
 
-**Settings → Advanced → Terminal Helper → Install…** adds the command line tool as `crossbar`:
+**Settings → Advanced → Command Line Tool → Install…** adds the command line tool as `crossbar`:
 
 ```text
 crossbar [provider]

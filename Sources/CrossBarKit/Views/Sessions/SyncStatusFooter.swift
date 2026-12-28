@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Whether the session lists of the Claude Desktop accounts are being kept in agreement, with what to do about it.
+/// What there is to say about keeping the session lists of the Claude Desktop accounts in agreement: nothing
+/// while they are.
 struct SyncStatusFooter: View {
     let store: SessionSyncStore
 
@@ -8,12 +9,14 @@ struct SyncStatusFooter: View {
     @State private var isWorking = false
 
     var body: some View {
+        if store.status != .normal || store.syncingFolderCount > 0 { content }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             switch store.status {
-            case .normal(let lastChange):
-                line(Self.onText(lastChange: lastChange, syncing: store.syncingFolderCount)) { button("Pause") { store.isPaused = true } }
-            case .paused:
-                line("Session list sync is paused") { button("Resume") { store.isPaused = false } }
+            case .normal:
+                Text(Self.syncingText(accounts: store.syncingFolderCount))
             case .unrecognized(let note):
                 Text("Session list sync stopped: Claude's session folders are not in a shape CrossBar knows.")
                 Text(note).foregroundStyle(.secondary)
@@ -36,18 +39,8 @@ struct SyncStatusFooter: View {
         .padding(.top, Theme.Spacing.m)
     }
 
-    static func onText(lastChange: Date?, syncing: Int = 0, now: Date = Date()) -> String {
-        if syncing > 0 { return "Syncing sessions to \(syncing) \(syncing == 1 ? "account" : "accounts")…" }
-        guard let lastChange else { return "Session list sync is on" }
-        return "Session list sync is on · last change \(Formatters.ago(lastChange, now: now))"
-    }
-
-    private func line(_ text: String, @ViewBuilder trailing: () -> some View) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
-            Text(text)
-            Spacer(minLength: 0)
-            trailing()
-        }
+    static func syncingText(accounts: Int) -> String {
+        "Syncing sessions to \(accounts) \(accounts == 1 ? "account" : "accounts")…"
     }
 
     /// The buttons wait while a pass runs, so a second press never queues another resolution.

@@ -76,10 +76,10 @@ final class SeatStore {
 
     func state(of app: SeatApp) -> SeatState? { states.first { $0.app == app } }
 
-    /// The apps signed in to any of these cards (a unified account's members), leaving out apps that aren't used.
-    func apps(using cardIDs: [String]) -> [SeatApp] {
-        let accounts = Set(cardIDs.compactMap { keys.keys[$0] })
-        return states.filter { $0.presence == .inUse && !$0.current.isDisjoint(with: accounts) }.map(\.app)
+    /// The apps signed in to the account of this card, leaving out apps that aren't used.
+    func apps(using cardID: String) -> [SeatApp] {
+        guard let account = keys.keys[cardID] else { return [] }
+        return states.filter { $0.presence == .inUse && $0.current.contains(account) }.map(\.app)
     }
 
     func refresh() async {
@@ -408,7 +408,7 @@ final class SeatStore {
         await refresh()
         let apps = kind.apps.filter { state(of: $0)?.ready.contains(account) == true }
         guard !apps.isEmpty else {
-            let places = kind.apps.map(\.inSentence).joined(separator: " or ")
+            let places = kind.apps.map(\.displayName).joined(separator: " or ")
             return reply(error: "You haven't signed in to this account on this Mac. Sign in to it in \(places).")
         }
         var changed: [SeatApp] = []
@@ -419,7 +419,7 @@ final class SeatStore {
         guard !failed.isEmpty else { return reply(changed.isEmpty ? .alreadyActive : .changed) }
         let reasons = failed.map(\.reason).joined(separator: " ")
         guard let first = changed.first else { return reply(error: reasons) }
-        return reply(error: "\(first.displayName) changed to this account, but \(failed[0].app.inSentence) did not. \(reasons)")
+        return reply(error: "\(first.displayName) changed to this account, but \(failed[0].app.displayName) did not. \(reasons)")
     }
 
     private func reply(_ outcome: SeatsReply.Outcome? = nil, error: String? = nil) -> SeatsReply {

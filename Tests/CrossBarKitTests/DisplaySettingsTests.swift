@@ -18,35 +18,7 @@ final class DisplaySettingsTests: QuietWindowTestCase {
     func testEachDisplayRowExplainsItselfInAnInfoTooltipInsteadOfASecondLine() async throws {
         try await assertExplainedByInfoIcons(.display, [
             "Each checked account shows its Session and Weekly limits", "Where usage would be at an even pace",
-            "Show usage limits as if all accounts were one",
         ])
-    }
-
-    func testUnifyAccountsHasASwitchForClaudeAndChatGPTThatTheProviderMenuSharesAndThatIsSaved() async throws {
-        let defaults = isolatedDefaults()
-        let (container, window, host) = showSettings(.display, defaults: defaults)
-        defer { window.close() }
-        func unifySwitches() -> [(label: String, isOn: Bool, node: NSObject)] {
-            let all = nodes(in: host)
-            guard let heading = all.firstIndex(where: { $0.value(forKey: "accessibilityLabel") as? String == "Unify Accounts" }) else { return [] }
-            let rows = all[(heading + 1)...]
-            return zip(rows, rows.dropFirst()).compactMap { title, control in
-                guard control.value(forKey: "accessibilityRole") as? String == NSAccessibility.Role.checkBox.rawValue,
-                      let label = title.value(forKey: "accessibilityValue") as? String else { return nil }
-                return (label, (control.value(forKey: "accessibilityValue") as? NSNumber)?.boolValue == true, control)
-            }
-        }
-        try await waitUntil { unifySwitches().count == 2 }
-        XCTAssertEqual(unifySwitches().map(\.label), ["Claude", "ChatGPT"])
-        XCTAssertEqual(unifySwitches().map(\.isOn), [false, false], "both start off")
-
-        container.layout.setUnifiesAccounts(true, of: .claude)
-        try await waitUntil { unifySwitches().map(\.isOn) == [true, false] }
-
-        unifySwitches()[1].node.perform(NSSelectorFromString("accessibilityPerformPress"))
-        try await waitUntil { container.layout.unifiesAccounts(of: .codex) }
-        XCTAssertEqual(LayoutStore(registry: container.layout.registry, defaults: defaults).state.unifiedProviderKinds, [.claude, .codex],
-                       "the menu and the switch save one setting")
     }
 
     func testMenuBarIconsListsEveryAccountInDashboardOrderWithACheckboxThatIsSaved() async throws {

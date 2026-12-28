@@ -26,14 +26,6 @@ struct SeatRow: Identifiable, Equatable {
     /// The only account can still be signed in to again.
     var hasMenu: Bool { isElsewhere ? choices.contains { $0.action == .change } : !choices.isEmpty }
 
-    /// The accounts to sign in to again although nothing says they have to be: a copy can have stopped working
-    /// without a sign. The others have "Sign in…" already. The menu lists them only while Option is down.
-    var signInAgain: [SeatChoice] {
-        isElsewhere ? [] : choices.filter { $0.action != .signIn }.map {
-            SeatChoice(key: $0.key, title: $0.title, detail: $0.detail, action: .signIn, email: $0.email, isRegistered: $0.isRegistered)
-        }
-    }
-
     /// An account that is only in the app has to be added before its limits can show.
     var offersAdding: Bool { !isElsewhere && choices.contains { !$0.isRegistered } }
 }
@@ -48,7 +40,7 @@ struct SeatChoice: Identifiable, Equatable {
 
     let key: AccountKey
     let title: String
-    /// What is left of its limits, and what choosing it does.
+    /// What is left of its limits, and what choosing it does beyond changing the account.
     let detail: String
     let action: Action
     /// Its address as far as CrossBar knows it, to fill in where the user signs in. Not shown.
@@ -140,25 +132,24 @@ struct SeatRows {
         // The account in use isn't ready once its sign-in is known to have ended.
         let action: SeatChoice.Action = !state.ready.contains(key) ? .signIn : state.current.contains(key) ? .none : .change
         let isRefused = action == .change && plan?.refusal != nil
+        // Choosing an account to sign in to is the item's title, and why a dimmed one can't be chosen is above
+        // them all, so neither is said again here.
+        let isEnded = action == .signIn && state.ended?.contains(key) == true
         let effect: String? = switch action {
-        case .none: nil
-        case .signIn where state.ended?.contains(key) == true: "Sign-in expired · Sign in again…"
-        case .signIn: "Sign in…"
-        case .change where isRefused: "Not available now"
-        case .change: Self.text(plan?.effect ?? state.effect, of: state.app, sessions: plan?.runningSessions ?? 0)
+        case .none, .signIn: nil
+        case .change where isRefused: nil
+        case .change: Self.text(plan?.effect ?? state.effect, of: state.app)
         }
         let about = provider.map { limits($0) ?? "Limits not available yet" } ?? (isElsewhere ? nil : "Add it to CrossBar to see its limits")
         return SeatChoice(
-            key: key, title: title(for: key), detail: [about, effect].compactMap { $0 }.joined(separator: " · "),
+            key: key, title: title(for: key), detail: [isEnded ? "Sign-in expired" : nil, about, effect].compactMap { $0 }.joined(separator: " · "),
             action: action, email: addresses[key] ?? provider?.accountLabel.flatMap { $0.contains("@") ? $0 : nil }, isRegistered: provider != nil, isRefused: isRefused)
     }
 
-    private static func text(_ effect: SeatEffect, of app: SeatApp, sessions: Int) -> String {
+    private static func text(_ effect: SeatEffect, of app: SeatApp) -> String? {
         switch effect {
-        case .immediate: "Changes right away"
+        case .immediate: nil
         case .opensWindow: "Opens a window"
-        case .restartsApp where sessions > 0:
-            "Reopens \(app.displayName), ends \(sessions) \(sessions == 1 ? "session" : "sessions")"
         case .restartsApp: "Reopens \(app.displayName)"
         }
     }

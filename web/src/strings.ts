@@ -50,7 +50,6 @@ export const m = {
   limit_left: ({ limit, percent }: { limit: string; percent: number }) =>
     `${limit} ${percent}% left`,
   effect_reopens: ({ app }: { app: string }) => `Reopens ${app}`,
-  effect_immediate: () => "Changes right away",
   account_ended: () => "Signed out. Sign in on your Mac.",
   account_not_signed_in: () => "Sign in on your Mac to use it here.",
   view_only: () =>

@@ -260,8 +260,8 @@ private struct ClaudeAppStep: View {
     var body: some View {
         SheetHeader(
             provider: .claude,
-            title: "Sign In to the Claude App Too?",
-            message: "To use this account in the Claude app later, sign in to it there once. Claude reopens on its sign-in screen, and Code sessions running in it stop. CrossBar keeps the sign-in of the account it’s on now, so you can go back to it."
+            title: "Sign In to Claude Desktop Too?",
+            message: "To use this account in Claude Desktop later, sign in to it there once. It reopens on its sign-in screen, and Code sessions running in it stop. CrossBar keeps the sign-in of the account it’s on now, so you can go back to it."
         )
         LabeledContent("Account") {
             Text(accountName).lineLimit(1).truncationMode(.middle)

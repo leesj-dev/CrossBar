@@ -30,20 +30,20 @@ final class SeatRowsTests: XCTestCase {
         let row = try XCTUnwrap(rows([state(current: [a], ready: [b])], plans: [.claudeApp: [b: plan]]).rows.first)
         XCTAssertEqual(row.currentText, "a@example.com")
         XCTAssertEqual(row.choices.map(\.title), ["a@example.com", "Work"])
-        XCTAssertEqual(row.choices.map(\.detail), ["Session 42% left", "Limits not available yet · Reopens Claude, ends 2 sessions"])
+        XCTAssertEqual(row.choices.map(\.detail), ["Session 42% left", "Limits not available yet · Reopens Claude Desktop"])
         XCTAssertEqual(row.choices.map(\.action), [.none, .change])
         XCTAssertTrue(row.hasMenu)
         XCTAssertFalse(row.offersAdding)
 
         let code = try XCTUnwrap(rows([state(.claudeCode, current: [b], ready: [a], effect: .immediate)]).rows.first)
-        XCTAssertEqual(code.choices.first?.detail, "Session 42% left · Changes right away")
+        XCTAssertEqual(code.choices.first?.detail, "Session 42% left")
     }
 
     func testAnAccountWithoutASavedSignInIsOfferedLastAsASignIn() throws {
         let row = try XCTUnwrap(rows([state(current: [b])]).rows.first)
         XCTAssertEqual(row.choices.map(\.title), ["Work", "a@example.com"])
         XCTAssertEqual(row.choices.last?.action, .signIn)
-        XCTAssertEqual(row.choices.last?.detail, "Session 42% left · Sign in…")
+        XCTAssertEqual(row.choices.last?.detail, "Session 42% left")
     }
 
     /// Its sign-in has ended, so the app is on it but can't use it.
@@ -57,11 +57,9 @@ final class SeatRowsTests: XCTestCase {
         XCTAssertEqual(row.problem, "It has ended.")
     }
 
-    /// Nothing tells CrossBar that a sign-in of Claude Code or Antigravity has stopped working.
-    func testTheOnlyAccountCanBeSignedInToAgain() throws {
+    func testTheOnlyAccountStillHasAMenu() throws {
         let row = try XCTUnwrap(rows([state(current: [a])], providers: [providerA]).rows.first)
         XCTAssertTrue(row.hasMenu)
-        XCTAssertEqual(row.signInAgain.map(\.key), [a])
         XCTAssertEqual(row.currentText, "a@example.com")
         XCTAssertFalse(try XCTUnwrap(rows([state()], providers: []).rows.first).hasMenu, "there is no account at all")
         // The same account added twice is still one.
@@ -107,7 +105,6 @@ final class SeatRowsTests: XCTestCase {
         let row = try XCTUnwrap(rows([state(.claudeCode, current: [c])], addresses: [c: "c@example.com"]).rows.first)
         let emails = Dictionary(uniqueKeysWithValues: row.choices.map { ($0.key, $0.email) })
         XCTAssertEqual(emails, [a: "a@example.com", b: nil, c: "c@example.com"], "a name is no address")
-        XCTAssertEqual(row.signInAgain.map(\.email), ["c@example.com"])
     }
 
     func testAnEndedSignInSaysSo() throws {
@@ -116,7 +113,7 @@ final class SeatRowsTests: XCTestCase {
         ended.ended = [y]
         let provider = Provider(id: "codex@y", kind: .codex, accountLabel: "y@example.com")
         let row = try XCTUnwrap(rows([ended], providers: [provider], keys: ["codex@y": y]).rows.first)
-        XCTAssertEqual(row.choices.last?.detail, "Limits not available yet · Sign-in expired · Sign in again…")
+        XCTAssertEqual(row.choices.last?.detail, "Sign-in expired · Limits not available yet")
     }
 
     func testAMessageHidesAddressesInPrivacyMode() {
@@ -129,7 +126,7 @@ final class SeatRowsTests: XCTestCase {
         let row = try XCTUnwrap(rows([state(current: [a], ready: [b])], plans: [.claudeApp: [b: plan]]).rows.first)
         XCTAssertEqual(row.refusal, "Close it first.")
         XCTAssertEqual(row.choices.map(\.isRefused), [false, true])
-        XCTAssertEqual(row.choices.last?.detail, "Limits not available yet · Not available now")
+        XCTAssertEqual(row.choices.last?.detail, "Limits not available yet")
     }
 
     func testAppsKeepTheirOwnRowsAndOnlyTheirProvidersAccounts() {

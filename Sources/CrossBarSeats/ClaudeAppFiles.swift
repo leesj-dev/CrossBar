@@ -136,7 +136,7 @@ private let hostList = "'claude.ai','.claude.ai'"
 private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 private func formatChanged() -> SeatError {
-    SeatError("The Claude app has changed since this sign-in was saved. Sign in again.")
+    SeatError("Claude Desktop has changed since this sign-in was saved. Sign in again.")
 }
 
 /// The Claude app's sign-in files: `config.json` and the claude.ai rows of its cookie database.
@@ -164,7 +164,7 @@ enum ClaudeAppFiles {
 
     static func readConfig(_ url: URL) throws -> [String: Any] {
         guard let config = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [String: Any] else {
-            throw SeatError("The Claude app's settings file couldn't be read.")
+            throw SeatError("Claude Desktop's settings file couldn't be read.")
         }
         return config
     }
@@ -177,12 +177,12 @@ enum ClaudeAppFiles {
         let columns = Set(try query(db, "PRAGMA table_info(cookies)").compactMap { $0["name"]?.text })
         guard login.cookies.allSatisfy({ Set($0.keys).isSubset(of: columns) }) else { throw formatChanged() }
         guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else {
-            throw SeatError("The Claude app's cookie database is busy. Try again.")
+            throw SeatError("Claude Desktop's cookie database is busy. Try again.")
         }
         var committed = false
         defer { if !committed { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) } }
         guard sqlite3_exec(db, "DELETE FROM cookies WHERE host_key IN (\(hostList))", nil, nil, nil) == SQLITE_OK else {
-            throw SeatError("The Claude app's sign-in cookies couldn't be replaced.")
+            throw SeatError("Claude Desktop's sign-in cookies couldn't be replaced.")
         }
         for row in login.cookies {
             let names = row.keys.sorted()
@@ -230,7 +230,7 @@ enum ClaudeAppFiles {
         do {
             try replaceAtomically(data, at: paths.config, mode: mode)
         } catch {
-            throw SeatError("The Claude app's settings file couldn't be replaced.")
+            throw SeatError("Claude Desktop's settings file couldn't be replaced.")
         }
     }
 
@@ -239,7 +239,7 @@ enum ClaudeAppFiles {
         let flags = (write ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY) | SQLITE_OPEN_NOMUTEX
         guard sqlite3_open_v2(url.path, &db, flags, nil) == SQLITE_OK, let db else {
             if db != nil { sqlite3_close(db) }
-            throw SeatError("The Claude app's cookie database couldn't be opened.")
+            throw SeatError("Claude Desktop's cookie database couldn't be opened.")
         }
         sqlite3_busy_timeout(db, 2000)
         return db
@@ -248,7 +248,7 @@ enum ClaudeAppFiles {
     private static func query(_ db: OpaquePointer, _ sql: String) throws -> [CookieRow] {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw SeatError("The Claude app's cookie database has an unexpected format.")
+            throw SeatError("Claude Desktop's cookie database has an unexpected format.")
         }
         defer { sqlite3_finalize(statement) }
         var rows: [CookieRow] = []
@@ -270,14 +270,14 @@ enum ClaudeAppFiles {
             rows.append(row)
             result = sqlite3_step(statement)
         }
-        guard result == SQLITE_DONE else { throw SeatError("The Claude app's cookie database is busy. Try again.") }
+        guard result == SQLITE_DONE else { throw SeatError("Claude Desktop's cookie database is busy. Try again.") }
         return rows
     }
 
     private static func schemaVersion(_ db: OpaquePointer) throws -> Int {
         guard let value = try query(db, "SELECT value FROM meta WHERE key='version'").first?["value"]?.text,
               let version = Int(value) else {
-            throw SeatError("The Claude app's cookie database has no version.")
+            throw SeatError("Claude Desktop's cookie database has no version.")
         }
         return version
     }

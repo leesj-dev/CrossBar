@@ -149,10 +149,10 @@ struct CrossBarCLI {
                   claudeCode, codex and antigravity. An app can change to an account once it was
                   signed in to it on this Mac, because CrossBar puts back the sign-in it saved then.
                   An app that is open is quit and reopened, except Claude Code, which refuses while
-                  its own sessions run. --yes goes ahead when that ends Code sessions in the Claude app.
+                  its own sessions run. --yes goes ahead when that ends Code sessions in Claude Desktop.
 
     switch        The older form of 'accounts', kept for programs that use it. Print which Claude and
-                  ChatGPT account Claude Code, the Claude app and Codex are signed in to on this Mac, as
+                  ChatGPT account Claude Code, Claude Desktop and Codex are signed in to on this Mac, as
                   crossbar.switch.v1 JSON: per account id, "active" (signed in now) and "switchable"
                   (CrossBar holds its saved sign-in). With an account id, first change every app of its
                   kind to that account; an app that refuses doesn't stop the others. While CrossBar is

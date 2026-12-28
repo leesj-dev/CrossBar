@@ -28,7 +28,7 @@ describe("Page", () => {
     render(Page);
     expect(await screen.findByRole("region", { name: "Claude limits" })).toBeTruthy();
     expect(
-      await screen.findByRole("img", { name: "Used by Claude and Claude Code" }),
+      await screen.findByRole("img", { name: "Used by Claude Desktop and Claude CLI" }),
     ).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Test Mac" })).toBeNull();
     await fireEvent.keyDown(screen.getByRole("tab", { name: "Limits" }), { key: "ArrowRight" });
@@ -205,13 +205,13 @@ describe("accounts", () => {
   it("lists an app's accounts with what is left and what a change does", async () => {
     fakeServer();
     render(Page);
-    const claude = await row("Claude Work");
+    const claude = await row("Claude Desktop Work");
     expect(claude.getAttribute("aria-expanded")).toBe("false");
     await fireEvent.click(claude);
     const items = within(await card()).getAllByRole("listitem");
     expect(items.map((item) => item.textContent!.trim().replace(/\s+/g, " "))).toEqual([
       "Work Session 58% left · Weekly 69% left",
-      "Personal Reopens Claude",
+      "Personal Reopens Claude Desktop",
       "Old Signed out. Sign in on your Mac.",
       "New Sign in on your Mac to use it here.",
     ]);
@@ -228,15 +228,15 @@ describe("accounts", () => {
       false,
     ]);
 
-    await fireEvent.click(await row("Claude Code Work"));
+    await fireEvent.click(await row("Claude CLI Work"));
     expect(claude.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByText("Changes right away")).toBeTruthy();
+    expect(screen.queryByText("Changes right away")).toBeNull();
   });
 
   it("only shows them on a phone that can't change them", async () => {
     fakeServer({ "GET apps": () => appsAnswer(false) });
     render(Page);
-    await fireEvent.click(await row("Claude Work"));
+    await fireEvent.click(await row("Claude Desktop Work"));
     const items = within(await card()).getAllByRole("listitem");
     expect(items.every((item) => within(item).queryByRole("button") === null)).toBe(true);
     expect(screen.getByText(/^This phone can only view\./)).toBeTruthy();
@@ -258,7 +258,7 @@ describe("accounts", () => {
         appsAnswer(true, { changing_to: "claude:b", problem: "The last change didn't finish." }),
     });
     render(Page);
-    await fireEvent.click(await row("Claude Changing…"));
+    await fireEvent.click(await row("Claude Desktop Changing…"));
     expect(screen.getByText("The last change didn't finish.")).toBeTruthy();
     const [button] = within(await screen.findByRole("list")).getAllByRole("button");
     expect(button).toHaveProperty("disabled", true);
@@ -270,16 +270,16 @@ describe("accounts", () => {
         ...(body as object),
         state: "needs_confirmation",
         sessions: 2,
-        title: "Change Claude to Personal?",
-        message: "Claude will quit and reopen. 2 Code sessions in it will stop.",
+        title: "Change Claude Desktop to Personal?",
+        message: "Claude Desktop will quit and reopen. 2 Code sessions in it will stop.",
         confirm: "Quit and Reopen",
       }),
     });
     render(Page);
-    await fireEvent.click(await row("Claude Work"));
-    const personal = () => screen.getByRole("button", { name: "Personal Reopens Claude" });
+    await fireEvent.click(await row("Claude Desktop Work"));
+    const personal = () => screen.getByRole("button", { name: "Personal Reopens Claude Desktop" });
     await fireEvent.click(personal());
-    const dialog = await screen.findByRole("dialog", { name: "Change Claude to Personal?" });
+    const dialog = await screen.findByRole("dialog", { name: "Change Claude Desktop to Personal?" });
     await fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.count("PUT changes")).toBe(1);
@@ -305,15 +305,15 @@ describe("accounts", () => {
       }),
     });
     render(Page);
-    await fireEvent.click(await row("Claude Work"));
-    await fireEvent.click(screen.getByRole("button", { name: "Personal Reopens Claude" }));
+    await fireEvent.click(await row("Claude Desktop Work"));
+    await fireEvent.click(screen.getByRole("button", { name: "Personal Reopens Claude Desktop" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Quit it, then try again.");
-    const again = screen.getByRole("button", { name: "Personal Reopens Claude" });
+    const again = screen.getByRole("button", { name: "Personal Reopens Claude Desktop" });
     await waitFor(() => expect(again).toHaveProperty("disabled", false));
     await fireEvent.click(again);
-    expect(await row("Claude Changing…")).toBeTruthy();
+    expect(await row("Claude Desktop Changing…")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("button", { name: "Personal Reopens Claude" })).toHaveProperty(
+    expect(screen.getByRole("button", { name: "Personal Reopens Claude Desktop" })).toHaveProperty(
       "disabled",
       true,
     );
@@ -333,16 +333,16 @@ describe("accounts", () => {
           ...(body as object),
           state: "needs_confirmation",
           sessions: 0,
-          title: "Change Claude to Personal?",
-          message: "Claude will quit and reopen.",
+          title: "Change Claude Desktop to Personal?",
+          message: "Claude Desktop will quit and reopen.",
           confirm: "Quit and Reopen",
         }),
       });
       render(Page);
       const mini = within(await region("Mac mini"));
-      await fireEvent.click(mini.getByRole("button", { name: "Claude Work" }));
-      await fireEvent.click(mini.getByRole("button", { name: "Personal Reopens Claude" }));
-      expect(await screen.findByText("On Mac mini: Claude will quit and reopen.")).toBeTruthy();
+      await fireEvent.click(mini.getByRole("button", { name: "Claude Desktop Work" }));
+      await fireEvent.click(mini.getByRole("button", { name: "Personal Reopens Claude Desktop" }));
+      expect(await screen.findByText("On Mac mini: Claude Desktop will quit and reopen.")).toBeTruthy();
       expect(server.requests.findLast(({ name }) => name === "PUT changes")!.body).toMatchObject({
         mac: "mac-2",
       });
@@ -354,7 +354,7 @@ describe("accounts", () => {
       render(Page);
       const mini = within(await region("Mac mini"));
       expect(mini.getByText("Last seen 3 hours ago")).toBeTruthy();
-      await fireEvent.click(mini.getByRole("button", { name: "Claude Work" }));
+      await fireEvent.click(mini.getByRole("button", { name: "Claude Desktop Work" }));
       const items = mini.getAllByRole("listitem");
       expect(items.every((item) => within(item).queryByRole("button") === null)).toBe(true);
     });
@@ -371,7 +371,7 @@ describe("accounts", () => {
       render(Page);
       expect(
         await screen.findByRole("img", {
-          name: "Used by Claude and Claude Code on Test Mac, Claude and Claude Code on Mac mini",
+          name: "Used by Claude Desktop and Claude CLI on Test Mac, Claude Desktop and Claude CLI on Mac mini",
         }),
       ).toBeTruthy();
     });

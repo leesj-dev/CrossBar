@@ -108,10 +108,7 @@ extension QuietWindowTestCase {
 
     /// The items a SwiftUI menu hands to AppKit, which makes them only as the menu opens. Asking its delegate
     /// for them opens nothing.
-    func menuItems(_ content: some View) throws -> [NSMenuItem] { try menuOpener(content)() }
-
-    /// Fills the same menu again at each call, as opening it does.
-    func menuOpener(_ content: some View) throws -> () throws -> [NSMenuItem] {
+    func menuItems(_ content: some View) throws -> [NSMenuItem] {
         let (_, host) = show(Menu("Menu") { content }.menuStyle(.borderlessButton), in: .titled, size: CGSize(width: 200, height: 40))
         func popUpButtons(_ view: NSView) -> [NSPopUpButton] {
             [view as? NSPopUpButton].compactMap { $0 } + view.subviews.flatMap(popUpButtons)
@@ -121,9 +118,7 @@ extension QuietWindowTestCase {
         let selector = NSSelectorFromString("popUpButtonCell:willShowMenu:")
         let delegate = try XCTUnwrap(menu.delegate as? NSObject)
         guard delegate.responds(to: selector) else { throw XCTSkip("this macOS fills SwiftUI's menus in another way") }
-        return {
-            _ = delegate.perform(selector, with: button.cell, with: menu)
-            return menu.items
-        }
+        _ = delegate.perform(selector, with: button.cell, with: menu)
+        return menu.items
     }
 }

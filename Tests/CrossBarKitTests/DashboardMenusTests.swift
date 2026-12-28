@@ -22,26 +22,14 @@ final class DashboardMenusTests: XCTestCase {
 
         XCTAssertEqual(commands(DashboardMenus.provider(family)), [
             [.refresh(["claude@1", "claude@2"])],
-            [.manageAccounts, .unifyAccounts(.claude, true)],
+            [.manageAccounts],
             claudeLinks,
         ])
     }
 
-    func testOnlyClaudeAndChatGPTCardsOfferUnifyMultipleAccounts() {
-        func unifyItems(_ kind: ProviderKind) -> [DashboardMenuItem] {
-            let accounts = (1...2).map { DashboardAccount(provider: Provider(id: "\(kind.rawValue)@\($0)", kind: kind, accountLabel: "\($0)"), lines: []) }
-            return DashboardMenus.provider(DashboardFamily(id: kind.rawValue, provider: accounts[0].provider, accounts: accounts))
-                .flatMap { $0 }.filter { $0.title == "Unify Multiple Accounts" }
-        }
-        XCTAssertEqual(unifyItems(.codex).map(\.command), [.unifyAccounts(.codex, true)])
-        for kind in ProviderKind.allCases where kind != .claude && kind != .codex {
-            XCTAssertEqual(unifyItems(kind), [], "\(kind.displayName) has no Unify Multiple Accounts")
-        }
-    }
-
     func testAMetricCanOnlyBeHidden() {
-        XCTAssertEqual(DashboardMenus.metric(["claude@1.weekly"]), [
-            DashboardMenuItem(title: "Hide", command: .hide(["claude@1.weekly"]), systemImage: "eye.slash"),
+        XCTAssertEqual(DashboardMenus.metric("claude@1.weekly"), [
+            DashboardMenuItem(title: "Hide", command: .hide("claude@1.weekly"), systemImage: "eye.slash"),
         ])
     }
 

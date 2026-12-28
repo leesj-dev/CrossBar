@@ -38,27 +38,23 @@ struct WidgetGroupedListView: View {
 
     private func plans(for family: DashboardFamily) -> [String: String] {
         Dictionary(uniqueKeysWithValues: family.accounts.compactMap { account in
-            dataStore.plan(of: account).map { (account.id, $0) }
+            dataStore.plan(for: account.id).map { (account.id, $0) }
         })
     }
 
-    /// A unified account shows the first of its accounts that needs the user, and Fix opens that one.
     private func status(for account: DashboardAccount) -> AccountStatus {
-        let ids = account.accountIDs
-        let noticed = ids.first { dataStore.notice(for: $0) != nil }
-        let stale = ids.first { dataStore.stalenessHint(for: $0) != nil }
-        return AccountStatus(
-            refreshing: ids.contains(where: dataStore.refreshingProviderIDs.contains),
-            notice: noticed.flatMap(dataStore.notice(for:)),
-            staleness: stale.flatMap(dataStore.stalenessHint(for:)),
-            onFix: { popover.openAccounts(noticed ?? stale ?? ids[0]) }
+        AccountStatus(
+            refreshing: dataStore.refreshingProviderIDs.contains(account.id),
+            notice: dataStore.notice(for: account.id),
+            staleness: dataStore.stalenessHint(for: account.id),
+            onFix: { popover.openAccounts(account.id) }
         )
     }
 
     /// Read only: the Accounts tab changes them.
     private func apps(using account: DashboardAccount) -> [SeatApp] {
         guard SeatRows.namesApps(for: layout.registry.providers) else { return [] }
-        return container.seats.apps(using: account.accountIDs)
+        return container.seats.apps(using: account.id)
     }
 
     private func section(_ family: DashboardFamily) -> some View {
@@ -70,39 +66,7 @@ struct WidgetGroupedListView: View {
         }
     }
 
-    @ViewBuilder
     private func accountSection(_ account: DashboardAccount, in family: DashboardFamily) -> some View {
-        if account.members.isEmpty {
-            separateAccountSection(account, in: family)
-        } else {
-            unifiedSection(account, in: family)
-        }
-    }
-
-    private func unifiedSection(_ account: DashboardAccount, in family: DashboardFamily) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DashboardAccountCaption(account: account, plan: dataStore.plan(of: account), status: status(for: account),
-                                    apps: apps(using: account))
-            DashboardLineStack(account: account) { line in
-                DashboardUnifiedRow(
-                    line: line,
-                    resetClaim: container.resetClaim(for:),
-                    onToggleMeterStyle: { dataStore.meterStyle.toggle() },
-                    onToggleResetDisplay: { dataStore.resetDisplayMode.toggle() }
-                )
-                .contextMenu {
-                    DashboardMenu(
-                        sections: [DashboardMenus.metric(line.metricIDs)]
-                            + DashboardMenus.provider(family),
-                        perform: perform
-                    )
-                }
-            }
-        }
-        .id(account.id)
-    }
-
-    private func separateAccountSection(_ account: DashboardAccount, in family: DashboardFamily) -> some View {
         let accountStatus = status(for: account)
         return VStack(alignment: .leading, spacing: 0) {
             DashboardAccountCaption(account: account, plan: dataStore.plan(for: account.id),
@@ -135,7 +99,7 @@ struct WidgetGroupedListView: View {
             .contentShape(Rectangle())
             .contextMenu {
                 DashboardMenu(
-                    sections: [DashboardMenus.metric([line.id])]
+                    sections: [DashboardMenus.metric(line.id)]
                         + DashboardMenus.account(account, status: status.notice ?? status.staleness),
                     perform: perform
                 )
@@ -156,10 +120,8 @@ struct WidgetGroupedListView: View {
             renaming.begin(accountID)
         case .editAccount(let accountID):
             popover.openAccounts(accountID)
-        case .hide(let metricIDs):
-            layout.setMetrics(metricIDs, shown: false)
-        case .unifyAccounts(let kind, let unifies):
-            withAnimation(Motion.spring) { _ = layout.setUnifiesAccounts(unifies, of: kind) }
+        case .hide(let metricID):
+            layout.setMetric(metricID, shown: false)
         }
     }
 

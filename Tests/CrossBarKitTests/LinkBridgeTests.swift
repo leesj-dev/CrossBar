@@ -229,8 +229,8 @@ final class LinkBridgeTests: XCTestCase {
         test.server.say(request("c", change("claudeApp", home.key)))
         try await waitUntil { test.server.last("result") != nil }
         XCTAssertEqual(test.server.last("result") as NSDictionary?, [
-            "type": "result", "id": "c", "status": "needs_confirmation", "sessions": 2, "title": "Change Claude to Personal?",
-            "message": "Claude will quit and reopen. 2 Code sessions in it will stop.", "confirm": "Quit and Reopen"
+            "type": "result", "id": "c", "status": "needs_confirmation", "sessions": 2, "title": "Change Claude Desktop to Personal?",
+            "message": "Claude Desktop will quit and reopen. 2 Code sessions in it will stop.", "confirm": "Quit and Reopen"
         ])
         test.server.say(request("d", change("claudeApp", home.key, confirmed: 2)))
         try await waitUntil { test.server.last("result")?["id"] as? String == "d" }

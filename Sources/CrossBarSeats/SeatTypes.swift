@@ -51,15 +51,12 @@ public enum SeatApp: String, Codable, Sendable, CaseIterable {
 
     public var displayName: String {
         switch self {
-        case .claudeApp: "Claude"
-        case .claudeCode: "Claude Code"
+        case .claudeApp: "Claude Desktop"
+        case .claudeCode: "Claude CLI"
         case .codex: "Codex"
         case .antigravity: "Antigravity"
         }
     }
-
-    /// The app's name inside a sentence. "Claude" alone would also mean Claude Code.
-    public var inSentence: String { self == .claudeApp ? "the Claude app" : displayName }
 
     /// The provider kind of the accounts that sign in to the app, as account keys and card ids spell it.
     public var provider: String {
@@ -212,13 +209,13 @@ extension SeatApp {
 
     /// A change that was cut short and that CrossBar can't settle by itself, because it has no copy of what is
     /// there now or can't replace it.
-    func unsettled() -> SeatError { SeatError("The last account change didn't finish. Sign in to \(inSentence) again.") }
+    func unsettled() -> SeatError { SeatError("The last account change didn't finish. Sign in to \(displayName) again.") }
 
     /// A change that failed after it had begun. Once the previous sign-in is back, nothing has changed. If it
     /// can't be put back, what to do about that matters more than what went wrong.
     func failed(_ error: any Error, putBack: Bool) -> SeatError {
         putBack ? SeatError(reason(error)) : SeatError(
-            "The previous sign-in couldn't be restored. Sign in to \(inSentence) again.", leftChanged: true, cause: reason(error))
+            "The previous sign-in couldn't be restored. Sign in to \(displayName) again.", leftChanged: true, cause: reason(error))
     }
 }
 

@@ -105,7 +105,7 @@ final class AccountsCommandTests: XCTestCase {
         let channel = FakeSeatsChannel { _ in .finished(SeatsReply(report: self.report, outcome: .changed)) }
         let output = try await use("ClaudeApp", "claude@bbbb2222", endsSessions: true, channel)
         XCTAssertEqual(output.code, 0)
-        XCTAssertEqual(output.text, "Claude now uses Home (claude@bbbb2222)")
+        XCTAssertEqual(output.text, "Claude Desktop now uses Home (claude@bbbb2222)")
         _ = try await use("codex", stranger.rawValue, channel)
         XCTAssertEqual(channel.sent, [.use(.claudeApp, b, endsSessions: true), .use(.codex, stranger, endsSessions: false)])
     }

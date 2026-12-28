@@ -84,7 +84,7 @@ struct DashboardAccountCaption: View {
     var plan: String?
     var status = AccountStatus()
     var hasSiblingAccounts = false
-    /// The apps signed in to the account, or to one it stands for. Empty while there is nothing to tell apart.
+    /// The apps signed in to the account. Empty while there is nothing to tell apart.
     var apps: [SeatApp] = []
 
     @Environment(AccountRenameStore.self) private var renaming: AccountRenameStore?

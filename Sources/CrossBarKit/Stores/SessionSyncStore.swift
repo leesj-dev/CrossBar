@@ -8,8 +8,7 @@ import Observation
 @Observable
 final class SessionSyncStore {
     enum SyncStatus: Equatable {
-        case normal(lastChange: Date?)
-        case paused
+        case normal
         /// The session folders do not look the way this version expects, so nothing was changed.
         case unrecognized(String)
         /// Sessions disappeared in bulk; they wait for Delete or Restore.
@@ -24,9 +23,7 @@ final class SessionSyncStore {
         case waiting(count: Int)
     }
 
-    static let pausedKey = "crossbar.sessionSync.paused"
-
-    private(set) var status: SyncStatus
+    private(set) var status = SyncStatus.normal
     /// By folder key (`account/org`, the Claude login's identity).
     private(set) var folderStates: [String: FolderState] = [:]
     /// Passes asked for and not finished yet, the running one included.
@@ -34,26 +31,10 @@ final class SessionSyncStore {
     /// True from the start of a pass until the last waiting one finishes, whoever asked for it.
     var isRunning: Bool { pending > 0 }
 
-    var isPaused: Bool {
-        didSet {
-            guard isPaused != oldValue else { return }
-            defaults.set(isPaused, forKey: Self.pausedKey)
-            if isPaused {
-                status = .paused
-                clearFolderStates()
-            } else {
-                // The status stays as it was until the pass this triggers has looked at the folders.
-                Task { await runNow() }
-            }
-        }
-    }
-
     @ObservationIgnored private let engine: SessionSyncEngine
     @ObservationIgnored private let sessionsRoot: URL
-    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let interval: Duration
     @ObservationIgnored private let debounce: Duration
-    @ObservationIgnored private var lastChange: Date?
     @ObservationIgnored private var watcher: DirectoryWatcher?
     @ObservationIgnored private let localStorage: URL?
     @ObservationIgnored private var markWatcher: DirectoryWatcher?
@@ -69,7 +50,7 @@ final class SessionSyncStore {
     @ObservationIgnored private var settleTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let minimumSyncingDisplay: Duration
 
-    init(engine: SessionSyncEngine, sessionsRoot: URL, localStorage: URL? = nil, defaults: UserDefaults = .standard,
+    init(engine: SessionSyncEngine, sessionsRoot: URL, localStorage: URL? = nil,
          // The watcher reports changes as they happen; the periodic pass only covers what it cannot see
          // (a folder that did not exist when watching began), so it need not run often.
          interval: Duration = .seconds(60), debounce: Duration = .seconds(1),
@@ -78,13 +59,9 @@ final class SessionSyncStore {
         self.engine = engine
         self.sessionsRoot = sessionsRoot
         self.localStorage = localStorage
-        self.defaults = defaults
         self.interval = interval
         self.debounce = debounce
         self.minimumSyncingDisplay = minimumSyncingDisplay
-        let paused = defaults.bool(forKey: Self.pausedKey)
-        isPaused = paused
-        status = paused ? .paused : .normal(lastChange: nil)
     }
 
     /// Starts watching and the periodic pass, which also makes the first pass now. A second call does nothing.
@@ -149,23 +126,19 @@ final class SessionSyncStore {
     }
 
     /// Runs a pass after any already asked for, and returns when it has finished, so a caller that needs the
-    /// folders in agreement (a switch with Claude closed) can wait for it. A pass that is still waiting when
-    /// Pause is turned on does not run.
+    /// folders in agreement (a switch with Claude closed) can wait for it.
     func runNow(heldResolution: HeldResolution? = nil) async {
-        guard !isPaused else { return }
         let previous = lastPass
         pending += 1
         let pass = Task {
             await previous?.value
-            if !isPaused {
-                passNumber += 1
-                let number = passNumber
-                let summary = await engine.runPass(heldResolution: heldResolution) { [weak self] planned in
-                    Task { @MainActor in self?.planned(planned, pass: number) }
-                }
-                finishedPass = number
-                apply(summary)
+            passNumber += 1
+            let number = passNumber
+            let summary = await engine.runPass(heldResolution: heldResolution) { [weak self] planned in
+                Task { @MainActor in self?.planned(planned, pass: number) }
             }
+            finishedPass = number
+            apply(summary)
             pending -= 1
         }
         lastPass = pass
@@ -196,7 +169,7 @@ final class SessionSyncStore {
     }
 
     private func planned(_ progress: [String: FolderSyncProgress], pass: Int) {
-        guard pass > finishedPass, !isPaused else { return }
+        guard pass > finishedPass else { return }
         let now = ContinuousClock.now
         for (key, folder) in progress where folder.pending > 0 {
             settleTasks.removeValue(forKey: key)?.cancel()
@@ -243,20 +216,17 @@ final class SessionSyncStore {
             AppLog.warn("session-sync", "Pass skipped: \(summary.notes.joined(separator: "; "))")
             return
         }
-        if isPaused || summary.abort != nil {
+        if summary.abort != nil {
             clearFolderStates()
         } else {
             settleFolderStates(summary.folderProgress)
         }
-        lastChange = summary.lastChange ?? lastChange
-        if isPaused {
-            status = .paused
-        } else if let abort = summary.abort {
+        if let abort = summary.abort {
             status = .unrecognized(abort)
         } else if !summary.held.isEmpty {
             status = .needsConfirmation(count: Set(summary.held.values.joined()).count)
         } else {
-            status = .normal(lastChange: lastChange)
+            status = .normal
         }
     }
 }

@@ -4,7 +4,7 @@ import type { AppAccount, LimitsAccount, Mac, MacApp } from "./api.js";
 import { consumptionPercent, resourceLabel, viewPercent } from "./limits.js";
 import { m } from "./strings.js";
 
-/** "Claude", "Claude and Claude Code", "Claude, Claude Code and Codex" */
+/** "Claude", "Claude Desktop and Claude CLI", "Claude Desktop, Claude CLI and Codex" */
 function list(names: string[]): string {
   return names.length < 2
     ? names.join("")
@@ -62,10 +62,9 @@ export function accountDetail(app: MacApp, account: AppAccount, left: string | u
     if (account.state === "ended") return m.account_ended();
     if (account.state === "not_signed_in") return m.account_not_signed_in();
   }
-  const effect = account.in_use
-    ? undefined
-    : app.effect === "restartsApp"
+  const effect =
+    !account.in_use && app.effect === "restartsApp"
       ? m.effect_reopens({ app: app.name })
-      : m.effect_immediate();
+      : undefined;
   return [left, effect].filter((part) => part !== undefined).join(" · ");
 }

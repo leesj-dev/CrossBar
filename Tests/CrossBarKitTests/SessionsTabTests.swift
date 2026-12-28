@@ -40,12 +40,12 @@ final class SessionsTabTests: QuietWindowTestCase {
         return SessionListStore(catalog: SessionCatalog(sources: sources, isProcessAlive: { _ in alive }, openPaths: { [] }))
     }
 
-    private func syncStore(defaults: UserDefaults? = nil, gate: PassGate? = nil) -> SessionSyncStore {
+    private func syncStore(gate: PassGate? = nil) -> SessionSyncStore {
         SessionSyncStore(engine: SessionSyncEngine(paths: paths, isClaudeRunning: {
                              await gate?.enter()
                              return false
                          }),
-                         sessionsRoot: paths.sessionsRoot, defaults: defaults ?? isolatedDefaults(), interval: .seconds(3600))
+                         sessionsRoot: paths.sessionsRoot, interval: .seconds(3600))
     }
 
     private func sid(_ n: Int) -> String {
@@ -201,23 +201,14 @@ final class SessionsTabTests: QuietWindowTestCase {
         XCTAssertEqual(recorder.copied, ["cd '/work/a' && claude --resume cli-\(sid(1))"])
     }
 
-    func test_footerShowsEachStatus() async throws {
-        // Sync is on, with a change to report once a pass has copied a session.
+    func test_footerSaysNothingWhileTheListsAgree() async throws {
         try write(keyA, sid(1))
         try fm.createDirectory(at: paths.sessionsRoot.appendingPathComponent(keyB), withIntermediateDirectories: true)
-        let on = syncStore()
-        let onHost = render(SyncStatusFooter(store: on))
-        try await waitUntil { texts(in: onHost).contains("Session list sync is on") }
-        XCTAssertNotNil(button("Pause", in: onHost))
-        await on.runNow()
-        try await waitUntil { texts(in: onHost).contains { $0.hasPrefix("Session list sync is on · last change ") } }
-
-        // Pause and Resume switch the setting.
-        press(try XCTUnwrap(button("Pause", in: onHost)))
-        try await waitUntil { on.isPaused }
-        try await waitUntil { texts(in: onHost).contains("Session list sync is paused") }
-        press(try XCTUnwrap(button("Resume", in: onHost)))
-        try await waitUntil { !on.isPaused }
+        let store = syncStore()
+        await store.runNow()
+        let host = render(SyncStatusFooter(store: store))
+        try await waitUntil { store.syncingFolderCount == 0 && texts(in: host).isEmpty }
+        XCTAssertEqual(store.status, .normal)
     }
 
     func test_footerExplainsAnUnrecognizedLayout() async throws {
@@ -230,8 +221,6 @@ final class SessionsTabTests: QuietWindowTestCase {
         try await waitUntil { texts(in: stoppedHost).contains("only 1 of 4 record files are readable") }
         XCTAssertTrue(texts(in: stoppedHost).contains(
             "Session list sync stopped: Claude's session folders are not in a shape CrossBar knows."))
-        XCTAssertNil(button("Pause", in: stoppedHost))
-        XCTAssertNil(button("Resume", in: stoppedHost))
     }
 
     func test_confirmationButtonsResolveHeldSessions() async throws {

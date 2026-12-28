@@ -204,7 +204,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let other = json(["claudeAiOauth": claudeOAuth(account: "acct-x", org: "org-x", refresh: "x")])
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude Code again.")
+            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude CLI again.")
 
         XCTAssertEqual(error?.leftChanged, true)
         XCTAssertEqual(error?.cause, "Claude Code's sign-in couldn't be updated.", "the log still says what went wrong")

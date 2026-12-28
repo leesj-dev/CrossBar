@@ -97,7 +97,7 @@ final class CommandLineToolInstaller {
             return
         }
         guard fileManager.isExecutableFile(atPath: sourcePath) else {
-            errorMessage = "The bundled terminal helper couldn't be found. Reinstall CrossBar and try again."
+            errorMessage = "The bundled command line tool couldn't be found. Reinstall CrossBar and try again."
             return
         }
         var replacing: String?
@@ -126,8 +126,8 @@ final class CommandLineToolInstaller {
         case .cancelled:
             break
         case .failure(let message):
-            errorMessage = "Couldn't \(action) the terminal helper: \(message)"
-            AppLog.error(.config, "Terminal helper \(action) failed: \(message)")
+            errorMessage = "Couldn't \(action) the command line tool: \(message)"
+            AppLog.error(.config, "Command line tool \(action) failed: \(message)")
         }
         refreshStatus()
     }

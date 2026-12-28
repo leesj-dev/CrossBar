@@ -198,7 +198,7 @@ describe("changing an account", () => {
       ...REQUEST,
       state: "needs_confirmation",
       sessions,
-      title: "Change Claude to Personal?",
+      title: "Change Claude Desktop to Personal?",
       message: `${sessions} Code sessions in it will stop.`,
       confirm: "Quit and Reopen",
     });

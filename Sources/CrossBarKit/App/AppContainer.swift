@@ -86,7 +86,7 @@ final class AppContainer {
         self.usageHistory = usageHistory
         // Constructing these reads nothing and starts nothing: the app starts the watcher, and the screens
         // refresh the rest.
-        self.sessionSync = sessionSync ?? Self.makeStandardSessionSync(defaults: defaults)
+        self.sessionSync = sessionSync ?? Self.makeStandardSessionSync()
         self.sessionList = sessionList ?? Self.makeStandardSessionList()
         let accountKeys = AccountKeyStore(defaults: defaults)
         self.accountKeys = accountKeys
@@ -99,13 +99,12 @@ final class AppContainer {
 
     private static var standardHome: URL { FileManager.default.homeDirectoryForCurrentUser }
 
-    static func makeStandardSessionSync(defaults: UserDefaults) -> SessionSyncStore {
+    static func makeStandardSessionSync() -> SessionSyncStore {
         let paths = SessionSyncPaths.standard(home: standardHome)
         let engine = SessionSyncEngine(paths: paths, isClaudeRunning: {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").contains { !$0.isTerminated }
         })
-        return SessionSyncStore(engine: engine, sessionsRoot: paths.sessionsRoot, localStorage: paths.localStorage,
-                                defaults: defaults)
+        return SessionSyncStore(engine: engine, sessionsRoot: paths.sessionsRoot, localStorage: paths.localStorage)
     }
 
     static func makeStandardSessionList() -> SessionListStore {

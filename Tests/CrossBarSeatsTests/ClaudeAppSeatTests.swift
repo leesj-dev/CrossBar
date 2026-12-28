@@ -381,7 +381,7 @@ final class ClaudeAppSeatTests: XCTestCase {
             try? append(loadedLine(accountB, orgB), to: paths.log)
         }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "The previous sign-in couldn't be restored. Sign in to the Claude app again.")
+        let error = await assertRefused(try await seat().change(to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude Desktop again.")
         XCTAssertEqual(error?.leftChanged, true)
     }
 
@@ -597,7 +597,7 @@ final class ClaudeAppSeatTests: XCTestCase {
 
         let problems = await home.controller(seat()).capture()
 
-        XCTAssertEqual(problems[.claudeApp], "The last account change didn't finish. Sign in to the Claude app again.")
+        XCTAssertEqual(problems[.claudeApp], "The last account change didn't finish. Sign in to Claude Desktop again.")
         XCTAssertTrue(try cookies().contains(".claude.ai:sessionKey:CC"))
         XCTAssertEqual(copies(), before)
     }
@@ -611,12 +611,12 @@ final class ClaudeAppSeatTests: XCTestCase {
             try? append(loadedLine(accountB, orgB), to: paths.log)
         }
         processes.set([.fake(500, claudePath)])
-        await assertRefused(try await home.controller(seat()).change(.claudeApp, to: keyA), "The previous sign-in couldn't be restored. Sign in to the Claude app again.")
+        await assertRefused(try await home.controller(seat()).change(.claudeApp, to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude Desktop again.")
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.phase, .notPutBack)
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.previous, keyB)
 
         var problems = await home.controller(seat()).recover()
-        XCTAssertEqual(problems[.claudeApp], "To finish the last account change, quit the Claude app.", "it is still open")
+        XCTAssertEqual(problems[.claudeApp], "To finish the last account change, quit Claude Desktop.", "it is still open")
         run(false)
         problems = await home.controller(seat()).recover()
 

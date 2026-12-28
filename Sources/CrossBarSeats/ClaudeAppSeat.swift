@@ -109,7 +109,7 @@ struct ClaudeAppSeat: SeatAdapter {
         return nil
     }
 
-    private static let noIdentity = "The Claude app's account couldn't be determined. Open the app and wait for it to load."
+    private static let noIdentity = "Claude Desktop's account couldn't be determined. Open the app and wait for it to load."
 
     /// Nil when the Claude app isn't installed or is signed out.
     private func current() throws -> Current? {
@@ -201,7 +201,7 @@ struct ClaudeAppSeat: SeatAdapter {
         guard !login.isSignedOut, try !isLoaded(login, since: change.since) else { return }
         // A running app writes its own state over these files when it quits.
         guard await desktop.instances().isEmpty else {
-            throw SeatError.unfinished("quit the Claude app")
+            throw SeatError.unfinished("quit Claude Desktop")
         }
         let (previous, target) = try (whole(change.previous), whole(change.target))
         let signedOut = ClaudeAppLogin.signedOut(login.cookieSchema)
@@ -266,7 +266,7 @@ struct ClaudeAppSeat: SeatAdapter {
         do {
             try await desktop.open(closed.first?.bundle)
         } catch {
-            throw SeatError("The Claude app is signed out, but it couldn't be opened. Open it to sign in.")
+            throw SeatError("Claude Desktop is signed out, but it couldn't be opened. Open it to sign in.")
         }
     }
 
@@ -282,7 +282,7 @@ struct ClaudeAppSeat: SeatAdapter {
         return current
     }
 
-    private static let incomplete = SeatError("The Claude app isn't fully signed in. Finish signing in, then try again.")
+    private static let incomplete = SeatError("Claude Desktop isn't fully signed in. Finish signing in, then try again.")
 
     /// Quits the Claude app, saves its sign-in and writes the one `replacement` makes from it. Returns the
     /// copies of the app that were open, now closed, and the sign-in that was replaced. When something fails
@@ -292,13 +292,13 @@ struct ClaudeAppSeat: SeatAdapter {
         from before: Current?, to account: AccountKey?, _ replacement: (ClaudeAppLogin) -> ClaudeAppLogin
     ) async throws -> (closed: [AppInstance], previous: ClaudeAppLogin) {
         if let refusal = await refusal() { throw SeatError(refusal) }
-        let closed = try await desktop.quitAll(timing, name: "The Claude app")
+        let closed = try await desktop.quitAll(timing, name: "Claude Desktop")
         do {
             // Read after quitting: the app may have renewed its tokens on the way out.
             var previous = try ClaudeAppFiles.read(paths)
             let identity = try resolve(previous)?.identity
             guard identity == before?.identity, identity != nil || previous.isSignedOut else {
-                throw SeatError("The Claude app's account changed in the meantime. Try again.")
+                throw SeatError("Claude Desktop's account changed in the meantime. Try again.")
             }
             if let identity {
                 guard previous.isComplete else { throw Self.incomplete }
@@ -306,7 +306,7 @@ struct ClaudeAppSeat: SeatAdapter {
                 try store.saveOutgoing(app, identity: identity, payload: previous.payload(), now: now())
             }
             guard await desktop.instances().isEmpty else {
-                throw SeatError("The Claude app was reopened before the account was changed. Try again.")
+                throw SeatError("Claude Desktop was reopened before the account was changed. Try again.")
             }
             try journal.begin(app, from: identity.map(app.key), to: account, now: now())
             do {
@@ -323,7 +323,7 @@ struct ClaudeAppSeat: SeatAdapter {
 
     private func write(_ login: ClaudeAppLogin, over previous: ClaudeAppLogin) throws {
         try ClaudeAppFiles.write(login, previous: previous, paths)
-        guard try holds(login) else { throw SeatError("The Claude app's files couldn't be updated.") }
+        guard try holds(login) else { throw SeatError("Claude Desktop's files couldn't be updated.") }
     }
 
     private func restore(_ previous: ClaudeAppLogin) -> Bool {
@@ -344,7 +344,7 @@ struct ClaudeAppSeat: SeatAdapter {
     ) async -> SeatError {
         do {
             // The app has to be closed first: it writes its own state over these files when it quits.
-            _ = try await desktop.quitAll(timing, name: "The Claude app")
+            _ = try await desktop.quitAll(timing, name: "Claude Desktop")
         } catch {
             return app.failed(cause, putBack: false)
         }
@@ -372,7 +372,7 @@ struct ClaudeAppSeat: SeatAdapter {
         do {
             try await desktop.open(closed.first?.bundle)
         } catch {
-            throw SeatError("The Claude app couldn't be reopened.")
+            throw SeatError("Claude Desktop couldn't be reopened.")
         }
         let deadline = ContinuousClock.now + timing.confirm
         var loaded = ClaudeAppLog.identity(in: paths.log, after: offset)

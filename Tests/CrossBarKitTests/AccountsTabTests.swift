@@ -34,7 +34,7 @@ final class AccountsTabTests: QuietWindowTestCase {
 
         try await waitUntil { shows("Example Mac", hosted) }
         let texts = accessibleTexts(in: hosted.host)
-        for text in ["Claude", "Claude Code", "All Accounts", "personal@example.com", "Work", "chat@example.com", "Show unused apps"] {
+        for text in ["Claude Desktop", "Claude CLI", "All Accounts", "personal@example.com", "Work", "chat@example.com", "Show unused apps"] {
             XCTAssertTrue(texts.contains(text), "\(text) is missing from \(texts)")
         }
         XCTAssertFalse(texts.contains("Codex"), "an unused app stays hidden")
@@ -63,7 +63,7 @@ final class AccountsTabTests: QuietWindowTestCase {
             "current":["\(work.key.rawValue)"],"ready":["\(work.key.rawValue)","\(personal.key.rawValue)"],"effect":"immediate"}]}],"changes":[\(changes)]}
             """)
         }
-        let menu = "Claude Code Account on Mac mini"
+        let menu = "Claude CLI Account on Mac mini"
         func hasMenu() -> Bool {
             accessibleNodes(in: hosted.host).contains { $0.value(forKey: "accessibilityLabel") as? String == menu }
         }
@@ -118,7 +118,7 @@ final class AccountsTabTests: QuietWindowTestCase {
         await fixture.container.seats.change(.claudeCode, to: personal.key)
         try await waitUntil { shows("Warning: Close the session first.", hosted) }
         // It takes a click well beside its small mark.
-        let button = try XCTUnwrap(accessibleButton("Dismiss Claude Code Notice", in: hosted.host))
+        let button = try XCTUnwrap(accessibleButton("Dismiss Claude CLI Notice", in: hosted.host))
         let frame = try XCTUnwrap(button.value(forKey: "accessibilityFrame") as? NSRect)
         let window = try XCTUnwrap(hosted.host.window)
         let center = hosted.host.convert(window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY)), from: nil)
@@ -134,10 +134,10 @@ final class AccountsTabTests: QuietWindowTestCase {
         let hosted = open(fixture)
         let change = Task { await fixture.container.seats.change(.claudeApp, to: work.key) }
         await gate.waitUntilHeld()
-        try await waitUntil { shows("Changing Claude to Work", hosted) }
+        try await waitUntil { shows("Changing Claude Desktop to Work", hosted) }
         await gate.release()
         _ = await change.value
-        try await waitUntil { !shows("Changing Claude to Work", hosted) }
+        try await waitUntil { !shows("Changing Claude Desktop to Work", hosted) }
     }
 
     // MARK: The menu
@@ -147,36 +147,15 @@ final class AccountsTabTests: QuietWindowTestCase {
             app: .claudeCode, current: [],
             choices: [
                 SeatChoice(key: work.key, title: "Work", detail: "Session 42% left", action: .none),
-                SeatChoice(key: personal.key, title: "Personal", detail: "Not available now", action: .change, isRefused: true),
-                SeatChoice(key: chat.key, title: "Other", detail: "Sign in…", action: .signIn),
+                SeatChoice(key: personal.key, title: "Personal", detail: "Weekly 10% left", action: .change, isRefused: true),
+                SeatChoice(key: chat.key, title: "Other", detail: "", action: .signIn),
             ],
             refusal: "Close it first.", problem: nil)
-        let option = OptionKey()
-        option.update(.option)
-        let items = try menuItems(SeatMenuItems(row: row, option: option) { _ in }).filter { !$0.title.isEmpty }
-        XCTAssertEqual(items.map(\.title), ["Close it first.", "Work", "Personal", "Other", "Sign In Again"])
-        XCTAssertEqual(items.map { $0.subtitle ?? "" }, ["", "Session 42% left", "Not available now", "Sign in…", ""])
-        XCTAssertEqual(items.map(\.state), [.off, .on, .off, .off, .off])
-        XCTAssertEqual(items.map(\.isEnabled), [false, true, false, true, true])
-        XCTAssertEqual(items.map(\.hasSubmenu), [false, false, false, false, true])
-        // Those that offer "Sign in…" already are left out.
-        XCTAssertEqual(row.signInAgain.map(\.title), ["Work", "Personal"])
-        XCTAssertEqual(row.signInAgain.map(\.action), [.signIn, .signIn])
-        XCTAssertEqual(row.signInAgain.map(\.isRefused), [false, false], "the reason can be that it has to be signed in to")
-    }
-
-    func testTheMenuOffersSignInAgainOnlyWhenItOpensWithOptionDown() async throws {
-        let row = SeatRow(
-            app: .claudeCode, current: [], choices: [SeatChoice(key: work.key, title: "Work", detail: "", action: .none)],
-            refusal: nil, problem: nil)
-        let option = OptionKey()
-        let open = try menuOpener(SeatMenuItems(row: row, option: option) { _ in })
-        func titles() throws -> [String] { try open().map(\.title).filter { !$0.isEmpty } }
-        XCTAssertEqual(try titles(), ["Work"])
-        option.update([.option, .shift])
-        try await waitUntil { (try? titles()) == ["Work", "Sign In Again"] }
-        option.update([])
-        try await waitUntil { (try? titles()) == ["Work"] }
+        let items = try menuItems(SeatMenuItems(row: row) { _ in }).filter { !$0.title.isEmpty }
+        XCTAssertEqual(items.map(\.title), ["Close it first.", "Work", "Personal", "Sign In to Other…"])
+        XCTAssertEqual(items.map { $0.subtitle ?? "" }, ["", "Session 42% left", "Weekly 10% left", ""])
+        XCTAssertEqual(items.map(\.state), [.off, .on, .off, .off])
+        XCTAssertEqual(items.map(\.isEnabled), [false, true, false, true])
     }
 
     // MARK: Choosing
@@ -199,8 +178,8 @@ final class AccountsTabTests: QuietWindowTestCase {
         await flow.choose(choice(work), for: .claudeApp, in: seats)
         let question = try XCTUnwrap(flow.question)
         XCTAssertEqual(app.now.changes, [], "nothing changes before the answer")
-        XCTAssertEqual(question.title("Work"), "Change Claude to Work?")
-        XCTAssertEqual(question.message, "Claude will quit and reopen. 3 Code sessions in it will stop.")
+        XCTAssertEqual(question.title("Work"), "Change Claude Desktop to Work?")
+        XCTAssertEqual(question.message, "Claude Desktop will quit and reopen. 3 Code sessions in it will stop.")
 
         await flow.confirm(question, in: seats)
         XCTAssertNil(flow.question)
@@ -223,8 +202,8 @@ final class AccountsTabTests: QuietWindowTestCase {
         try await waitUntil { window.attachedSheet != nil }
         let content = try XCTUnwrap(window.attachedSheet?.contentView)
         let texts = accessibleTexts(in: content)
-        XCTAssertTrue(texts.contains("Change Claude to Work?"), "\(texts)")
-        XCTAssertTrue(texts.contains("Claude will quit and reopen. 1 Code session in it will stop."), "\(texts)")
+        XCTAssertTrue(texts.contains("Change Claude Desktop to Work?"), "\(texts)")
+        XCTAssertTrue(texts.contains("Claude Desktop will quit and reopen. 1 Code session in it will stop."), "\(texts)")
         pressAccessibly(try XCTUnwrap(accessibleButton("Quit and Reopen", in: content)))
         try await waitUntil { app.now.changes == [work.key] }
         XCTAssertNil(flow.question)
@@ -251,19 +230,19 @@ final class AccountsTabTests: QuietWindowTestCase {
 
         await flow.choose(choice(work, .signIn), for: .claudeApp, in: seats)
         let question = try XCTUnwrap(flow.question)
-        XCTAssertEqual(question.title("Work"), "Sign in to Work in Claude?")
+        XCTAssertEqual(question.title("Work"), "Sign in to Work in Claude Desktop?")
         XCTAssertEqual(question.confirm, "Quit and Reopen")
-        XCTAssertEqual(question.message, "Claude will quit and reopen on its sign-in screen. 2 Code sessions in it will stop.")
+        XCTAssertEqual(question.message, "Claude Desktop will quit and reopen on its sign-in screen. 2 Code sessions in it will stop.")
         XCTAssertEqual(app.now.signIns, [])
         await flow.confirm(question, in: seats)
         XCTAssertEqual(app.now.signIns, [work.key])
 
         app.set { $0.refusal = nil }
         let hosted = open(fixture)
-        try await waitUntil { shows("Sign in to Work in\u{A0}Claude.", hosted) && shows("Not signed in", hosted) }
-        XCTAssertNil(accessibleButton("Dismiss Claude Notice", in: hosted.host), "hiding the note would leave the app signed out")
-        pressAccessibly(try XCTUnwrap(accessibleButton("Cancel Claude Sign-In", in: hosted.host)))
-        try await waitUntil { app.now.changes == [personal.key] && !shows("Sign in to Work in\u{A0}Claude.", hosted) }
+        try await waitUntil { shows("Sign in to Work in\u{A0}Claude Desktop.", hosted) && shows("Not signed in", hosted) }
+        XCTAssertNil(accessibleButton("Dismiss Claude Desktop Notice", in: hosted.host), "hiding the note would leave the app signed out")
+        pressAccessibly(try XCTUnwrap(accessibleButton("Cancel Claude Desktop Sign-In", in: hosted.host)))
+        try await waitUntil { app.now.changes == [personal.key] && !shows("Sign in to Work in\u{A0}Claude Desktop.", hosted) }
     }
 
     func testSigningInWithTheBrowserShowsWhereAndCanBeCancelled() async throws {
@@ -282,7 +261,7 @@ final class AccountsTabTests: QuietWindowTestCase {
         XCTAssertEqual(browser.now.emails, ["personal@example.com"])
         XCTAssertTrue(shows("Work", hosted), "the row keeps the account still in use")
         XCTAssertFalse(accessibleTexts(in: hosted.host).contains { $0.contains("Terminal") || $0 == "Copy" })
-        pressAccessibly(try XCTUnwrap(accessibleButton("Cancel Claude Code Sign-In", in: hosted.host)))
+        pressAccessibly(try XCTUnwrap(accessibleButton("Cancel Claude CLI Sign-In", in: hosted.host)))
         try await waitUntil { !shows(sentence, hosted) && browser.now.open == nil }
         XCTAssertEqual(code.now.current, [work.key])
 
@@ -324,20 +303,12 @@ final class AccountsTabTests: QuietWindowTestCase {
     func testUsageNamesTheAppsOnlyWithAccountsToTellApart() async throws {
         let app = FakeSeat(.claudeApp, current: personal.key), code = FakeSeat(.claudeCode, current: personal.key)
         let several = open(try await .make([personal, work], seats: [app, code], in: self), on: .usage)
-        try await waitUntil { shows("Used by Claude and Claude Code", several) }
+        try await waitUntil { shows("Used by Claude Desktop and Claude CLI", several) }
         XCTAssertFalse(accessibleTexts(in: several.host).contains { $0.contains("Switch") })
 
         let one = open(try await .make([personal, chat], seats: [app, code], in: self), on: .usage)
         try await waitUntil { shows("personal@example.com", one) }
         XCTAssertFalse(accessibleTexts(in: one.host).contains { $0.hasPrefix("Used by") })
-    }
-
-    func testAUnifiedCardNamesTheAppsOfAllItsAccounts() async throws {
-        let app = FakeSeat(.claudeApp, current: personal.key), code = FakeSeat(.claudeCode, current: work.key)
-        let fixture = try await AccountsFixture.make([personal, work], seats: [app, code], in: self)
-        _ = fixture.container.layout.setUnifiesAccounts(true, of: .claude)
-        let hosted = open(fixture, on: .usage)
-        try await waitUntil { shows("Used by Claude and Claude Code", hosted) }
     }
 }
 

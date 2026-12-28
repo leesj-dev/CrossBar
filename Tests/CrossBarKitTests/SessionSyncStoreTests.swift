@@ -21,7 +21,7 @@ final class SessionSyncStoreTests: XCTestCase {
 
     override func tearDown() async throws { try? fm.removeItem(at: base) }
 
-    private func makeStore(defaults: UserDefaults? = nil, interval: Duration = .seconds(3600),
+    private func makeStore(interval: Duration = .seconds(3600),
                            gate: PassGate? = nil, running: Bool = false,
                            minimumSyncingDisplay: Duration = .zero) -> SessionSyncStore {
         let engine = SessionSyncEngine(paths: paths, isClaudeRunning: {
@@ -29,7 +29,7 @@ final class SessionSyncStoreTests: XCTestCase {
             return running
         })
         return SessionSyncStore(engine: engine, sessionsRoot: paths.sessionsRoot,
-                                defaults: defaults ?? isolatedDefaults(), interval: interval,
+                                interval: interval,
                                 minimumSyncingDisplay: minimumSyncingDisplay)
     }
 
@@ -107,9 +107,8 @@ final class SessionSyncStoreTests: XCTestCase {
     }
 
     func test_footerSaysHowManyAccountsAreSyncing() {
-        XCTAssertEqual(SyncStatusFooter.onText(lastChange: nil, syncing: 1), "Syncing sessions to 1 account…")
-        XCTAssertEqual(SyncStatusFooter.onText(lastChange: Date(), syncing: 2), "Syncing sessions to 2 accounts…")
-        XCTAssertEqual(SyncStatusFooter.onText(lastChange: nil), "Session list sync is on")
+        XCTAssertEqual(SyncStatusFooter.syncingText(accounts: 1), "Syncing sessions to 1 account…")
+        XCTAssertEqual(SyncStatusFooter.syncingText(accounts: 2), "Syncing sessions to 2 accounts…")
     }
 
     func test_syncMarkTooltips() {
@@ -125,28 +124,6 @@ final class SessionSyncStoreTests: XCTestCase {
         let store = makeStore()
         await store.runNow()
         XCTAssertEqual(store.status, .unrecognized("only 1 of 4 record files are readable"))
-    }
-
-    func test_pausedStoreRunsNothing() async throws {
-        try write(keyA, sid(1))
-        _ = try folder(keyB)
-        let defaults = isolatedDefaults()
-        defaults.set(true, forKey: "crossbar.sessionSync.paused")
-        let store = makeStore(defaults: defaults)
-        XCTAssertTrue(store.isPaused)
-        XCTAssertEqual(store.status, .paused)
-
-        await store.runNow()
-        XCTAssertEqual(store.status, .paused)
-        XCTAssertFalse(fm.fileExists(atPath: file(keyB, sid(1)).path), "no pass ran")
-
-        store.isPaused = false
-        XCTAssertFalse(defaults.bool(forKey: "crossbar.sessionSync.paused"))
-        for _ in 0..<100 where !fm.fileExists(atPath: file(keyB, sid(1)).path) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        XCTAssertTrue(fm.fileExists(atPath: file(keyB, sid(1)).path), "resuming runs one pass")
-        guard case .normal = store.status else { return XCTFail("expected normal, got \(store.status)") }
     }
 
     func test_startRunsPassesAndStopEndsThem() async throws {
@@ -258,45 +235,6 @@ final class SessionSyncStoreTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: file(keyB, ids[0]).path))
     }
 
-    func test_passQueuedBeforePauseIsDropped() async throws {
-        let ids = try makeHeldSessions()
-        let gate = PassGate()
-        let store = makeStore(gate: gate)
-        await store.runNow()
-        for id in ids { try fm.removeItem(at: file(keyA, id)) }
-
-        await gate.arm()
-        let first = Task { await store.runNow() }
-        try await waitUntil("the first pass is waiting in its Claude check") { await gate.isWaiting }
-        let queued = Task { await store.runNow(heldResolution: .restore) }
-        try await Task.sleep(for: .milliseconds(50))
-        store.isPaused = true
-        await gate.release()
-        await first.value
-        await queued.value // it returns even though its pass never runs
-
-        let calls = await gate.calls
-        XCTAssertEqual(calls, 2, "one setup pass and the gated pass; the queued one was dropped")
-        XCTAssertTrue(ids.allSatisfy { !fm.fileExists(atPath: file(keyA, $0).path) }, "nothing was restored")
-        XCTAssertEqual(store.status, .paused)
-        XCTAssertFalse(store.isRunning)
-    }
-
-    func test_resumingKeepsPausedUntilThePassFinishes() async throws {
-        _ = try makeHeldSessions()
-        let defaults = isolatedDefaults()
-        defaults.set(true, forKey: SessionSyncStore.pausedKey)
-        let gate = PassGate()
-        let store = makeStore(defaults: defaults, gate: gate)
-        await gate.arm()
-
-        store.isPaused = false
-        try await waitUntil("the resumed pass is waiting in its Claude check") { await gate.isWaiting }
-        XCTAssertEqual(store.status, .paused, "no pass has finished yet, so nothing says sync is on")
-
-        await gate.release()
-        try await waitUntil("the pass finished") { if case .normal = store.status { true } else { false } }
-    }
 }
 
 /// Holds one pass inside its Claude check until released; every later check goes straight through.

@@ -203,7 +203,7 @@ public final class SeatController: Sendable {
     private func adapter(_ app: SeatApp) -> (any SeatAdapter)? { adapters.first { $0.app == app } }
 
     private func unsupported(_ app: SeatApp) -> SeatError {
-        SeatError("CrossBar can't change the account in \(app.inSentence).")
+        SeatError("CrossBar can't change the account in \(app.displayName).")
     }
 
     /// Adds what a failed change left behind, until the user has signed in to the app again.

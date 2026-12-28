@@ -248,7 +248,7 @@ final class SeatStoreTests: XCTestCase {
         let code = FakeSeat(.claudeCode, current: a, saved: [a, b], gate: gate)
         let store = makeStore([app, code])
         let wrong = await store.changeForPhone(.claudeApp, to: c, confirmedSessions: nil)
-        XCTAssertEqual(wrong, .failed("Claude can't use this account."))
+        XCTAssertEqual(wrong, .failed("Claude Desktop can't use this account."))
 
         app.set { $0.refusal = "Sign in as someone@example.com first." }
         let refused = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 0)
@@ -259,7 +259,7 @@ final class SeatStoreTests: XCTestCase {
 
         try await store.beginSignIn(.claudeCode, b)
         let signingIn = await store.changeForPhone(.claudeCode, to: b, confirmedSessions: nil)
-        XCTAssertEqual(signingIn, .failed("Someone is signing in to Claude Code on this Mac."))
+        XCTAssertEqual(signingIn, .failed("Someone is signing in to Claude CLI on this Mac."))
         XCTAssertNotNil(store.pendingSignIns[.claudeCode], "the sign-in goes on")
         await store.cancelSignIn(to: .claudeCode)
 
@@ -411,12 +411,12 @@ final class SeatStoreTests: XCTestCase {
         let app = FakeSeat(.claudeApp, current: a), code = FakeSeat(.claudeCode, current: b)
         let store = makeStore([app, code])
         await store.refresh()
-        XCTAssertEqual(store.apps(using: ["claude@aaaa1111"]), [.claudeApp])
-        XCTAssertEqual(store.apps(using: ["claude@aaaa1111", "claude@bbbb2222"]), [.claudeApp, .claudeCode])
-        XCTAssertEqual(store.apps(using: ["claude@cccc3333"]), [])
+        XCTAssertEqual(store.apps(using: "claude@aaaa1111"), [.claudeApp])
+        XCTAssertEqual(store.apps(using: "claude@bbbb2222"), [.claudeCode])
+        XCTAssertEqual(store.apps(using: "claude@cccc3333"), [])
         code.set { $0.presence = .unused }
         await store.refresh()
-        XCTAssertEqual(store.apps(using: ["claude@bbbb2222"]), [])
+        XCTAssertEqual(store.apps(using: "claude@bbbb2222"), [])
     }
 
     func testTheLastStateIsPublishedWithoutAddresses() async throws {
@@ -785,7 +785,7 @@ final class SeatStoreTests: XCTestCase {
         reply = await store.answer(.useEverywhere(.claude, a))
         XCTAssertNil(reply.outcome)
         XCTAssertEqual(
-            reply.error, "Claude changed to this account, but Claude Code did not. Close the Claude Code session first.")
+            reply.error, "Claude Desktop changed to this account, but Claude CLI did not. Close the Claude Code session first.")
         XCTAssertEqual(reply.report.states.map(\.current), [[a], [b]])
     }
 
@@ -794,7 +794,7 @@ final class SeatStoreTests: XCTestCase {
         let reply = await store.answer(.useEverywhere(.claude, b))
         XCTAssertEqual(
             reply.error,
-            "You haven't signed in to this account on this Mac. Sign in to it in Claude Code or the Claude app.")
+            "You haven't signed in to this account on this Mac. Sign in to it in Claude CLI or Claude Desktop.")
     }
 }
 
