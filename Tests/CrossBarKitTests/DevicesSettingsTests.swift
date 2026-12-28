@@ -16,7 +16,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let host: NSView
     }
 
-    private func make(tailscale: String = FakeTailscale.running, app: URL? = nil, conceals: Bool = false, main: FakeMainMac? = nil) -> Tab {
+    private func make(tailscale: String = FakeTailscale.running, app: URL? = nil, conceals: Bool = false, main: FakeMainMac? = nil, tab: SettingsTab = .devices) -> Tab {
         readsAccessibility()
         opened = []
         let servers = FakeServers()
@@ -26,7 +26,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let container = AppContainer.forTesting(
             accounts: AccountStore(defaults: defaults, vault: InMemoryCredentialVault()), defaults: defaults, link: link)
         container.popover.screen = .settings
-        container.popover.settingsTab = .devices
+        container.popover.settingsTab = tab
         let settings = SettingsScreen(openURL: { [weak self] in self?.opened.append($0) })
             .defaultAppStorage(defaults)
             .environment(\.concealsAccountNames, conceals)
@@ -52,8 +52,8 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         func status(_ state: String) -> String { FakeTailscale.running.replacingOccurrences(of: "Running", with: state) }
         let app = URL(fileURLWithPath: "/fake/Tailscale.app")
         for (text, message, button, url) in [
-            ("{}", "Tailscale is off. Turn it on to use agentsmeter.", "Open Tailscale", app),
-            (status("NeedsLogin"), "Sign in to Tailscale to use agentsmeter.", "Open Tailscale", app),
+            ("{}", "Tailscale is off. Turn it on to use the web dashboard.", "Open Tailscale", app),
+            (status("NeedsLogin"), "Sign in to Tailscale to use the web dashboard.", "Open Tailscale", app),
             (status("NeedsMachineAuth"), "This Mac is waiting for approval in Tailscale.", nil, nil),
             (#"{"BackendState":"Running"}"#, "Turn on MagicDNS and HTTPS Certificates in Tailscale.", "Open Tailscale Settings…",
              URL(string: "https://login.tailscale.com/admin/dns")!)
@@ -67,7 +67,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         }
         let noApp = make(tailscale: "{}")
         noApp.link.servesPhone = true
-        try await waitFor("Tailscale is off. Turn it on to use agentsmeter.", in: noApp)
+        try await waitFor("Tailscale is off. Turn it on to use the web dashboard.", in: noApp)
         XCTAssertNil(accessibleButton("Open Tailscale", in: noApp.host))
     }
 
@@ -88,6 +88,38 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         try await waitFor("iPhone connected.", in: tab)
         XCTAssertFalse(accessibleTexts(in: tab.host).contains("7K3M-Q9TD"))
         XCTAssertNotNil(accessibleButton("Add Device…", in: tab.host))
+    }
+
+    func testTheDevicesShowOnlyWhileTheDashboardIsOn() async throws {
+        let tab = make()
+        tab.link.servesPhone = true
+        tab.link.recordsHistory = true
+        try await waitFor("https://test-mac.example.ts.net:8443", in: tab)
+        let devices = #"{"type":"devices","devices":[{"id":"a","name":"iPhone","can_change":false,"created_at":2,"last_seen_at":2}]}"#
+        tab.servers.current?.say(devices)
+        try await waitFor("iPhone", in: tab)
+        tab.link.servesPhone = false
+        // The server starts over without the page, and still knows them.
+        try await waitUntil { tab.servers.current?.last("hello")?["phone"] as? Bool == false && tab.link.phones.isEmpty }
+        tab.servers.current?.say(devices)
+        try await waitUntil { !tab.link.phones.isEmpty }
+        try await waitUntil { !self.accessibleTexts(in: tab.host).contains("iPhone") }
+        XCTAssertNil(accessibleButton("Add Device…", in: tab.host))
+    }
+
+    func testTheHistoryIsOnAndLockedWhileTheDashboardUsesIt() async throws {
+        let tab = make(tab: .advanced)
+        func history() -> NSObject? {
+            accessibleNodes(in: tab.host).first {
+                $0.value(forKey: "accessibilityRole") as? String == "AXCheckBox" && accessibleTexts(in: $0).contains("Record Limit History")
+            }
+        }
+        func isOn() -> Bool? { (history()?.value(forKey: "accessibilityValue") as? NSNumber)?.boolValue }
+        func isEnabled() -> Bool? { history()?.value(forKey: "isAccessibilityEnabled") as? Bool }
+        try await waitUntil { isOn() == false && isEnabled() == true }
+        tab.link.servesPhone = true
+        try await waitUntil { isOn() == true && isEnabled() == false }
+        XCTAssertFalse(tab.link.recordsHistory, "the user's own choice stays")
     }
 
     func testAddingAMac() async throws {
@@ -167,7 +199,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         ]
         for (failure, text) in cases {
             for phone in [false, true] {
-                let tab = make()
+                let tab = make(tab: phone ? .devices : .advanced)
                 tab.servers.fail(failure)
                 if phone { tab.link.servesPhone = true } else { tab.link.recordsHistory = true }
                 try await waitFor(text, in: tab)

@@ -172,6 +172,7 @@ struct SettingsScreen: View {
     @ViewBuilder
     private var advancedTab: some View {
         @Bindable var hideFromScreenShare = container.hideFromScreenShare
+        @Bindable var link = container.link
         if let updater = container.updater {
             Section {
                 Toggle("Check for Updates Automatically", isOn: Binding(
@@ -182,16 +183,25 @@ struct SettingsScreen: View {
                     Button("Check Now") { updater.checkForUpdates() }
                         .disabled(!updater.canCheckForUpdates)
                 }
-            } header: {
-                Text("Updates")
             }
         }
         Section {
             Toggle(isOn: $hideFromScreenShare.isEnabled) {
                 SettingsTitle("Privacy Mode", info: "Hide usage and account names from screenshots and recordings")
             }
-        } header: {
-            Text("Privacy")
+            LabeledContent {
+                // The server that others use records as well.
+                Toggle("Record Limit History", isOn: link.isServing ? .constant(true) : $link.recordsHistory)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(link.isServing)
+            } label: {
+                SettingsTitle("Record Limit History", info: "Always on while your devices or other Macs use it.")
+            }
+        } footer: {
+            if link.recordsHistory, !link.isServing {
+                SectionNotes { ServerProblemNote(link: link) }
+            }
         }
         Section {
             LabeledContent {
@@ -207,8 +217,11 @@ struct SettingsScreen: View {
             } label: {
                 SettingsTitle("Command Line Tool", info: "Adds a global crossbar command that prints the usage the app last fetched.")
             }
-        } header: {
-            Text("Command Line")
+            Picker(selection: $logLevel) {
+                ForEach(LogLevelSetting.allCases, id: \.self) { Text($0.label).tag($0) }
+            } label: {
+                SettingsTitle("Log Level", info: "How much detail CrossBar writes to the macOS log. Choose Debug while you reproduce a problem.")
+            }
         } footer: {
             if container.commandLineTool.status == .conflict {
                 SettingsNote("\(container.commandLineTool.destinationPath) already exists and wasn't installed by CrossBar.")
@@ -217,15 +230,6 @@ struct SettingsScreen: View {
             } else if case .linkedToAnotherCopy = container.commandLineTool.status {
                 SettingsNote("\(container.commandLineTool.destinationPath) points at another copy of CrossBar. Install points it at this one.")
             }
-        }
-        Section {
-            Picker(selection: $logLevel) {
-                ForEach(LogLevelSetting.allCases, id: \.self) { Text($0.label).tag($0) }
-            } label: {
-                SettingsTitle("Log Level", info: "How much detail CrossBar writes to the macOS log. Choose Debug while you reproduce a problem.")
-            }
-        } header: {
-            Text("Debug")
         }
     }
 

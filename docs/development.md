@@ -84,7 +84,7 @@ runs the whole suite without letting test windows take the keyboard. `swift test
 
 ## The web dashboard and the limit history
 
-`LocalServer` in `CrossBarServer` keeps the history of the limits and answers the phone. It is an actor in the app's own process with a thread of its own. It reads no sign-in and calls no provider, and `CrossBarServer` never depends on `CrossBarSeats`: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History** or **agentsmeter** is on in **Settings → Devices**, or while this Mac is the hub, or was it until some Macs that were off have followed; all are off by default.
+`LocalServer` in `CrossBarServer` keeps the history of the limits and answers the phone. It is an actor in the app's own process with a thread of its own. It reads no sign-in and calls no provider, and `CrossBarServer` never depends on `CrossBarSeats`: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History** is on in **Settings → Advanced** or **Web Dashboard** in **Settings → Devices**, or while this Mac is the hub, or was it until some Macs that were off have followed; all are off by default.
 
 - The app and the server exchange the values in `CrossBarMessages`. They are JSON only between Macs, and between a test program and `crossbar-server`, which reads and writes one object per line.
 - Requests come from other devices, and a trap in the server would end the whole app. Arithmetic on numbers from outside therefore reports its overflow or stays within bounds, and nothing from outside is force-unwrapped or used as an index unchecked.

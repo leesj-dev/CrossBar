@@ -2,7 +2,7 @@ import AppKit
 import CrossBarLink
 import SwiftUI
 
-/// Settings → Devices: the phone page, the phones that use it, the other Macs, and the limit history.
+/// Settings → Devices: the web dashboard with the devices that use it, and the other Macs.
 struct DevicesSettings: View {
     let openURL: (URL) -> Void
 
@@ -13,9 +13,7 @@ struct DevicesSettings: View {
 
     var body: some View {
         phonePage
-        if !link.phones.isEmpty { phones }
         MyMacsSettings(openURL: openURL)
-        limitHistory
     }
 
     // MARK: Phone page
@@ -25,22 +23,36 @@ struct DevicesSettings: View {
         @Bindable var link = link
         Section {
             Toggle(isOn: $link.servesPhone) {
-                SettingsTitle("agentsmeter", info: "See limits and change accounts from any browser, over Tailscale.")
+                HStack(spacing: 8) {
+                    SettingsIcon("globe")
+                    SettingsTitle("Web Dashboard", info: "See limits and change accounts from any browser, over Tailscale.")
+                        .fontWeight(.medium)
+                }
             }
-            if link.servesPhone, link.problem == nil {
-                LinkAddressRow(use: .phones, link: link, openURL: openURL)
-                if case .working = link.address { addPhone }
+            if link.servesPhone {
+                if link.problem == nil { LinkAddressRow(use: .phones, link: link, openURL: openURL) }
+                ForEach(link.phones) { phoneRow($0) }
+                if link.problem == nil, case .working = link.address { addPhone }
             }
-        } header: {
-            Text("Web Dashboard")
         } footer: {
             SectionNotes {
                 if link.servesPhone { ServerProblemNote(link: link) }
                 if link.endedGuest != .mac, let ended = endedText { SettingsNote(ended, isInfo: link.ended == .used) }
-                if !container.launchAtLogin.isEnabled {
-                    SettingsNote("Your devices can reach agentsmeter while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
+                if link.servesPhone, !container.launchAtLogin.isEnabled {
+                    SettingsNote("Your devices can reach the web dashboard while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
                 }
             }
+        }
+        .confirmationDialog(
+            removing.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible, presenting: removing
+        ) { device in
+            Button("Remove", role: .destructive) { link.remove(device) }
+        } message: { _ in
+            Text("It will need a new code to connect again.")
+        }
+        .onChange(of: container.popover.popoverShown) { _, shown in
+            if !shown { removing = nil }
         }
         .onAppear { link.lookAgain() }
         .onDisappear { link.dismissEnded() }
@@ -68,46 +80,38 @@ struct DevicesSettings: View {
 
     // MARK: Phones
 
-    private var phones: some View {
-        Section("Connected Devices") {
-            ForEach(link.phones) { device in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(device.name)
-                        TimelineView(.periodic(from: .now, by: 60)) { context in
-                            Text(Self.lastUsed(device, now: context.date))
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    Menu {
-                        Toggle("Can Change Accounts", isOn: Binding(
-                            get: { device.canChange }, set: { link.setCanChange($0, device) }))
-                        Divider()
-                        Button("Remove…") { removing = device }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel("Options for \(device.name)")
+    private func phoneRow(_ device: LinkDevice) -> some View {
+        HStack(spacing: 8) {
+            SettingsIcon(Self.symbol(device))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(device.name)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    Text(Self.lastUsed(device, now: context.date))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                 }
             }
+            Spacer()
+            Menu {
+                Toggle("Can Change Accounts", isOn: Binding(
+                    get: { device.canChange }, set: { link.setCanChange($0, device) }))
+                Divider()
+                Button("Remove…") { removing = device }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Options for \(device.name)")
         }
-        .confirmationDialog(
-            removing.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible, presenting: removing
-        ) { device in
-            Button("Remove", role: .destructive) { link.remove(device) }
-        } message: { _ in
-            Text("It will need a new code to connect again.")
-        }
-        .onChange(of: container.popover.popoverShown) { _, shown in
-            if !shown { removing = nil }
-        }
+    }
+
+    /// The server names a device after what its browser says it runs on.
+    private static func symbol(_ device: LinkDevice) -> String {
+        if device.name.hasPrefix("iPad") { return "ipad" }
+        return device.name.hasPrefix("iPhone") || device.name.hasPrefix("Android") ? "iphone" : "laptopcomputer"
     }
 
     static func lastUsed(_ device: LinkDevice, now: Date) -> String { "Last used \(ago(device.lastSeenAt, now: now))" }
@@ -120,35 +124,21 @@ struct DevicesSettings: View {
         formatter.locale = Locale(identifier: "en_US")
         return formatter.localizedString(for: date, relativeTo: now)
     }
-
-    // MARK: Limit history
-
-    @ViewBuilder
-    private var limitHistory: some View {
-        @Bindable var link = link
-        Section {
-            // The server that others use records as well.
-            Toggle("Record Limit History", isOn: link.isServing ? .constant(true) : $link.recordsHistory)
-                .disabled(link.isServing)
-        } header: {
-            Text("Limit History")
-        } footer: {
-            if link.recordsHistory, !link.isServing {
-                SectionNotes { ServerProblemNote(link: link) }
-            }
-        }
-    }
 }
 
-/// The sentences under a section, in line with its title.
+/// The sentences under a section, in line with its title. Without any it takes no space.
 struct SectionNotes<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) { content }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
+        Group(subviews: content) { notes in
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 6) { notes }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+            }
+        }
     }
 }
 
@@ -197,13 +187,13 @@ struct LinkAddressRow: View {
     var body: some View {
         switch link.address {
         case .notInstalled:
-            row(text("You need Tailscale on this Mac and on your other device to use agentsmeter.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
+            row(text("You need Tailscale on this Mac and on your other device to use the web dashboard.", "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
                 openURL(URL(string: "https://tailscale.com/download")!)
             }
         case .off:
-            tailscaleRow(text("Tailscale is off. Turn it on to use agentsmeter.", "Tailscale is off. Turn it on to let other Macs connect."))
+            tailscaleRow(text("Tailscale is off. Turn it on to use the web dashboard.", "Tailscale is off. Turn it on to let other Macs connect."))
         case .signedOut:
-            tailscaleRow(text("Sign in to Tailscale to use agentsmeter.", "Sign in to Tailscale to let other Macs connect."))
+            tailscaleRow(text("Sign in to Tailscale to use the web dashboard.", "Sign in to Tailscale to let other Macs connect."))
         case .awaitingApproval:
             Text("This Mac is waiting for approval in Tailscale.")
         case .connecting:
@@ -216,9 +206,9 @@ struct LinkAddressRow: View {
                 openURL(URL(string: "https://login.tailscale.com/admin/dns")!)
             }
         case .portTaken:
-            row(text("Another service uses the address of agentsmeter on this Mac.", "Another service uses the address other Macs connect to."), "Use Another Address") { link.useAnotherAddress() }
+            row(text("Another service uses the address of the web dashboard on this Mac.", "Another service uses the address other Macs connect to."), "Use Another Address") { link.useAnotherAddress() }
         case .failed:
-            row(text("Tailscale couldn't publish agentsmeter.", "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
+            row(text("Tailscale couldn't publish the web dashboard.", "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
         case .working(let origin):
             LabeledContent {
                 Button("Copy") {

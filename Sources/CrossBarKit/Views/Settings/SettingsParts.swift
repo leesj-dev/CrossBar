@@ -21,6 +21,20 @@ struct SettingsTitle: View {
     }
 }
 
+/// The mark before a row's title. All are equally wide, so the titles line up.
+struct SettingsIcon: View {
+    let symbol: String
+
+    init(_ symbol: String) { self.symbol = symbol }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .foregroundStyle(.secondary)
+            .frame(width: 22)
+            .accessibilityHidden(true)
+    }
+}
+
 /// A sentence under a section: something that needs the user, unless `isInfo`.
 struct SettingsNote: View {
     let text: LocalizedStringKey

@@ -124,7 +124,7 @@ When a provider has more than one account, a laptop before an account's name sho
 
 ### Settings
 
-General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts (Warning, Critical, Burning Fast, Use It or Lose It), Devices (the [web dashboard](#web-dashboard), [other Macs](#other-macs) and the limit history), and Advanced (Privacy Mode, updates, the command line tool, log level).
+General (Show Cost card, Launch at Login, Default Tab, Refresh Every, Global Shortcut, appearance), Display, Alerts (Warning, Critical, Burning Fast, Use It or Lose It), Devices (the [web dashboard](#web-dashboard) and [other Macs](#other-macs)), and Advanced (updates, Privacy Mode, the limit history, the command line tool, log level).
 
 ## Supported tools
 
@@ -219,17 +219,17 @@ In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossba
 
 agentsmeter, a page for the browser of your phone or any other device, shows every account's limits, how they went over the last weeks and how fast you are using them up. A device you allow to can also change the account an app on this Mac uses. The page is off until you turn it on, and it needs [Tailscale](https://tailscale.com) on this Mac and on the device, with MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
 
-1. Turn on **Settings → Devices → agentsmeter**. Once Tailscale has published it, the page's address shows there.
+1. Turn on **Settings → Devices → Web Dashboard**. Once Tailscale has published it, the page's address shows there.
 2. Click **Add Device…**, choose whether the device can change accounts, and click **Create Code**.
 3. Scan the QR code with your phone, or open the address in a browser and enter the code, and press Connect. To keep the page on the Home Screen, add it there first and enter the code in it, because Safari and the Home Screen don't share the sign-in.
 
 - Only devices that reach this Mac through Tailscale can open the address, and only devices connected with a code get to see your limits. A code works once, for 10 minutes, and ends after five wrong tries.
 - The page works while CrossBar is open and the Mac is awake. It goes away when you turn it off or quit CrossBar.
-- **Connected Devices** lists them. The menu beside one changes whether it can change accounts, or removes it.
+- The connected devices are listed under the page's address while the dashboard is on. The menu beside one changes whether it can change accounts, or removes it.
 - Changing an account follows the rules of [the Accounts tab](#changing-the-account-an-app-uses). When an app has to quit and reopen, the page asks first. Signing in happens only on the Mac.
 - How fast you are using a limit up is worked out from the costs of this Mac and the [Macs connected to it](#other-macs). It is too low while you also work on a Mac that isn't connected.
 
-**Record Limit History** in the same place keeps the readings of your limits without the page. The page needs them, so it always records. They are saved in `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`.
+**Record Limit History** under **Settings → Advanced** keeps the readings of your limits without the page. The page needs them, so it always records. They are saved in `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`.
 
 ## Other Macs
 
@@ -241,7 +241,7 @@ Connect your Macs to see on each of them, and on the web dashboard, which accoun
 **My Macs** is the same on every Mac. Each of them can add another Mac, and the menu beside a Mac has the rest:
 
 - **Rename…** changes what a Mac is called on all of them.
-- **Use as Hub…** makes another Mac the hub. Choose the one that is on the most. The limit history is copied to it, and the other Macs connect to it by themselves, also one that is off now and opens CrossBar within 30 days. The Mac that was the hub has to be on for that. If you use agentsmeter it moves too: its address changes, and your devices have to connect again. When something goes wrong before the new hub has everything, the hub stays where it was.
+- **Use as Hub…** makes another Mac the hub. Choose the one that is on the most. The limit history is copied to it, and the other Macs connect to it by themselves, also one that is off now and opens CrossBar within 30 days. The Mac that was the hub has to be on for that. If you use the web dashboard it moves too: its address changes, and your devices have to connect again. When something goes wrong before the new hub has everything, the hub stays where it was.
 - **Remove…**, on the hub, and **Disconnect…**, on another Mac, end the connection.
 
 - The Accounts tab then has a card for every Mac. A Mac that is off or asleep shows as it was, with when it was last seen, and can't be changed.

@@ -52,7 +52,7 @@ struct MyMacsSettings: View {
         } message: { question in
             switch question {
             case .remove, .disconnect: Text("It will need a new link to connect again.")
-            case .moveHub: Text("The limit history is copied to it, and your Macs connect to it from then on. If you use agentsmeter, its address changes and your devices have to connect again.")
+            case .moveHub: Text("The limit history is copied to it, and your Macs connect to it from then on. If you use the web dashboard, its address changes and your devices have to connect again.")
             }
         }
         .onChange(of: container.popover.popoverShown) { _, shown in
@@ -92,9 +92,7 @@ struct MyMacsSettings: View {
 
     private func macRow(_ row: Row) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "laptopcomputer")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+            SettingsIcon("laptopcomputer")
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.name).lineLimit(1).truncationMode(.middle)
                 TimelineView(.periodic(from: .now, by: 60)) { context in
