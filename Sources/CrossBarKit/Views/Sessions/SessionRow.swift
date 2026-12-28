@@ -1,7 +1,8 @@
 import CrossBarSessions
 import SwiftUI
 
-/// One session row. Clicking it does nothing; its context menu copies the resume command or shows the project.
+/// One session row. Clicking it does nothing; its context menu copies the resume command or shows the project. A
+/// session of another Mac has no menu, because neither works here.
 struct SessionRow: View {
     let session: SessionSummary
     var folderName: String?
@@ -11,6 +12,9 @@ struct SessionRow: View {
 
     @Environment(\.sessionActions) private var actions
     @Environment(UsageHistoryStore.self) private var history: UsageHistoryStore?
+
+    /// The Mac to name on the row. The groups name it otherwise.
+    private var deviceName: String? { options.groupByDevice ? nil : session.device?.name }
 
     static func canShowInFinder(_ session: SessionSummary) -> Bool {
         session.projectPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
@@ -30,6 +34,7 @@ struct SessionRow: View {
     }
 
     private func hasMetadataRow(usage: SessionUsageSummary?) -> Bool {
+        if deviceName != nil { return true }
         if showProject, let folderName, !folderName.isEmpty { return true }
         if options.showCost, usage?.costText != nil { return true }
         if options.showTokens, usage != nil { return true }
@@ -77,15 +82,20 @@ struct SessionRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .contextMenu {
-            Button("Copy Resume Command") { Self.copyResumeCommand(session, using: actions) }
-            if session.projectPath != nil {
-                Button("Show Project in Finder") { Self.showInFinder(session, using: actions) }
+            if session.device == nil {
+                Button("Copy Resume Command") { Self.copyResumeCommand(session, using: actions) }
+                if session.projectPath != nil {
+                    Button("Show Project in Finder") { Self.showInFinder(session, using: actions) }
+                }
             }
         }
     }
 
     private func metadataRow(usage: SessionUsageSummary?) -> some View {
         HStack(spacing: 8) {
+            if let deviceName {
+                metaTag(icon: "laptopcomputer", text: deviceName)
+            }
             if showProject, let folderName, !folderName.isEmpty {
                 metaTag(icon: "folder", text: folderName)
             }

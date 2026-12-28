@@ -170,6 +170,49 @@ final class SessionsTabTests: QuietWindowTestCase {
         XCTAssertEqual(byProjectProvider[1].children.map(\.title), ["Codex"])
     }
 
+    func test_devicesAreTheOutermostGroupsAndThisMacIsFirst() {
+        func session(_ id: String, _ device: SessionDevice?, ago: TimeInterval) -> SessionSummary {
+            SessionSummary(id: id, tool: .codex, sessionID: id, title: id, projectPath: "/Users/dev/Code/CrossBar",
+                           lastActivity: Date(timeIntervalSinceNow: -ago), isRunning: false, device: device)
+        }
+        let mini = SessionDevice(id: "m2", name: "Mac mini"), air = SessionDevice(id: "m3", name: "MacBook Air")
+        let sessions = [session("a", mini, ago: 1), session("b", air, ago: 2), session("c", nil, ago: 3), session("d", mini, ago: 4)]
+        let nodes = SessionGrouper.group(
+            sessions: sessions, options: SessionsViewOptions(groupByDevice: true, groupByProject: true),
+            folderNames: SessionFolderNamer.shortNames(for: sessions.map(\.projectPath)))
+        XCTAssertEqual(nodes.map(\.title), ["This Mac", "Mac mini", "MacBook Air"])
+        XCTAssertEqual(nodes.map(\.totalCount), [1, 2, 1])
+        XCTAssertEqual(nodes[1].children.map(\.title), ["CrossBar"])
+        XCTAssertEqual(Set(nodes.map(\.id)).count, 3)
+    }
+
+    func test_sessionsOfAnotherMacAreUnderItsNameOrCarryIt() async throws {
+        try write(keyA, sid(1), title: "Here", last: 1_000_000)
+        let list = listStore()
+        let mini = SessionDevice(id: "m2", name: "Mac mini")
+        let there = SessionSummary(id: "codex:t", tool: .codex, sessionID: "t", title: "There", projectPath: "/work/app",
+                                   lastActivity: Date(timeIntervalSince1970: 2_000), isRunning: true, device: mini)
+        list.setOtherMacs([OtherMacSessions(isOnline: true, sessions: [there])])
+        await list.reload()
+        let defaults = isolatedDefaults()
+        let grouped = render(SessionsTabView().defaultAppStorage(defaults), list: list)
+        try await waitUntil { shows("There", in: grouped) }
+        XCTAssertNotNil(button("This Mac", in: grouped))
+        XCTAssertNotNil(button("Mac mini", in: grouped))
+        XCTAssertFalse(texts(in: grouped).contains { $0.contains("There") && $0.contains("Mac mini") })
+
+        defaults.set(false, forKey: SessionsViewOptions.groupByDeviceKey)
+        let flat = render(SessionsTabView().defaultAppStorage(defaults), list: list)
+        try await waitUntil { texts(in: flat).contains { $0.contains("There") && $0.contains("Mac mini") } }
+        XCTAssertFalse(texts(in: flat).contains { $0.contains("Here") && $0.contains("Mac") }, "\(texts(in: flat))")
+
+        list.setOtherMacs([])
+        defaults.set(true, forKey: SessionsViewOptions.groupByDeviceKey)
+        let alone = render(SessionsTabView().defaultAppStorage(defaults), list: list)
+        try await waitUntil { shows("Here", in: alone) }
+        XCTAssertNil(button("This Mac", in: alone), "one Mac needs no groups")
+    }
+
     func test_emptyListShowsEmptyState() async throws {
         let host = render(SessionsTabView(), list: listStore())
         try await waitUntil { texts(in: host).contains("No sessions on this Mac yet.") }

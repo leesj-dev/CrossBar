@@ -378,6 +378,8 @@ final class LocalServerTests: XCTestCase {
         XCTAssertEqual(macs["macs"][0]["online"], json("false"))
         let usage = await server.events.next("usage")
         XCTAssertEqual(usage["days"], json("[]"))
+        let sessions = await server.events.next("sessions")
+        XCTAssertEqual(sessions["days"], json("[]"))
 
         // A month of costs is much larger than what a phone may send.
         let costs = (0..<13_000).map { "[\($0 * 600),1.234567]" }.joined(separator: ",")

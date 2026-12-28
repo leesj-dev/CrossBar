@@ -29,7 +29,7 @@ final class LinkBridgeTests: XCTestCase {
     }
 
     private func make(_ entries: [Entry]? = nil, costs: [String: [Int: Double]] = [:], parts: @escaping @Sendable () -> [Int: [UsagePart]] = { [:] },
-                      gate: HeldResponse? = nil) async throws -> Running {
+                      gate: HeldResponse? = nil, sessionList: SessionListStore? = nil) async throws -> Running {
         let servers = FakeServers()
         let both: Set = [work.key, home.key]
         let seats = [
@@ -38,7 +38,7 @@ final class LinkBridgeTests: XCTestCase {
         ]
         let fixture = try await AccountsFixture.make(
             entries ?? [work, home, codex], seats: seats, usageHistory: UsageHistoryStore(collector: CostCollector(costs: costs, parts: parts)),
-            link: { servers.store($0) }, in: self)
+            link: { servers.store($0) }, sessionList: sessionList, in: self)
         let link = fixture.container.link
         addTeardownBlock { @MainActor in link.stop() }
         link.recordsHistory = true
@@ -189,6 +189,46 @@ final class LinkBridgeTests: XCTestCase {
         test.server.say(#"{"type":"macs","macs":[{"id":"m2","name":"Mac mini","online":true,"apps":[],"names":{}}],"changes":[]}"#)
         try await waitUntil { history.otherMacs.map(\.name) == ["Mac mini"] }
         XCTAssertEqual(history.report.rows.map(\.tokens.total), [7])
+    }
+
+    func testTitlesOfSessionsGoOutOnlyWhenAnotherMacCanConnect() async throws {
+        let files = CodexSessions(in: self)
+        for n in 0..<150 { try files.write("s\(n)", at: 1_000 + n) }
+        let test = try await make(sessionList: files.list())
+        let history = test.fixture.container.usageHistory
+        await history.refresh()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(test.server.types.contains("sessions"))
+
+        test.link.servesMacs = true
+        try await waitUntil { test.server.types.contains("sessions") }
+        func groups() -> [[Any]] { test.server.last("sessions")?["days"] as? [[Any]] ?? [] }
+        func titles() -> [String] { groups().flatMap { ($0.last as? [[Any]] ?? []).compactMap { $0[2] as? String } } }
+        XCTAssertEqual(titles().count, 100)
+        XCTAssertTrue(titles().contains("Title s149"))
+        XCTAssertFalse(titles().contains("Title s49"))
+
+        // One session went on, and only those beside it go out again.
+        try files.write("s149", at: 9_000)
+        await history.refresh()
+        try await waitUntil { test.server.types.filter { $0 == "sessions" }.count == 2 }
+        XCTAssertEqual(groups().count, 1)
+
+        test.server.say(#"{"type":"sessions_wanted","count":200}"#)
+        try await waitUntil { test.server.types.filter { $0 == "sessions" }.count == 3 }
+        XCTAssertTrue(titles().contains("Title s0"))
+
+        // And this Mac shows those of another one.
+        let list = test.fixture.container.sessionList
+        test.server.say(#"{"type":"macs","macs":[{"id":"m2","name":"Mac mini","online":true,"apps":[],"names":{}}],"changes":[]}"#)
+        test.server.say(#"{"type":"sessions","revision":"s.1","is_all":true,"is_last":true,"days":[{"mac":"m2","day":1,"parts":[["codex","x","There","/work",99999,true]]}]}"#)
+        try await waitUntil { list.sessions.first?.title == "There" }
+        XCTAssertEqual(list.sessions.first?.device?.name, "Mac mini")
+        XCTAssertEqual(list.sessions.first?.isRunning, true)
+        test.server.say(#"{"type":"macs","macs":[{"id":"m2","name":"Mac mini","online":false,"last_seen_at":1,"apps":[],"names":{}}],"changes":[]}"#)
+        try await waitUntil { list.sessions.first?.isRunning == false }
+        test.link.servesMacs = false
+        try await waitUntil { list.sessions.first?.device == nil }
     }
 
     // MARK: Requests

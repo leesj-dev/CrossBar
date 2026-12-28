@@ -164,7 +164,7 @@ final class LinkStoreTests: XCTestCase {
     func testTheMainMacKeepsTheUsageOfTheOthersUntilTheyCannotConnect() async throws {
         let (store, servers, _) = make()
         var told = 0
-        store.usageDidChange = { told += 1 }
+        store.knownDidChange = { told += 1 }
         store.start(macID: UUID())
         store.servesMacs = true
         try await waitUntil { store.isReady }
@@ -175,12 +175,12 @@ final class LinkStoreTests: XCTestCase {
         say(1, isAll: true, isLast: false)
         say(2, isAll: false, isLast: true)
         try await waitUntil { told == 1 }
-        XCTAssertEqual(store.usageElsewhere.macs["m2"]?.keys.sorted(), [1, 2])
+        XCTAssertEqual(store.known.usage.macs["m2"]?.keys.sorted(), [1, 2])
         servers.current?.end()
         try await waitUntil { !store.isReady }
-        XCTAssertFalse(store.usageElsewhere.macs.isEmpty, "it comes back in a moment")
+        XCTAssertFalse(store.known.usage.macs.isEmpty, "it comes back in a moment")
         store.servesMacs = false
-        XCTAssertTrue(store.usageElsewhere.macs.isEmpty)
+        XCTAssertTrue(store.known.usage.macs.isEmpty)
         XCTAssertEqual(told, 2)
     }
 
@@ -228,8 +228,8 @@ final class LinkStoreTests: XCTestCase {
         let servers = FakeServers(), defaults = isolatedDefaults(), main = FakeMainMac(), storage = MainMacStorage.memory(defaults)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkStoreTests-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let file = OtherMacsUsageFile(url: folder.appendingPathComponent("usage.json")), mini = "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10"
-        let store = servers.store(defaults, storage: storage, usageFile: file, transport: main)
+        let file = OtherMacsFile(url: folder.appendingPathComponent("usage.json")), mini = "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10"
+        let store = servers.store(defaults, storage: storage, otherMacsFile: file, transport: main)
         addTeardownBlock { @MainActor in store.stop() }
         store.start(macID: UUID())
         store.servesMacs = true
@@ -250,7 +250,7 @@ final class LinkStoreTests: XCTestCase {
         XCTAssertEqual(store.mainMacName, "Mac mini")
         try await waitUntil { store.mainMacStatus == .connected }
         XCTAssertEqual(store.otherMacs.map(\.isOnline), [true])
-        try await waitUntil { store.usageElsewhere.macs[mini]?[20_814]?.count == 1 }
+        try await waitUntil { store.known.usage.macs[mini]?[20_814]?.count == 1 }
         XCTAssertFalse(String(describing: defaults.dictionaryRepresentation()).contains(FakeMainMac.token))
 
         // The next launch knows it.
@@ -259,11 +259,11 @@ final class LinkStoreTests: XCTestCase {
         let mode = try FileManager.default.attributesOfItem(atPath: file.url.path)[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o600)
         XCTAssertNil(file.read(main: "another"))
-        let next = servers.store(defaults, storage: storage, usageFile: file, transport: main)
+        let next = servers.store(defaults, storage: storage, otherMacsFile: file, transport: main)
         addTeardownBlock { @MainActor in next.stop() }
         next.start(macID: UUID())
         XCTAssertEqual(next.mainMacName, "Mac mini")
-        XCTAssertEqual(next.usageElsewhere, store.usageElsewhere, "before anyone answered")
+        XCTAssertEqual(next.known, store.known, "before anyone answered")
         XCTAssertEqual(next.macNames, [mini: "Mac mini"])
         try await waitUntil { next.mainMacStatus == .connected }
         main.set { $0.isReachable = false }
@@ -274,7 +274,7 @@ final class LinkStoreTests: XCTestCase {
         main.set { $0.isReachable = true }
         next.disconnect()
         XCTAssertNil(next.mainMacName)
-        XCTAssertTrue(next.usageElsewhere.macs.isEmpty)
+        XCTAssertTrue(next.known.usage.macs.isEmpty)
         file.finish()
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
         XCTAssertTrue(next.otherMacs.isEmpty)

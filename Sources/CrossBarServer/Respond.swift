@@ -23,7 +23,7 @@ extension ServerState {
     func bodyLimit(_ head: RequestHead) throws -> BodyLimit {
         do {
             switch try check(head).route {
-            case .mac(.state), .mac(.usage): return BodyLimit(longest: longestReport, within: reportWithin)
+            case .mac(.state), .mac(.usage), .mac(.sessions): return BodyLimit(longest: longestReport, within: reportWithin)
             default: return BodyLimit(longest: longestBody, within: arriveWithin)
             }
         } catch {

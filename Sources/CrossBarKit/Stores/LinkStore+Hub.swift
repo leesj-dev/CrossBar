@@ -62,7 +62,7 @@ extension LinkStore {
     /// Starts the server for the other Macs and returns its address.
     private func runAsHub(phone: Bool) async throws -> String {
         guard let server else { throw MainMacError("CrossBar couldn't start the hub on that Mac.") }
-        (serverMacs, serverUsage, hubToken) = (LinkMacs(), OtherMacsUsage(), nil)
+        (serverMacs, serverKnown, hubToken) = (LinkMacs(), OtherMacsContent(), nil)
         let before = timesReady
         server.run(hello(phone: phone, macs: true, forwards: false))
         try await wait(takeOverTiming.ready) { self.timesReady > before }
@@ -126,11 +126,11 @@ extension LinkStore {
         guard !Task.isCancelled, mainMac === hub else { return }
         adopt(phone: phone ?? servesPhone, macs: true, forwards: false)
         storage.remove()
-        usageFile?.remove()
+        otherMacsFile?.remove()
         leaveMainMac()
-        (usageElsewhere, takingOver) = (serverUsage, nil)
+        (known, takingOver) = (serverKnown, nil)
         show(serverMacs)
-        usageDidChange()
+        knownDidChange()
         AppLog.notice(.link, "this Mac is the hub now")
         Task { await hub.leaveMoved() }
     }
@@ -173,9 +173,9 @@ extension LinkStore {
         } catch {
             AppLog.warn(.link, "the new hub could not be saved: \(error.localizedDescription)")
         }
-        usageFile?.write(.init(main: hub.id, names: macNames, usage: usageElsewhere))
+        otherMacsFile?.write(.init(main: hub.id, names: macNames, known: known))
         leaving = old
-        follow(hub, usage: usageElsewhere)
+        follow(hub, known: known)
     }
 
     /// This Mac was the hub until now.
@@ -188,8 +188,8 @@ extension LinkStore {
                 return AppLog.warn(.link, "the new hub could not be saved: \(error.localizedDescription)")
             }
             adopt(phone: false, macs: false, forwards: true)
-            usageFile?.write(.init(main: hub.id, names: macNames, usage: usageElsewhere))
-            follow(hub, usage: usageElsewhere)
+            otherMacsFile?.write(.init(main: hub.id, names: macNames, known: known))
+            follow(hub, known: known)
             server?.send(.followed)
             apply()
         } else {

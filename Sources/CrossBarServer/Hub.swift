@@ -112,9 +112,13 @@ extension ServerState {
         var archive = HubArchive(phone: servesPhones)
         let start = String(decoding: after.utf8.prefix(1), as: UTF8.self)
         if start == "u", numbers.count == 1 {
-            let (usage, next) = try database.copiedUsage(after: numbers[0])
+            let (usage, next) = try database.copiedDays(.usage, after: numbers[0])
             archive.usage = usage
-            archive.next = next.map { "u.\($0)" }
+            archive.next = try next.map { "u.\($0)" } ?? (database.hasSessions() ? "t.0" : nil)
+        } else if start == "t", numbers.count == 1 {
+            let (sessions, next) = try database.copiedDays(.sessions, after: numbers[0])
+            archive.sessions = sessions
+            archive.next = next.map { "t.\($0)" }
         } else {
             var place = (series: 0, time: 0)
             if start == "s", numbers.count == 2 {

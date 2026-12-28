@@ -98,13 +98,16 @@ public final class MainMacLink {
     public private(set) var status = Status.connecting
     /// The other Macs as last heard of, with the changes this Mac asked for.
     public private(set) var macs = LinkMacs()
-    /// What they used, as last heard of.
-    public private(set) var usage: OtherMacsUsage
+    /// What they used and their sessions, as last heard of.
+    public private(set) var known: OtherMacsContent
     /// Called when `status` or `macs` changed.
     public var didChange: () -> Void = {}
-    public var usageDidChange: () -> Void = {}
+    /// Called when `known` changed.
+    public var knownDidChange: () -> Void = {}
     /// The main Mac wants to know everything. Whoever is called sends it at once.
     public var onWantsState: () -> Void = {}
+    /// Another Mac wants to see this many of the sessions here.
+    public var onSessionsWanted: (Int) -> Void = { _ in }
     /// A request that the main Mac has approved. It is due now.
     public var onRequest: (LinkRequest) -> Void = { _ in }
 
@@ -126,11 +129,13 @@ public final class MainMacLink {
     private var listening: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var report = MacReport()
-    /// What this Mac used and the main Mac doesn't know yet.
-    private var used: LinkUsage?
+    /// What the main Mac doesn't know yet about this one.
+    private var usage: LinkUsage?
+    private var sessions: LinkSessions?
     private var asking: Task<Void, Never>?
-    /// The revision of the others' usage that the news spoke of.
-    private var wanted = ""
+    /// The revisions that the news spoke of. An older CrossBar on the main Mac has none for sessions.
+    private var wantedUsage = ""
+    private var wantedSessions: String?
     private var results: [(id: String, result: LinkResult, until: ContinuousClock.Instant)] = []
     /// The requests carried out here, whose results go to the main Mac.
     private var approved: Set<String> = []
@@ -143,13 +148,13 @@ public final class MainMacLink {
     private var naps: [Task<Void, Never>] = []
 
     public init(
-        main: MainMac, macName: String, namedAt: Int = 0, usage: OtherMacsUsage = OtherMacsUsage(),
+        main: MainMac, macName: String, namedAt: Int = 0, known: OtherMacsContent = OtherMacsContent(),
         transport: any MacTransport = MacURLSession(), timing: Timing = Timing(),
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.main = main
         name = LinkOwnName(name: macName, namedAt: namedAt)
-        self.usage = usage
+        self.known = known
         self.transport = transport
         self.timing = timing
         self.log = log
@@ -228,7 +233,9 @@ public final class MainMacLink {
         case .limits(let accounts): report.accounts = accounts
         case .seats(let apps, let busy): report.seats = .init(apps: apps, busy: busy)
         case .costs(let costs): report.costs = costs
-        case .usage(let usage): put(usage)
+        case .sessionsWanted(let count): report.sessionsWanted = count
+        case .usage(let next): usage = usage?.followed(by: next) ?? next
+        case .sessions(let next): sessions = sessions?.followed(by: next) ?? next
         case .result(let id, let result):
             guard approved.remove(id) != nil else { return }
             results.append((id, result, .now + timing.result))
@@ -335,10 +342,6 @@ public final class MainMacLink {
         }
     }
 
-    private func put(_ usage: LinkUsage) {
-        used = LinkUsage(days: (used?.days ?? [:]).merging(usage.days) { $1 }, allDays: usage.allDays)
-    }
-
     /// Reports go before results, so everyone has the new state when they read that a request is done.
     private func empty() async {
         var failures = 0
@@ -353,12 +356,10 @@ public final class MainMacLink {
             } else if let next = results.first {
                 isDelivered = await deliver(next.result, of: next.id)
                 if isDelivered { results.removeFirst() }
-            } else if let piece = used?.pieces().first {
-                used = piece.days.count < used?.days.count ?? 0 ? used.map { rest in
-                    LinkUsage(days: rest.days.filter { piece.days[$0.key] == nil }, allDays: rest.allDays)
-                } : nil
-                isDelivered = await deliver(piece)
-                if !isDelivered { put(LinkUsage(days: piece.days.merging(used?.days ?? [:]) { $1 }, allDays: used?.allDays ?? piece.allDays)) }
+            } else if usage != nil {
+                isDelivered = await deliver(\.usage, to: "/usage")
+            } else if sessions != nil, wantedSessions != nil {
+                isDelivered = await deliver(\.sessions, to: "/sessions")
             } else {
                 return
             }
@@ -379,9 +380,15 @@ public final class MainMacLink {
         return isRefusedForGood(answer)
     }
 
-    private func deliver(_ usage: LinkUsage) async -> Bool {
-        guard let answer = try? await send("PUT", "/usage", body: usage, timeout: timing.report) else { return false }
-        return answer.status == 200 || isRefusedForGood(answer)
+    /// Sends the first piece of it. The rest waits for its next turn, and so does the piece if it didn't arrive.
+    private func deliver(_ waiting: ReferenceWritableKeyPath<MainMacLink, LinkDays<some Any>?>, to path: String) async -> Bool {
+        guard let all = self[keyPath: waiting], let piece = all.pieces().first else { return true }
+        let rest = LinkDays(days: all.days.filter { piece.days[$0.key] == nil }, allDays: all.allDays)
+        self[keyPath: waiting] = rest.days.isEmpty ? nil : rest
+        if let answer = try? await send("PUT", path, body: piece, timeout: timing.report),
+           answer.status == 200 || isRefusedForGood(answer) { return true }
+        self[keyPath: waiting] = self[keyPath: waiting].map(piece.followed) ?? piece
+        return false
     }
 
     /// Whether sending the same again would not help. The next change is another try.
@@ -472,31 +479,56 @@ public final class MainMacLink {
             onWantsState()
             deliver()
         }
-        wanted = news.usage
-        if wanted != usage.revision { askForUsage() }
+        (wantedUsage, wantedSessions) = (news.usage, news.sessions)
+        if isBehind { askForNews() }
+        onSessionsWanted(news.sessionsWanted)
+        // They wait until the main Mac is known to take them.
+        if sessions != nil { deliver() }
         for waiting in news.requests where !approved.contains(waiting.id) && !beginning.contains(waiting.id) {
             Task { await begin(waiting) }
         }
     }
 
-    private func askForUsage() {
+    private var isBehind: Bool {
+        wantedUsage != known.usage.revision || wantedSessions.map { $0 != known.sessions.revision } ?? false
+    }
+
+    private func askForNews() {
         guard asking == nil else { return }
         asking = Task { [weak self] in
-            await self?.followUsage()
+            await self?.followNews()
             self?.asking = nil
         }
     }
 
     /// Asks until the main Mac has nothing more, and again if there was other news meanwhile.
-    private func followUsage() async {
-        var next = usage
+    private func followNews() async {
+        while !Task.isCancelled, !isOver, isBehind {
+            let (usage, sessions) = (wantedUsage, wantedSessions)
+            if usage != known.usage.revision {
+                guard let next = await news("/usage", after: known.usage) else { return }
+                known.usage = next
+                knownDidChange()
+            }
+            if let sessions, sessions != known.sessions.revision {
+                guard let next = await news("/sessions", after: known.sessions) else { return }
+                known.sessions = next
+                knownDidChange()
+            }
+            // The answers can be newer than what was asked for, and then the news of them is on its way.
+            if (usage, sessions) == (wantedUsage, wantedSessions) { return }
+        }
+    }
+
+    /// `known` with everything that is new. Nil when nobody needs it any more.
+    private func news<Part>(_ path: String, after known: OtherMacsDays<Part>) async -> OtherMacsDays<Part>? {
+        var next = known
         var failures = 0
-        var known = ""
         while !Task.isCancelled, !isOver {
-            if known.isEmpty { known = wanted }
-            let answer = try? await send("GET", "/usage?after=\(next.revision)", timeout: timing.report)
-            guard !Task.isCancelled else { return }
-            guard answer?.status == 200, let news = (answer?.body).flatMap({ try? JSONDecoder().decode(LinkUsageNews.self, from: $0) })
+            let answer = try? await send("GET", "\(path)?after=\(next.revision)", timeout: timing.report)
+            guard !Task.isCancelled else { return nil }
+            guard answer?.status == 200,
+                  let news = (answer?.body).flatMap({ try? JSONDecoder().decode(LinkDaysNews<Part>.self, from: $0) })
             else {
                 failures += 1
                 await nap(timing.retry(failures))
@@ -504,12 +536,9 @@ public final class MainMacLink {
             }
             failures = 0
             next.take(news)
-            guard news.isLast else { continue }
-            usage = next
-            usageDidChange()
-            if known == wanted { return }
-            known = ""
+            if news.isLast { return next }
         }
+        return nil
     }
 
     /// Nothing runs before the main Mac has agreed, which it does once and in time.

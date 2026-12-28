@@ -206,12 +206,17 @@ package struct MainMacNews: Codable {
     package let requests: [LinkWaiting]
     /// The revision of what the other Macs used.
     package let usage: String
+    /// The revision of their sessions. Nil from an earlier version, which knows none.
+    package let sessions: String?
+    /// How many of this Mac's sessions someone wants to see.
+    package let sessionsWanted: Int
     /// Nil from an earlier version, which knows no names, invitations or moves.
     package let own: LinkOwnName?
     package let takeOver: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case version, requests, usage, own
+        case version, requests, usage, sessions, own
+        case sessionsWanted = "sessions_wanted"
         case wantsState = "wants_state"
         case takeOver = "take_over"
     }
@@ -221,18 +226,25 @@ package struct MainMacNews: Codable {
         version = try news.decode(String.self, forKey: .version)
         wantsState = try news.decode(Bool.self, forKey: .wantsState)
         usage = try news.decode(String.self, forKey: .usage)
+        sessions = try news.decodeIfPresent(String.self, forKey: .sessions)
+        sessionsWanted = try news.decodeIfPresent(Int.self, forKey: .sessionsWanted) ?? 0
         macs = try LinkMacs(from: decoder)
         own = try news.decodeIfPresent(LinkOwnName.self, forKey: .own)
         takeOver = try news.decodeIfPresent(Bool.self, forKey: .takeOver) ?? false
         requests = try news.decode([Known<LinkWaiting>].self, forKey: .requests).compactMap(\.value)
     }
 
-    package init(wantsState: Bool, macs: LinkMacs, requests: [LinkWaiting], usage: String, own: LinkOwnName, takeOver: Bool) {
+    package init(
+        wantsState: Bool, macs: LinkMacs, requests: [LinkWaiting], usage: String, sessions: String? = nil, sessionsWanted: Int = 0,
+        own: LinkOwnName, takeOver: Bool
+    ) {
         version = ""
         self.wantsState = wantsState
         self.macs = macs
         self.requests = requests
         self.usage = usage
+        self.sessions = sessions
+        self.sessionsWanted = sessionsWanted
         self.own = own
         self.takeOver = takeOver
     }
@@ -242,6 +254,8 @@ package struct MainMacNews: Codable {
         try news.encode(version, forKey: .version)
         try news.encode(wantsState, forKey: .wantsState)
         try news.encode(usage, forKey: .usage)
+        try news.encodeIfPresent(sessions, forKey: .sessions)
+        try news.encode(sessionsWanted, forKey: .sessionsWanted)
         try macs.encode(to: encoder)
         try news.encodeIfPresent(own, forKey: .own)
         try news.encode(takeOver, forKey: .takeOver)
@@ -273,6 +287,8 @@ package struct MacReport: Equatable, Sendable {
     package var accounts: [LinkAccount]?
     package var seats: Seats?
     package var costs: [String: [LinkCost]]?
+    /// How many of each other Mac's sessions this Mac's user wants to see.
+    package var sessionsWanted: Int?
     /// Whether this is everything there is to tell.
     package var isAll = false
     /// Whether this Mac has another name. The name goes with every report.
@@ -280,13 +296,14 @@ package struct MacReport: Equatable, Sendable {
 
     package init() {}
 
-    package var isEmpty: Bool { accounts == nil && seats == nil && costs == nil && !isAll && !isRenamed }
+    package var isEmpty: Bool { accounts == nil && seats == nil && costs == nil && sessionsWanted == nil && !isAll && !isRenamed }
 
     /// Puts back what could not be sent, unless there is something newer.
     package mutating func putBack(_ earlier: MacReport) {
         accounts = accounts ?? earlier.accounts
         seats = seats ?? earlier.seats
         costs = costs ?? earlier.costs
+        sessionsWanted = sessionsWanted ?? earlier.sessionsWanted
         isAll = isAll || earlier.isAll
         isRenamed = isRenamed || earlier.isRenamed
     }
@@ -310,6 +327,7 @@ package struct MacReportMessage: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case `protocol`, now, name, accounts, seats, costs
+        case sessionsWanted = "sessions_wanted"
         case namedAt = "named_at"
         case canMove = "can_move"
         case isAll = "is_all"
@@ -327,6 +345,7 @@ package struct MacReportMessage: Codable {
         report.accounts = try body.decodeIfPresent([LinkAccount].self, forKey: .accounts)
         report.seats = try body.decodeIfPresent(MacReport.Seats.self, forKey: .seats)
         report.costs = try body.decodeIfPresent([String: [LinkCost]].self, forKey: .costs)
+        report.sessionsWanted = try body.decodeIfPresent(Int.self, forKey: .sessionsWanted)
     }
 
     package func encode(to encoder: any Encoder) throws {
@@ -340,5 +359,6 @@ package struct MacReportMessage: Codable {
         try body.encodeIfPresent(report.accounts, forKey: .accounts)
         try body.encodeIfPresent(report.seats, forKey: .seats)
         try body.encodeIfPresent(report.costs, forKey: .costs)
+        try body.encodeIfPresent(report.sessionsWanted, forKey: .sessionsWanted)
     }
 }

@@ -45,7 +45,7 @@ extension LinkHello: Codable {
 
 extension LinkMessage {
     private enum CodingKeys: String, CodingKey {
-        case type, accounts, apps, busy, costs, origin, id, name, mac, hub
+        case type, accounts, apps, busy, costs, origin, id, name, mac, hub, count
         case canChange = "can_change"
         case namedAt = "named_at"
     }
@@ -65,6 +65,8 @@ extension LinkMessage {
                 message = .seats(seats.apps, busy: seats.busy)
             case "costs": message = .costs(try line.decode([String: [LinkCost]].self, forKey: .costs))
             case "usage": message = .usage(try LinkUsage(from: decoder))
+            case "sessions": message = .sessions(try LinkSessions(from: decoder))
+            case "sessions_wanted": message = .sessionsWanted(try line.decode(Int.self, forKey: .count))
             case "publish": message = .publish(origin: try line.decodeIfPresent(String.self, forKey: .origin))
             case "pair_start":
                 let isForMac = try line.decodeIfPresent(Bool.self, forKey: .mac) ?? false
@@ -103,7 +105,7 @@ extension LinkMessage {
 
 extension LinkEvent: Encodable {
     private enum LineKeys: String, CodingKey {
-        case type, `protocol`, devices, code, ended, mac, step, token
+        case type, `protocol`, devices, code, ended, mac, step, token, count
         case canChange = "can_change"
         case expiresAt = "expires_at"
     }
@@ -137,6 +139,12 @@ extension LinkEvent: Encodable {
         case .usage(let news):
             try line.encode("usage", forKey: .type)
             try news.encode(to: encoder)
+        case .sessions(let news):
+            try line.encode("sessions", forKey: .type)
+            try news.encode(to: encoder)
+        case .sessionsWanted(let count):
+            try line.encode("sessions_wanted", forKey: .type)
+            try line.encode(count, forKey: .count)
         case .renamed(let name):
             try line.encode("renamed", forKey: .type)
             try name.encode(to: encoder)

@@ -51,7 +51,7 @@ final class DatabaseTests: XCTestCase {
         try connection.run("INSERT INTO sample(series, fetched_at, used, limit_value) VALUES (1, ?1, 1, 100)", [t("2026-12-22T00:00Z")])
         let database = try Database(connection)
         XCTAssertEqual(try database.historySince(), t("2026-12-22T00:00Z"))
-        XCTAssertFalse(try database.usageRevision(for: "m").isEmpty)
+        XCTAssertFalse(try database.revision(.usage, for: "m").isEmpty)
     }
 
     func testAnExistingFolderIsMadePrivateAndALinkIsRefused() throws {

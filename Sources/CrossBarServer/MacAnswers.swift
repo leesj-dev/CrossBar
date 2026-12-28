@@ -56,9 +56,13 @@ extension ServerState {
         case .state:
             try takeReport(of: mac, device, body: body, now: now)
         case .usage where head.method == "GET":
-            return try database.usageNews(for: mac, after: head.parameter("after") ?? "").reply()
+            return try database.news(.usage, for: mac, after: head.parameter("after") ?? "").reply()
         case .usage:
-            try database.storeUsage(StoredUsage(body: body), mac: mac)
+            try database.store(.usage, StoredShared(body: body), mac: mac)
+        case .sessions where head.method == "GET":
+            return try database.news(.sessions, for: mac, after: head.parameter("after") ?? "").reply()
+        case .sessions:
+            try database.store(.sessions, StoredShared(body: body), mac: mac)
         case .updates:
             return try updates(for: mac, head, now: now)
         case .request(let id):
@@ -123,6 +127,7 @@ extension ServerState {
         if message.report.isAll { others[mac]?.isKnown = true }
         if let seats = message.report.seats { others[mac]?.seats = seats }
         if let costs = message.report.costs { others[mac]?.costs = costs }
+        sessionsWanted = max(sessionsWanted, message.report.sessionsWanted ?? 0)
     }
 
     /// What a Mac has to know, unless it knows it already.
@@ -130,7 +135,8 @@ extension ServerState {
         guard let other = others[mac] else { throw Failure.notFound }
         var news = MainMacNews(
             wantsState: !other.isKnown, macs: macsNews(for: mac, now: now), requests: requests.waiting(for: mac, now: now),
-            usage: try database.usageRevision(for: mac), own: other.name, takeOver: isNextHub(mac))
+            usage: try database.revision(.usage, for: mac), sessions: try database.revision(.sessions, for: mac),
+            sessionsWanted: sessionsWanted, own: other.name, takeOver: isNextHub(mac))
         let version = Secret.hex(Secret.hash(try JSON.encoder.encode(news)).prefix(8))
         if head.parameter("after") == version { return .nothingNew }
         news.version = version

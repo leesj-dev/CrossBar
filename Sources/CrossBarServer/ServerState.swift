@@ -32,8 +32,11 @@ final class ServerState {
     var others: [String: OtherMac] = [:]
     /// What the app was last told about them.
     var told: LinkMacs?
-    /// The revision of the other Macs' usage that the app knows.
-    var toldUsage: String?
+    /// The revisions of what the app knows about the other Macs.
+    var toldShared: [SharedTopic: String] = [:]
+    /// The most sessions of each Mac that anyone wanted to see, and what the app knows of that.
+    var sessionsWanted = 0
+    var toldSessionsWanted = 0
     var codes = PairingCodes()
     var hubMove: HubMove?
     /// Set once another Mac is the hub in place of this one.
@@ -103,7 +106,11 @@ final class ServerState {
         case .costs(let costs):
             self.costs = costs
         case .usage(let usage):
-            try database.storeUsage(StoredUsage(usage), mac: macID)
+            try database.store(.usage, StoredShared(usage), mac: macID)
+        case .sessions(let sessions):
+            try database.store(.sessions, StoredShared(sessions), mac: macID)
+        case .sessionsWanted(let count):
+            sessionsWanted = max(sessionsWanted, count)
         case .publish(let origin):
             published = origin.flatMap(Self.publishedHost)
             log("the phone page is \(published == nil ? "not published" : "published")")

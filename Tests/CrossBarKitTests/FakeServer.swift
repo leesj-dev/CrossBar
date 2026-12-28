@@ -125,7 +125,7 @@ final class FakeServers: Sendable {
 
     @MainActor
     func store(
-        _ defaults: UserDefaults, tailscaleApp: URL? = nil, storage: MainMacStorage? = nil, usageFile: OtherMacsUsageFile? = nil,
+        _ defaults: UserDefaults, tailscaleApp: URL? = nil, storage: MainMacStorage? = nil, otherMacsFile: OtherMacsFile? = nil,
         transport: (any MacTransport)? = nil, changeEnds: Duration = .seconds(220)
     ) -> LinkStore {
         let server = LinkServer(make: { [started, failure] in
@@ -135,7 +135,7 @@ final class FakeServers: Sendable {
         })
         return LinkStore(
             defaults: defaults, server: server, publisher: PhonePublisher(commands: tailscale), tailscaleApp: { tailscaleApp },
-            storage: storage, usageFile: usageFile, transport: transport, changeEnds: changeEnds)
+            storage: storage, otherMacsFile: otherMacsFile, transport: transport, changeEnds: changeEnds)
     }
 }
 

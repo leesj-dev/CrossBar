@@ -3,17 +3,22 @@ import Foundation
 
 /// Persisted display & grouping options for the Sessions tab.
 struct SessionsViewOptions: Equatable, Sendable {
+    static let groupByDeviceKey = "sessions.groupByDevice"
     static let groupByProjectKey = "sessions.groupByProject"
     static let groupByProviderKey = "sessions.groupByProvider"
     static let showCostKey = "sessions.showCost"
     static let showTokensKey = "sessions.showTokens"
     static let showModelKey = "sessions.showModel"
 
+    /// Only with sessions of other Macs.
+    var groupByDevice: Bool = false
     var groupByProject: Bool = false
     var groupByProvider: Bool = false
     var showCost: Bool = true
     var showTokens: Bool = false
     var showModel: Bool = true
+
+    var isGrouped: Bool { groupByDevice || groupByProject || groupByProvider }
 }
 
 /// Maps full project paths to short folder names (last path component, disambiguated with parent when needed).
@@ -53,9 +58,10 @@ enum SessionFolderNamer {
     }
 }
 
-/// One node in the Sessions tab grouping hierarchy (`Project → Provider → Time`).
+/// One node in the Sessions tab grouping hierarchy (`Device → Project → Provider → Time`).
 struct SessionGroupNode: Identifiable, Equatable {
     enum Kind: Equatable {
+        case device(isThisMac: Bool)
         case project
         case provider(SessionTool)
     }
@@ -79,6 +85,7 @@ enum SessionGrouper {
         folderNames: [String: String]
     ) -> [SessionGroupNode] {
         var levels: [Level] = []
+        if options.groupByDevice { levels.append(.device) }
         if options.groupByProject { levels.append(.project) }
         if options.groupByProvider { levels.append(.provider) }
         guard !levels.isEmpty else { return [] }
@@ -86,6 +93,7 @@ enum SessionGrouper {
     }
 
     private enum Level {
+        case device
         case project
         case provider
     }
@@ -103,6 +111,10 @@ enum SessionGrouper {
         for item in items {
             let (key, kind, title): (String, SessionGroupNode.Kind, String)
             switch level {
+            case .device:
+                key = "dev:\(item.device?.id ?? "")"
+                kind = .device(isThisMac: item.device == nil)
+                title = item.device?.name ?? "This Mac"
             case .project:
                 if let path = item.projectPath, !path.isEmpty {
                     let label = folderNames[path] ?? SessionFolderNamer.lastComponent(of: path)
@@ -144,6 +156,7 @@ enum SessionGrouper {
         }
 
         return nodes.sorted { lhs, rhs in
+            if case .device(let isLeft) = lhs.kind, case .device(let isRight) = rhs.kind, isLeft != isRight { return isLeft }
             if lhs.latestActivity != rhs.latestActivity {
                 return lhs.latestActivity > rhs.latestActivity
             }

@@ -28,7 +28,7 @@ struct AccountsFixture {
 
     static func make(
         _ entries: [Entry], seats: [FakeSeat], browser: FakeBrowser = FakeBrowser(), usageHistory: UsageHistoryStore? = nil,
-        link: ((UserDefaults) -> LinkStore)? = nil, in testCase: XCTestCase
+        link: ((UserDefaults) -> LinkStore)? = nil, sessionList: SessionListStore? = nil, in testCase: XCTestCase
     ) async throws -> AccountsFixture {
         let defaults = testCase.isolatedDefaults()
         defaults.set(false, forKey: CostSetting.visibleKey)
@@ -43,7 +43,7 @@ struct AccountsFixture {
         let controller = SeatController(
             adapters: seats, browser: browser, lockFile: home.url.appendingPathComponent("SignIns/.lock"), lockWait: .milliseconds(200))
         let container = AppContainer.forTesting(
-            accounts: store, defaults: defaults, usageHistory: usageHistory, seats: controller, link: link?(defaults)
+            accounts: store, defaults: defaults, usageHistory: usageHistory, seats: controller, link: link?(defaults), sessionList: sessionList
         ) { accounts, _ in
             accounts.map { account in
                 let provider = AccountProviderRuntime.provider(for: account)

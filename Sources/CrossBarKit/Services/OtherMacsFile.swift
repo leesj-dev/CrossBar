@@ -2,18 +2,19 @@ import CrossBarFiles
 import CrossBarLink
 import Foundation
 
-/// Keeps what the other Macs used, so the totals of a connected Mac stay complete while it can't reach the main Mac.
-struct OtherMacsUsageFile: Sendable {
+/// Keeps what the other Macs told, so the totals and the sessions of a connected Mac stay complete while it can't
+/// reach the main Mac.
+struct OtherMacsFile: Sendable {
     struct Content: Codable, Equatable {
         /// The main Mac that told it.
         var main: String
         var names: [String: String]
-        var usage: OtherMacsUsage
+        var known: OtherMacsContent
     }
 
     let url: URL
     /// Writes one after the other, off the main thread.
-    private let queue = DispatchQueue(label: "crossbar.other-macs-usage", qos: .utility)
+    private let queue = DispatchQueue(label: "crossbar.other-macs", qos: .utility)
 
     func read(main: String) -> Content? {
         guard let data = try? Data(contentsOf: url), let content = try? JSONDecoder().decode(Content.self, from: data),

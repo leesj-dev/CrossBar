@@ -153,6 +153,23 @@ final class LinkMessagesTests: XCTestCase {
                 changes: [LinkChange(id: "c", state: .needsConfirmation, message: "M", sessions: 2, title: "T", confirm: "C")])))
     }
 
+    func testSessions() throws {
+        let one = LinkSession(tool: "codex", id: "a", title: "Title", folder: "/work", lastActivity: 1_798_340_400, isRunning: true)
+        let two = LinkSession(tool: "grok", id: "b", title: String(repeating: "x", count: 300), folder: nil, lastActivity: 1, isRunning: false)
+        XCTAssertEqual(two.title.count, 200)
+        // The same on every Mac and in every version, or everything would be sent again.
+        XCTAssertEqual([one.day, two.day], [44, 229])
+        try assertWritten(
+            .sessions(LinkSessions(days: [one.day: [one]], allDays: [one.day])),
+            #"{"type":"sessions","days":[[44,[["codex","a","Title","/work",1798340400,true]]]],"all_days":[44]}"#)
+        try assertWritten(.sessionsWanted(200), #"{"type":"sessions_wanted","count":200}"#)
+        let news = #"{"type":"sessions","revision":"s.1","is_all":true,"is_last":true,"days":[{"mac":"m","day":44,"parts":[["codex","a","Title","/work",1798340400,true],["codex","b","No folder",null,1,false],["broken"]]}]}"#
+        guard case .sessions(let told) = try LinkEvent.parse(Data(news.utf8)) else { return XCTFail("not sessions") }
+        XCTAssertEqual(told.days.first?.parts.map(\.title), ["Title", "No folder"])
+        XCTAssertEqual(told.days.first?.parts.first, one)
+        XCTAssertEqual(try LinkEvent.parse(Data(#"{"type":"sessions_wanted","count":200}"#.utf8)), .sessionsWanted(200))
+    }
+
     func testUnknownTypesAreIgnoredAndBrokenLinesAreErrors() throws {
         try assertRead(#"{"type":"weather","sun":true}"#, nil)
         try assertRead(#"{"type":"request","id":"x","kind":"dance","expires_at":1}"#, nil)

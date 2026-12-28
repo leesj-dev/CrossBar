@@ -34,6 +34,17 @@ public enum SessionTool: String, Sendable, CaseIterable {
     }
 }
 
+/// Another Mac that has a session.
+public struct SessionDevice: Equatable, Sendable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
 public struct SessionSummary: Identifiable, Equatable, Sendable {
     public let id: String
     public let tool: SessionTool
@@ -42,9 +53,11 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
     public let projectPath: String?
     public let lastActivity: Date
     public let isRunning: Bool
+    /// Nil on this Mac.
+    public let device: SessionDevice?
 
     public init(id: String, tool: SessionTool, sessionID: String, title: String, projectPath: String?,
-                lastActivity: Date, isRunning: Bool) {
+                lastActivity: Date, isRunning: Bool, device: SessionDevice? = nil) {
         self.id = id
         self.tool = tool
         self.sessionID = sessionID
@@ -52,6 +65,7 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
         self.projectPath = projectPath
         self.lastActivity = lastActivity
         self.isRunning = isRunning
+        self.device = device
     }
 
     public var resumeCommand: String {
@@ -163,7 +177,11 @@ public struct SessionCatalog: Sendable {
     private let openPaths: @Sendable () -> Set<String>
     private let now: @Sendable () -> Date
     /// Shared by every copy of this catalog, so a reread parses only the Desktop records that changed.
-    private let desktopCache = DesktopRecordCache()
+    private let desktopCache = FileCache<ParsedDesktopRecord>()
+    /// The same for the other tools' files.
+    private let transcriptCache = FileCache<(title: String, cwd: String?)>()
+    private let codexCache = FileCache<(id: String, cwd: String?)>()
+    private let copilotCache = FileCache<(sessionID: String?, title: String?)>()
 
     public init(sources: SessionCatalogSources, limit: Int = 50,
                 isProcessAlive: @escaping @Sendable (Int32) -> Bool = OpenFileProbe.isAlive,
@@ -306,19 +324,20 @@ public struct SessionCatalog: Sendable {
         }
     }
 
-    /// What each Desktop record file yielded, by path, valid while the file's modification date is unchanged.
-    fileprivate final class DesktopRecordCache: @unchecked Sendable {
+    /// What each file yielded, by path, valid while the file's modification date is unchanged.
+    fileprivate final class FileCache<Parsed>: @unchecked Sendable {
         private struct Entry {
             var modified: Date
-            var parsed: ParsedDesktopRecord?
+            var parsed: Parsed?
         }
 
         private let lock = NSLock()
         private var entries: [String: Entry] = [:]
 
-        func parsed(_ path: String, modified: Date, parse: () -> ParsedDesktopRecord?) -> (record: ParsedDesktopRecord?, didParse: Bool) {
+        func parsed(_ path: String, modified: Date, parse: () -> Parsed?) -> (record: Parsed?, didParse: Bool) {
             if let entry = lock.withLock({ entries[path] }), entry.modified == modified { return (entry.parsed, false) }
-            let parsed = parse()
+            // Files are read by the thousand, and one can be hundreds of megabytes long.
+            let parsed = autoreleasepool(invoking: parse)
             lock.withLock { entries[path] = Entry(modified: modified, parsed: parsed) }
             return (parsed, true)
         }
@@ -401,6 +420,8 @@ public struct SessionCatalog: Sendable {
             }
         }
 
+        transcriptCache.keep(Set(transcriptFiles.map(\.url.path)))
+
         // Deduplicate transcripts by session ID keeping the newest copy before cursor filtering,
         // so an older duplicate in another project folder cannot resurface on a later page.
         transcriptFiles.sort {
@@ -422,7 +443,7 @@ public struct SessionCatalog: Sendable {
         var parsedIDs = Set<String>()
         for entry in uniqueCandidates {
             if rows.count >= fetchCount { break }
-            guard let parsed = parseTranscript(entry.url) else { continue }
+            guard let parsed = transcript(entry.url, modified: entry.modified) else { continue }
             parsedIDs.insert(entry.id)
             let running = runningClaude.contains(entry.id)
             if let d = desktopByID[entry.id] {
@@ -498,6 +519,10 @@ public struct SessionCatalog: Sendable {
         }
     }
 
+    private func transcript(_ url: URL, modified: Date) -> (title: String, cwd: String?)? {
+        transcriptCache.parsed(url.path, modified: modified) { parseTranscript(url) }.record
+    }
+
     private func parseTranscript(_ url: URL) -> (title: String, cwd: String?)? {
         var customTitle: String?
         var summary: String?
@@ -568,6 +593,7 @@ public struct SessionCatalog: Sendable {
             $0.modified != $1.modified ? $0.modified > $1.modified : $0.url.path < $1.url.path
         }
         let candidates = capBeforeParse ? Array(files.prefix(fetchCount)) : files
+        if cursor == nil { codexCache.keep(Set(files.map(\.url.path))) }
         guard !candidates.isEmpty else { return [] }
         let names = codexThreadNames()
         let open = Set(openPaths().map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path })
@@ -575,7 +601,8 @@ public struct SessionCatalog: Sendable {
         var results: [SessionSummary] = []
         for entry in candidates {
             if results.count >= fetchCount { break }
-            guard let meta = firstLineMeta(entry.url), seen.insert(meta.id).inserted else { continue }
+            guard let meta = codexCache.parsed(entry.url.path, modified: entry.modified, parse: { firstLineMeta(entry.url) }).record,
+                  seen.insert(meta.id).inserted else { continue }
             let summaryID = "\(SessionTool.codex.rawValue):\(meta.id)"
             guard Self.isStrictlyAfter(entry.modified, id: summaryID, cursor: cursor) else { continue }
             results.append(SessionSummary(
@@ -734,8 +761,8 @@ public struct SessionCatalog: Sendable {
         var results: [SessionSummary] = []
         for entry in sorted {
             if results.count >= fetchCount { break }
-            let parsed = parseCopilotSession(entry.url)
-            let sid = parsed.sessionID ?? entry.url.deletingPathExtension().lastPathComponent
+            let parsed = copilotCache.parsed(entry.url.path, modified: entry.modified) { parseCopilotSession(entry.url) }.record
+            let sid = parsed?.sessionID ?? entry.url.deletingPathExtension().lastPathComponent
             guard !sid.isEmpty, seen.insert(sid).inserted else { continue }
             let summaryID = "\(SessionTool.copilot.rawValue):\(sid)"
             guard Self.isStrictlyAfter(entry.modified, id: summaryID, cursor: cursor) else { continue }
@@ -744,7 +771,7 @@ public struct SessionCatalog: Sendable {
                 id: summaryID,
                 tool: .copilot,
                 sessionID: sid,
-                title: parsed.title ?? Self.untitled,
+                title: parsed?.title ?? Self.untitled,
                 projectPath: projectPath,
                 lastActivity: entry.modified,
                 isRunning: false

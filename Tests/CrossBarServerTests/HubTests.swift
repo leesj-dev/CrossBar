@@ -165,7 +165,7 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(told, [object(["type": "moved", "id": book, "name": "MacBook", "origin": origin, "token": token])])
         copyAll(server, bookToken, next, "&since=\(now)")
         XCTAssertEqual(try count(next, "sample"), own + 9000 + 2, "nothing is lost")
-        XCTAssertTrue(try next.state.database.usageNews(for: book, after: "").isLast)
+        XCTAssertTrue(try next.state.database.news(.usage, for: book, after: "").isLast)
         XCTAssertEqual(try count(next, "usage"), 1)
 
         // The Mac that was off learns the way and connects with the token it has.
@@ -374,11 +374,11 @@ final class HubArchiveTests: XCTestCase {
             try from.database.connection.run(
                 "INSERT INTO usage(mac, day, parts, revision) VALUES ('m', ?1, ?2, ?1)", [revision + 1, parts])
         }
-        let first = try from.database.copiedUsage(after: 0)
+        let first = try from.database.copiedDays(.usage, after: 0)
         XCTAssertEqual(first.days.map(\.day), [1, 2, 3])
         XCTAssertEqual(first.days[1].parts, "[]")
         XCTAssertEqual(first.next, 3)
-        let rest = try from.database.copiedUsage(after: 3)
+        let rest = try from.database.copiedDays(.usage, after: 3)
         XCTAssertEqual(rest.days.map(\.parts), ["[1]"])
         XCTAssertNil(rest.next)
     }

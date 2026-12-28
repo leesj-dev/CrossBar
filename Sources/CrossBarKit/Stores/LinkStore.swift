@@ -86,8 +86,8 @@ final class LinkStore {
     /// The Macs beside this one, as they last reported.
     private(set) var otherMacs: [LinkMac] = []
     private(set) var changesElsewhere: [OtherMacSeat: OtherMacChange] = [:]
-    /// What the other Macs used, and what they are called.
-    @ObservationIgnored var usageElsewhere = OtherMacsUsage()
+    /// What the other Macs used and their sessions, and what they are called.
+    @ObservationIgnored var known = OtherMacsContent()
     @ObservationIgnored private(set) var macNames: [String: String] = [:]
     /// The Mac this one is connected to.
     private(set) var mainMacName: String?
@@ -119,15 +119,20 @@ final class LinkStore {
     @ObservationIgnored let tailscaleApp: () -> URL?
     /// Called when the server is ready for everything it has to know.
     @ObservationIgnored var onReady: () -> Void = {}
-    /// Called when `usageElsewhere` or `macNames` changed.
-    @ObservationIgnored var usageDidChange: () -> Void = {}
+    /// How many of this Mac's sessions the others want to see.
+    @ObservationIgnored private(set) var sessionsWanted = LinkSession.first {
+        didSet { if sessionsWanted != oldValue { sessionsWantedDidChange() } }
+    }
+    @ObservationIgnored var sessionsWantedDidChange: () -> Void = {}
+    /// Called when `known` or `macNames` changed, or whether a Mac is online.
+    @ObservationIgnored var knownDidChange: () -> Void = {}
     @ObservationIgnored var onRequest: (LinkRequest) -> Void = { _ in }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored let server: LinkServer?
     @ObservationIgnored private let publisher: PhonePublisher?
     @ObservationIgnored let storage: MainMacStorage
-    @ObservationIgnored let usageFile: OtherMacsUsageFile?
+    @ObservationIgnored let otherMacsFile: OtherMacsFile?
     @ObservationIgnored private let transport: (any MacTransport)?
     @ObservationIgnored private let changeEnds: Duration
     @ObservationIgnored private(set) var mainMac: MainMacLink?
@@ -141,7 +146,7 @@ final class LinkStore {
     @ObservationIgnored var pagesTaken = 0
     @ObservationIgnored var timesReady = 0
     @ObservationIgnored var serverMacs = LinkMacs()
-    @ObservationIgnored var serverUsage = OtherMacsUsage()
+    @ObservationIgnored var serverKnown = OtherMacsContent()
     /// Whether this Mac was a hub when CrossBar was opened, until the server says for which Macs.
     @ObservationIgnored private var wasHubBefore = false
     /// Whether this Mac only became the hub to add the first Mac.
@@ -158,7 +163,7 @@ final class LinkStore {
 
     init(
         defaults: UserDefaults, server: LinkServer? = nil, publisher: PhonePublisher? = nil, dataFolder: URL? = nil,
-        tailscaleApp: @escaping () -> URL? = { nil }, storage: MainMacStorage? = nil, usageFile: OtherMacsUsageFile? = nil,
+        tailscaleApp: @escaping () -> URL? = { nil }, storage: MainMacStorage? = nil, otherMacsFile: OtherMacsFile? = nil,
         transport: (any MacTransport)? = nil,
         changeEnds: Duration = .seconds(220), computerName: String = MacName.current
     ) {
@@ -168,7 +173,7 @@ final class LinkStore {
         self.dataFolder = dataFolder
         self.tailscaleApp = tailscaleApp
         self.storage = storage ?? .memory(defaults)
-        self.usageFile = usageFile
+        self.otherMacsFile = otherMacsFile
         self.transport = transport
         self.changeEnds = changeEnds
         self.computerName = computerName
@@ -196,7 +201,7 @@ final class LinkStore {
             server: LinkServer(folders: folders) { AppLog.notice(.link, $0) },
             publisher: PhonePublisher(tailscale: .live(apps: apps)) { AppLog.notice(.link, $0) },
             dataFolder: folders.dataFolder, tailscaleApp: { apps().first }, storage: .keychain(defaults),
-            usageFile: OtherMacsUsageFile(url: folders.dataFolder.deletingLastPathComponent().appendingPathComponent("OtherMacsUsage.json")),
+            otherMacsFile: OtherMacsFile(url: folders.dataFolder.deletingLastPathComponent().appendingPathComponent("OtherMacsUsage.json")),
             transport: MacURLSession())
     }
 
@@ -204,6 +209,8 @@ final class LinkStore {
 
     /// Whether anyone wants to know what changes here.
     var isReady: Bool { server?.ready != nil || (mainMac != nil && mainMacStatus != .removed) }
+    /// Whether the titles of this Mac's sessions may go out: only when there can be another Mac.
+    var sharesSessions: Bool { isReady && (servesMacs || mainMac != nil) }
 
     func start(macID: UUID) {
         guard self.macID == nil else { return }
@@ -232,7 +239,7 @@ final class LinkStore {
 
     func apply() {
         guard macID != nil, takingOver == nil else { return }
-        if !servesMacs, mainMac == nil { forgetUsage() }
+        if !servesMacs, mainMac == nil { forgetKnown() }
         guard isServing || recordsHistory else {
             server?.stop()
             (devices, historySince) = ([], nil)
@@ -296,17 +303,7 @@ final class LinkStore {
             ended = nil
             code = PairingCode(code: text, guest: guest, expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt)))
         case .pairing(.ended(let end)):
-            // Another Mac showed that code.
-            guard let guest = code?.guest else { return }
-            endedGuest = guest
-            code = nil
-            ended = end == .cancelled ? nil : end
-            if end == .used { isAddingPhone = false }
-            if guest == .mac, end != .cancelled {
-                isAddingMac = false
-                if end != .used, isNewHub { servesMacs = false }
-                isNewHub = false
-            }
+            codeEnded(end)
         case .request(let request):
             onRequest(request)
         case .macs(let macs):
@@ -320,11 +317,32 @@ final class LinkStore {
         case .takingOver(.tookPage):
             pagesTaken += 1
         case .usage(let news):
-            if takingOver != nil { return serverUsage.take(news) }
+            if takingOver != nil { return serverKnown.usage.take(news) }
             // After it was switched off, or on its way to another main Mac.
             guard servesMacs, mainMac == nil else { return }
-            usageElsewhere.take(news)
-            if news.isLast { usageDidChange() }
+            known.usage.take(news)
+            if news.isLast { knownDidChange() }
+        case .sessions(let news):
+            if takingOver != nil { return serverKnown.sessions.take(news) }
+            guard servesMacs, mainMac == nil else { return }
+            known.sessions.take(news)
+            if news.isLast { knownDidChange() }
+        case .sessionsWanted(let count):
+            sessionsWanted = max(sessionsWanted, count)
+        }
+    }
+
+    private func codeEnded(_ end: LinkPairing.End) {
+        // Another Mac showed that code.
+        guard let guest = code?.guest else { return }
+        endedGuest = guest
+        code = nil
+        ended = end == .cancelled ? nil : end
+        if end == .used { isAddingPhone = false }
+        if guest == .mac, end != .cancelled {
+            isAddingMac = false
+            if end != .used, isNewHub { servesMacs = false }
+            isNewHub = false
         }
     }
 
@@ -348,6 +366,7 @@ final class LinkStore {
 
     // MARK: Phones and Macs
 
+    var onlineMacs: Set<String> { Set(otherMacs.filter(\.isOnline).map(\.id)) }
     var phones: [LinkDevice] { devices.filter { $0.mac == nil } }
     var connectedMacs: [LinkDevice] { devices.filter { $0.mac != nil } }
 
@@ -535,8 +554,8 @@ final class LinkStore {
         leaveMainMac()
         storage.remove()
         show(LinkMacs())
-        forgetUsage()
-        usageFile?.remove()
+        forgetKnown()
+        otherMacsFile?.remove()
         Task { await old.leave() }
     }
 
@@ -545,18 +564,18 @@ final class LinkStore {
         (mainMacName, mainMacStatus, isAddingMac, invitationFromHub) = (nil, nil, false, nil)
     }
 
-    /// `usage` is what the hub so far said, when this one takes its place.
-    func follow(_ main: MainMac, usage: OtherMacsUsage? = nil) {
+    /// `known` is what the hub so far said, when this one takes its place.
+    func follow(_ main: MainMac, known: OtherMacsContent? = nil) {
         guard let transport else { return }
         mainMac?.stop()
-        if let usage {
-            usageElsewhere = usage
+        if let known {
+            self.known = known
         } else {
-            let saved = usageFile?.read(main: main.id)
-            (usageElsewhere, macNames) = (saved?.usage ?? OtherMacsUsage(), saved?.names ?? [:])
+            let saved = otherMacsFile?.read(main: main.id)
+            (self.known, macNames) = (saved?.known ?? OtherMacsContent(), saved?.names ?? [:])
         }
         let link = MainMacLink(
-            main: main, macName: ownName, namedAt: chosenName?.namedAt ?? 0, usage: usageElsewhere, transport: transport
+            main: main, macName: ownName, namedAt: chosenName?.namedAt ?? 0, known: self.known, transport: transport
         ) {
             AppLog.notice(.link, $0)
         }
@@ -571,13 +590,17 @@ final class LinkStore {
             guard let self, let link else { return }
             hubMoved(from: link, to: hub)
         }
-        link.usageDidChange = { [weak self, weak link] in
-            guard let self, let link, link === mainMac else { return }
-            usageElsewhere = link.usage
-            saveUsage()
-            usageDidChange()
+        link.onSessionsWanted = { [weak self] in
+            guard let self else { return }
+            sessionsWanted = max(sessionsWanted, $0)
         }
-        usageDidChange()
+        link.knownDidChange = { [weak self, weak link] in
+            guard let self, let link, link === mainMac else { return }
+            self.known = link.known
+            saveKnown()
+            knownDidChange()
+        }
+        knownDidChange()
         mainMacChanged()
         link.start()
     }
@@ -605,17 +628,17 @@ final class LinkStore {
         show(macs)
     }
 
-    // MARK: The usage of the other Macs
+    // MARK: What the other Macs told
 
-    private func saveUsage() {
+    private func saveKnown() {
         guard let mainMac else { return }
-        usageFile?.write(.init(main: mainMac.main.id, names: macNames, usage: usageElsewhere))
+        otherMacsFile?.write(.init(main: mainMac.main.id, names: macNames, known: known))
     }
 
-    private func forgetUsage() {
-        guard usageElsewhere != OtherMacsUsage() else { return }
-        usageElsewhere = OtherMacsUsage()
-        usageDidChange()
+    private func forgetKnown() {
+        guard known != OtherMacsContent() else { return }
+        known = OtherMacsContent()
+        knownDidChange()
     }
 
     // MARK: Changes on other Macs
@@ -624,14 +647,17 @@ final class LinkStore {
         if invitationFromHub != nil, let new = macs.macs.first(where: { mac in !otherMacs.contains { $0.id == mac.id } }) {
             (isAddingMac, invitationFromHub, addedMac) = (false, nil, new.name)
         }
+        let online = onlineMacs
         if macs.macs != otherMacs { otherMacs = macs.macs }
         let move = macs.move?.id == dismissedMove ? nil : macs.move
         if move != hubMove { hubMove = move }
         let names = macNames.merging(macs.macs.map { ($0.id, $0.name) }) { $1 }
         if names != macNames {
             macNames = names
-            saveUsage()
-            usageDidChange()
+            saveKnown()
+            knownDidChange()
+        } else if online != onlineMacs {
+            knownDidChange()
         }
         for (seat, change) in changesElsewhere {
             if let progress = macs.changes.first(where: { $0.id == change.id }) {

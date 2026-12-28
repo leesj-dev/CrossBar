@@ -1,5 +1,6 @@
 import CrossBarLink
 import CrossBarSeats
+import CrossBarSessions
 import CrossBarUsage
 import Foundation
 
@@ -18,6 +19,12 @@ final class LinkBridge {
     private var sending: Task<Void, Never>?
     private var sentCosts: [String: [LinkCost]]?
     private var sentUsage: [Int: [UsagePart]]?
+    private var sentSessions: [Int: [LinkSession]]?
+    private var readingSessions: Task<Void, Never>?
+    /// Something changed while the sessions were read.
+    private var hasToReadAgain = false
+    /// How many sessions of each other Mac the tab wants to show.
+    private var sessionsWanted = LinkSession.first
     /// The last requests, oldest first, with how they ended. Nil while one is carried out.
     private var handled: [(id: String, result: LinkResult?)] = []
     private static let handledLimit = 20
@@ -33,9 +40,15 @@ final class LinkBridge {
         container.usageHistory.didChange = { [weak self] in
             self?.sendCosts()
             self?.sendUsage()
+            self?.sendSessions()
         }
-        link.usageDidChange = { [weak self] in self?.takeUsage() }
-        takeUsage()
+        link.knownDidChange = { [weak self] in self?.takeKnown() }
+        link.sessionsWantedDidChange = { [weak self] in self?.sendSessions() }
+        container.sessionList.onWanted = { [weak self] in
+            self?.sessionsWanted = $0
+            self?.link.send(.sessionsWanted($0))
+        }
+        takeKnown()
         link.onReady = { [weak self] in self?.sendAll() }
         link.onRequest = { [weak self] in self?.receive($0) }
     }
@@ -62,11 +75,13 @@ final class LinkBridge {
     }
 
     private func sendAll() {
-        (sentCosts, sentUsage) = (nil, nil)
+        (sentCosts, sentUsage, sentSessions) = (nil, nil, nil)
         sendLimits()
         sendSeats()
         sendCosts()
         sendUsage()
+        if sessionsWanted > LinkSession.first { link.send(.sessionsWanted(sessionsWanted)) }
+        sendSessions()
     }
 
     private func sendLimits() { link.send(.limits(accounts)) }
@@ -94,16 +109,44 @@ final class LinkBridge {
         guard link.isReady, container.usageHistory.lastRefreshedAt != nil else { return }
         let days = container.usageHistory.ownReport.parts
         guard days != sentUsage else { return }
-        let changed = days.filter { sentUsage?[$0.key] != $0.value }
+        let changed = LinkUsage(days, since: sentUsage)
         sentUsage = days
-        for piece in LinkUsage(days: changed, allDays: days.keys.sorted()).pieces() { link.send(.usage(piece)) }
+        for piece in changed.pieces() { link.send(.usage(piece)) }
     }
 
-    /// Hands the usage of the other Macs to the tabs.
-    private func takeUsage() {
-        container.usageHistory.setOtherMacs(link.usageElsewhere.macs.map { id, days in
-            OtherMacUsage(id: id, name: link.macNames[id] ?? "Other Mac", days: days)
+    /// Reads the newest sessions, as many as another Mac shows, and sends what changed.
+    private func sendSessions() {
+        guard link.sharesSessions else { return }
+        guard readingSessions == nil else { return hasToReadAgain = true }
+        readingSessions = Task { [weak self, link, list = container.sessionList] in
+            let sessions = await list.newest(link.sessionsWanted)
+            guard let self else { return }
+            readingSessions = nil
+            if hasToReadAgain {
+                hasToReadAgain = false
+                return sendSessions()
+            }
+            guard link.sharesSessions else { return }
+            let days = Dictionary(grouping: sessions.map(LinkSession.init), by: \.day)
+            guard days != sentSessions else { return }
+            let changed = LinkSessions(days, since: sentSessions)
+            sentSessions = days
+            for piece in changed.pieces() { link.send(.sessions(piece)) }
+        }
+    }
+
+    /// Hands what the other Macs told to the tabs.
+    private func takeKnown() {
+        func name(_ id: String) -> String { link.macNames[id] ?? "Other Mac" }
+        container.usageHistory.setOtherMacs(link.known.usage.macs.map { id, days in
+            OtherMacUsage(id: id, name: name(id), days: days)
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) })
+        let online = link.onlineMacs
+        container.sessionList.setOtherMacs(link.known.sessions.macs.map { id, days in
+            let device = SessionDevice(id: id, name: name(id)), isOnline = online.contains(id)
+            return OtherMacSessions(
+                isOnline: isOnline, sessions: days.values.joined().compactMap { $0.summary(on: device, isOnline: isOnline) })
+        })
     }
 
     static func costs(_ report: UsageReport) -> [String: [LinkCost]] {

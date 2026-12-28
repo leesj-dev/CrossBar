@@ -58,6 +58,7 @@ extension Route {
         case "/pair": return .pair
         case "/state": return .state
         case "/usage": return .usage
+        case "/sessions": return .sessions
         case "/updates": return .updates
         case "/name": return .name
         case "/invite": return .invite
@@ -81,7 +82,7 @@ extension Route {
             case .pair, .request, .handOver, .giveUp: method == "POST"
             case .state, .change, .name, .hub: method == "PUT"
             case .invite: method == "POST" || method == "DELETE"
-            case .usage: method == "GET" || method == "PUT"
+            case .usage, .sessions: method == "GET" || method == "PUT"
             case .updates, .archive: method == "GET"
             case .leave: method == "DELETE"
             }

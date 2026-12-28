@@ -43,6 +43,8 @@ struct HubArchive: Equatable {
     var macs: [Mac] = []
     var samples: [Reading] = []
     var usage: [Day] = []
+    /// Missing from an earlier version.
+    var sessions: [Day] = []
     /// What to ask for next. Nil after the last part.
     var next: String?
 
@@ -63,14 +65,20 @@ struct HubArchive: Equatable {
             }
         }
         var reply = try Reply.json(200, Rest(archive: self))
-        let days = try usage.map { day in
-            var text = Data("[".utf8)
-            text += try JSON.encoder.encode(day.mac)
-            text += Data(",\(day.day),\(day.parts)]".utf8)
-            return text
+        func list(_ days: [Day]) throws -> Data {
+            let days = try days.map { day in
+                var text = Data("[".utf8)
+                text += try JSON.encoder.encode(day.mac)
+                text += Data(",\(day.day),\(day.parts)]".utf8)
+                return text
+            }
+            return Data("[".utf8) + Data(days.joined(separator: Data(",".utf8))) + Data("]".utf8)
         }
         reply.body.removeLast()
-        reply.body += Data(#","usage":["#.utf8) + Data(days.joined(separator: Data(",".utf8))) + Data("]}".utf8)
+        reply.body += Data(#","usage":"#.utf8) + (try list(usage))
+        // Left out when there are none, as an earlier version writes it.
+        if !sessions.isEmpty { reply.body += Data(#","sessions":"#.utf8) + (try list(sessions)) }
+        reply.body += Data("}".utf8)
         return reply
     }
 }
@@ -88,12 +96,16 @@ extension HubArchive {
         let rest = try JSONDecoder().decode(Rest.self, from: page)
         let object = try JSONSerialization.jsonObject(with: page) as? [String: Any]
         guard let days = object?["usage"] as? [[Any]] else { throw Failure.badRequest }
-        let usage = try days.map { day in
-            guard day.count == 3, let mac = day[0] as? String, let number = day[1] as? Int else { throw Failure.badRequest }
-            // What isn't an array counts as nothing used, rather than stopping the move.
-            return Day(mac: mac, day: number, parts: (try? JSON.text(of: day[2])) ?? "[]")
+        func read(_ days: [[Any]]) throws -> [Day] {
+            try days.map { day in
+                guard day.count == 3, let mac = day[0] as? String, let number = day[1] as? Int else { throw Failure.badRequest }
+                // What isn't an array counts as nothing used, rather than stopping the move.
+                return Day(mac: mac, day: number, parts: (try? JSON.text(of: day[2])) ?? "[]")
+            }
         }
-        self.init(phone: rest.phone, macs: rest.macs, samples: rest.samples, usage: usage, next: rest.next)
+        self.init(
+            phone: rest.phone, macs: rest.macs, samples: rest.samples, usage: try read(days),
+            sessions: try read(object?["sessions"] as? [[Any]] ?? []), next: rest.next)
     }
 }
 

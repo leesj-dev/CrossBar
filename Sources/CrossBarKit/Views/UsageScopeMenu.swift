@@ -19,7 +19,7 @@ struct UsageScopeMenu: View {
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
-            .accessibilityLabel("Mac")
+            .accessibilityLabel("Device")
             .accessibilityValue(title(history.scope))
         }
     }

@@ -215,6 +215,35 @@ final class MacsTests: XCTestCase {
         XCTAssertEqual(told.first?["days"], object([["mac": mini, "day": 20450, "parts": [Any]()] as [String: Any]]))
     }
 
+    func testSessionsGoToTheOtherMacsAndAreForgottenWhenNoneCanConnect() throws {
+        let server = try TestServer()
+        let other = try Guest.connect(server, mini, "Mac mini")
+        let sessions = #"{"days":[[7,[["codex","a","Title","/work",1,false]]]],"all_days":[7]}"#
+        let before = other.updates(server).body
+        _ = server.sent()
+        XCTAssertEqual(other.send(server, "PUT", "/sessions", sessions).status, 200)
+        let sent = server.sent()
+        XCTAssertEqual(sent.map { $0["type"].text }, ["sessions"])
+        XCTAssertEqual(sent.first?["days"][0]["mac"].text, mini)
+
+        server.tell(#"{"type":"sessions","days":[[7,[["codex","b","Own","/own",2,false]]]],"all_days":[7]}"#)
+        let after = other.updates(server).body
+        XCTAssertNotEqual(after["sessions"], before["sessions"])
+        XCTAssertEqual(after["usage"], before["usage"], "the two are apart")
+        XCTAssertEqual(other.send(server, "GET", "/sessions", "").body["days"][0]["mac"].text, mac)
+
+        _ = server.sent()
+        other.report(server, ["sessions_wanted": 200])
+        XCTAssertEqual(server.sent().first { $0["type"].text == "sessions_wanted" }?["count"], object(200))
+        server.tell(#"{"type":"sessions_wanted","count":300}"#)
+        other.report(server, ["sessions_wanted": 100])
+        XCTAssertEqual(other.updates(server).body["sessions_wanted"], object(300), "the most anyone wanted")
+
+        try server.state.database.keep(.sessions, of: [])
+        let news: LinkDaysNews<LinkSession> = try server.state.database.news(.sessions, for: "", after: "").shown()
+        XCTAssertEqual(news.days.flatMap(\.parts), [])
+    }
+
     func testEachSideCanBeOff() throws {
         // A phone that was connected, to be known to servers that can't connect one.
         let both = try TestServer()

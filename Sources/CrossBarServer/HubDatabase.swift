@@ -55,13 +55,17 @@ extension Database {
         return (samples, samples.count == Self.samplesAtOnce ? last : nil)
     }
 
-    /// The days of usage after a revision, and the revision where they stop unless that is the end.
-    func copiedUsage(after revision: Int) throws -> (days: [HubArchive.Day], next: Int?) {
+    func hasSessions() throws -> Bool {
+        try connection.first("SELECT 1 FROM sessions WHERE parts <> '[]' LIMIT 1") { _ in true } ?? false
+    }
+
+    /// The days of usage or sessions after a revision, and the revision where they stop unless that is the end.
+    func copiedDays(_ topic: SharedTopic, after revision: Int) throws -> (days: [HubArchive.Day], next: Int?) {
         var days: [HubArchive.Day] = []
         var length = 0
         var next: Int?
         try connection.forEach(
-            "SELECT mac, day, parts, revision FROM usage WHERE revision > ?1 AND parts <> '[]' ORDER BY revision", [revision]
+            "SELECT mac, day, parts, revision FROM \(topic.rawValue) WHERE revision > ?1 AND parts <> '[]' ORDER BY revision", [revision]
         ) { row in
             let parts = try row.text(2)
             length += parts.utf8.count
@@ -82,7 +86,10 @@ extension Database {
             }
             // The app knows best what this Mac used.
             for day in archive.usage where day.mac != own {
-                try writeUsage(mac: day.mac, day: day.day, parts: day.parts)
+                try write(.usage, mac: day.mac, day: day.day, parts: day.parts)
+            }
+            for day in archive.sessions where day.mac != own {
+                try write(.sessions, mac: day.mac, day: day.day, parts: day.parts)
             }
         }
     }

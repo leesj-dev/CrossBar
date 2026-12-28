@@ -280,7 +280,7 @@ final class LinkIntegrationTests: XCTestCase {
         SELECT (SELECT id FROM series WHERE account = 'claude:old'), 1700000000 + i * 60, i % 100, 100 FROM n;
         """, in: miniData)
         for container in containers.values { await container.usageHistory.refresh() }
-        try await waitUntil(timeout: .seconds(10)) { mini.usageElsewhere.macs.count == 2 && book.usageElsewhere.macs.count == 2 }
+        try await waitUntil(timeout: .seconds(10)) { mini.known.usage.macs.count == 2 && book.known.usage.macs.count == 2 }
 
         // One is off while the hub moves.
         studio.stop()
@@ -307,7 +307,7 @@ final class LinkIntegrationTests: XCTestCase {
         XCTAssertEqual(try sql(old, in: bookData), try sql(old, in: miniData))
         XCTAssertEqual(try sql("SELECT count(*) FROM device WHERE mac IS NOT NULL", in: bookData), "2")
         XCTAssertEqual(try sql("SELECT count(*) FROM moved WHERE token IS NULL", in: miniData), "1")
-        try await waitUntil(timeout: .seconds(10)) { book.usageElsewhere.macs.count == 2 && mini.usageElsewhere.macs.count == 2 }
+        try await waitUntil(timeout: .seconds(10)) { book.known.usage.macs.count == 2 && mini.known.usage.macs.count == 2 }
 
         // The one that was off finds the new hub by itself, also when the first try is long after.
         let late = store("studio", defaults["studio"]!)
@@ -341,16 +341,19 @@ final class LinkIntegrationTests: XCTestCase {
         func usage(_ sessions: [String: Int]) -> UsageHistoryStore {
             UsageHistoryStore(collector: SessionsCollector(sessions: sessions))
         }
+        let (miniFiles, bookFiles) = (CodexSessions(in: self), CodexSessions(in: self))
+        try miniFiles.write("on-mini", at: 5_000)
+        for n in 0..<130 { try bookFiles.write("on-book\(n)", at: 10_000 - n) }
         let mini = try await AccountsFixture.make([work, home], seats: [miniCode], usageHistory: usage(["codex:a": 1, "codex:b": 1_010]), link: { defaults in
             LinkStore(defaults: defaults, server: self.server(folder, page: page), publisher: PhonePublisher(commands: tailscale))
-        }, in: self).container
+        }, sessionList: miniFiles.list(), in: self).container
         let bookApp = FakeSeat(.claudeApp, current: work.key, saved: [work.key, home.key])
         bookApp.set { $0.runningSessions = 2 }
         let bookCodex = FakeSeat(.codex, current: team.key, saved: [team.key])
         let book = try await AccountsFixture.make([work, team], seats: [bookApp, bookCodex],
                                                   usageHistory: usage(["codex:a": 1, "codex:c": 100]), link: { defaults in
                                                       LinkStore(defaults: defaults, transport: Tunnel(tailscale: tailscale))
-                                                  }, in: self).container
+                                                  }, sessionList: bookFiles.list(), in: self).container
         addTeardownBlock { @MainActor in
             book.link.stop()
             mini.link.stop()
@@ -386,6 +389,15 @@ final class LinkIntegrationTests: XCTestCase {
         mini.usageHistory.scope = .mac(bookID)
         XCTAssertEqual(tokens(mini), [101])
 
+        // Sessions: the newest at first, and more when someone gets that far.
+        try await waitUntil { mini.sessionList.sessions.count == 100 && book.sessionList.hasOtherMacs }
+        XCTAssertTrue(mini.sessionList.sessions.allSatisfy { $0.device?.id == bookID })
+        while mini.sessionList.hasMore { await mini.sessionList.loadMore() }
+        XCTAssertEqual(mini.sessionList.sessions.count, 131)
+        XCTAssertEqual(mini.sessionList.sessions.last?.sessionID, "on-mini")
+        while book.sessionList.hasMore { await book.sessionList.loadMore() }
+        XCTAssertEqual(book.sessionList.sessions.last?.device?.id, miniID)
+
         // From the other Mac to the main one
         let code = OtherMacSeat(mac: miniID, app: .claudeCode)
         book.link.change(code, to: home.key)
@@ -419,8 +431,10 @@ final class LinkIntegrationTests: XCTestCase {
         try await waitUntil(timeout: .seconds(10)) { book.link.mainMacStatus == .removed }
         XCTAssertTrue(mini.link.otherMacs.isEmpty)
         try await waitUntil { tokens(mini) == [1_011] }
+        try await waitUntil { mini.sessionList.sessions.map(\.sessionID) == ["on-mini"] }
         book.link.disconnect()
         XCTAssertEqual(tokens(book), [101])
+        XCTAssertFalse(book.sessionList.hasOtherMacs)
         XCTAssertNil(book.link.mainMacName)
     }
 }

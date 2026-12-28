@@ -34,12 +34,13 @@ extension EnvironmentValues {
     @Entry var sessionActions = SessionsTabActions.system
 }
 
-/// The Sessions tab: customizable grouping (`Project → Provider → Time`),
+/// The Sessions tab: customizable grouping (`Device → Project → Provider → Time`),
 /// per-metric visibility (`Cost`, `Tokens`, `Model`), and session sync status.
 struct SessionsTabView: View {
     @Environment(SessionListStore.self) private var sessionList: SessionListStore?
     @Environment(SessionSyncStore.self) private var sessionSync: SessionSyncStore?
 
+    @AppStorage(SessionsViewOptions.groupByDeviceKey) private var groupByDevice = true
     @AppStorage(SessionsViewOptions.groupByProjectKey) private var groupByProject = false
     @AppStorage(SessionsViewOptions.groupByProviderKey) private var groupByProvider = false
     @AppStorage(SessionsViewOptions.showCostKey) private var showCost = true
@@ -48,8 +49,11 @@ struct SessionsTabView: View {
 
     @State private var collapsedGroups: Set<String> = []
 
+    private var hasOtherMacs: Bool { sessionList?.hasOtherMacs ?? false }
+
     private var options: SessionsViewOptions {
         SessionsViewOptions(
+            groupByDevice: groupByDevice && hasOtherMacs,
             groupByProject: groupByProject,
             groupByProvider: groupByProvider,
             showCost: showCost,
@@ -86,6 +90,7 @@ struct SessionsTabView: View {
         HStack(spacing: Theme.Spacing.m) {
             Spacer(minLength: Theme.Spacing.s)
             Menu {
+                if hasOtherMacs { Toggle("Device", isOn: $groupByDevice) }
                 Toggle("Project", isOn: $groupByProject)
                 Toggle("Provider", isOn: $groupByProvider)
             } label: {
@@ -133,7 +138,7 @@ struct SessionsTabView: View {
     ) -> some View {
         if sessions.isEmpty {
             emptyState
-        } else if options.groupByProject || options.groupByProvider {
+        } else if options.isGrouped {
             let nodes = SessionGrouper.group(sessions: sessions, options: options, folderNames: folderNames)
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 ForEach(nodes) { node in
@@ -257,6 +262,11 @@ struct SessionsTabView: View {
     @ViewBuilder
     private func groupIcon(for kind: SessionGroupNode.Kind) -> some View {
         switch kind {
+        case .device:
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         case .project:
             Image(systemName: "folder")
                 .font(.system(size: 10))

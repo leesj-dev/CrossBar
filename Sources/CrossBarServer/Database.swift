@@ -37,7 +37,7 @@ struct Device: Equatable {
     }
 }
 
-/// The database: readings, connected devices and what the Macs used, and no account name.
+/// The database: readings, connected devices, what the Macs used and their sessions, and no account name.
 final class Database {
     /// Number *n* takes `user_version` from *n-1* to *n*. Never edit one that was released.
     static let migrations = [
@@ -83,6 +83,14 @@ final class Database {
           origin TEXT NOT NULL,
           token TEXT,                   -- what this Mac connects with, until the app has it
           at INTEGER NOT NULL) STRICT;
+        """,
+        """
+        CREATE TABLE sessions(
+          mac TEXT NOT NULL,            -- the Mac that has them, lowercase UUID
+          day INTEGER NOT NULL,         -- which of 256 groups, by the session's id
+          parts TEXT NOT NULL,          -- a JSON array as the app sent it, empty when the group is gone
+          revision INTEGER NOT NULL UNIQUE,  -- grows with every change
+          PRIMARY KEY(mac, day)) STRICT;
         """
     ]
 

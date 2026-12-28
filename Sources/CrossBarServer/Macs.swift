@@ -31,7 +31,7 @@ struct OtherMac {
 }
 
 enum MacRoute: Equatable {
-    case pair, state, usage, updates, request(String), change(String), leave
+    case pair, state, usage, sessions, updates, request(String), change(String), leave
     /// Names a Mac.
     case name
     /// Makes a code for one more Mac.
@@ -76,7 +76,10 @@ extension ServerState {
             other.storedLastSeenAt = device.lastSeenAt
             others[mac] = other
         }
-        try database.keepUsage(of: Set(others.keys).union([macID]))
+        let macs = Set(others.keys).union([macID])
+        try database.keep(.usage, of: macs)
+        // Titles and folders stay here only while other Macs may see them.
+        try database.keep(.sessions, of: servesMacs ? macs : [])
     }
 
     /// Tells the app about the other Macs if anything about them changed. Logs its errors.
@@ -88,18 +91,26 @@ extension ServerState {
             told = view
             events.append(.macs(view))
         }
-        do { try tellUsage() } catch { logDatabase(error) }
+        if sessionsWanted != toldSessionsWanted {
+            toldSessionsWanted = sessionsWanted
+            events.append(.sessionsWanted(sessionsWanted))
+        }
+        do { try tell(.usage) } catch { logDatabase(error) }
+        do { try tell(.sessions) } catch { logDatabase(error) }
     }
 
-    private func tellUsage() throws {
-        let last = try database.usageRevision(for: macID)
-        while toldUsage != last {
-            let known = toldUsage ?? ""
+    private func tell(_ topic: SharedTopic) throws {
+        let last = try database.revision(topic, for: macID)
+        while toldShared[topic] != last {
+            let known = toldShared[topic] ?? ""
             // After an error the app gets everything again.
-            toldUsage = nil
-            let news = try database.usageNews(for: macID, after: known)
-            toldUsage = news.revision
-            events.append(.usage(news.shown))
+            toldShared[topic] = nil
+            let news = try database.news(topic, for: macID, after: known)
+            toldShared[topic] = news.revision
+            switch topic {
+            case .usage: events.append(.usage(news.shown()))
+            case .sessions: events.append(.sessions(news.shown()))
+            }
         }
     }
 

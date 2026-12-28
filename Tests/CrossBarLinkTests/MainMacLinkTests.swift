@@ -26,10 +26,13 @@ private final class FakeMain: MacTransport {
     func count(_ line: String) -> Int { asked.count { $0.line.hasPrefix(line) } }
     func last(_ line: String) -> [String: Any]? { asked.last { $0.line.hasPrefix(line) }?.body }
 
-    func tell(_ version: String, wantsState: Bool = false, macs: String = "", changes: String = "", requests: String = "", usage: String = "") {
+    func tell(
+        _ version: String, wantsState: Bool = false, macs: String = "", changes: String = "", requests: String = "", usage: String = "",
+        more: String = ""
+    ) {
         state.change {
             $0.news.append(
-                #"{"version":"\#(version)","wants_state":\#(wantsState),"macs":[\#(macs)],"changes":[\#(changes)],"requests":[\#(requests)],"usage":"\#(usage)"}"#)
+                #"{"version":"\#(version)","wants_state":\#(wantsState),"macs":[\#(macs)],"changes":[\#(changes)],"requests":[\#(requests)],"usage":"\#(usage)"\#(more)}"#)
         }
     }
 
@@ -180,10 +183,34 @@ final class MainMacLinkTests: XCTestCase {
         XCTAssertEqual(LinkUsage(days: [:], allDays: [1]).pieces(), [LinkUsage(days: [:], allDays: [1])], "a day is gone")
     }
 
+    func testSessionsWaitForAMainMacThatKnowsThem() async throws {
+        let link = make()
+        var wanted = 0
+        link.onSessionsWanted = { wanted = $0 }
+        let session = LinkSession(tool: "codex", id: "a", title: "Title", folder: nil, lastActivity: 1, isRunning: false)
+        link.send(.sessions(LinkSessions(days: [1: [session]], allDays: [1])))
+        main.tell("v1")
+        link.start()
+        try await waitUntil { self.main.count("GET /updates?after=v1") > 1 }
+        XCTAssertFalse(main.asked.contains { $0.line.contains("/sessions") }, "an older one would call it another version")
+        XCTAssertEqual(link.status, .connected)
+
+        main.state.change {
+            $0.answers["/sessions"] = (200, #"{"revision":"s.7","is_all":true,"is_last":true,"days":[{"mac":"b","day":1,"parts":[["codex","x","There",null,1,true]]}]}"#)
+        }
+        main.tell("v2", more: #","sessions":"s.7","sessions_wanted":200"#)
+        try await waitUntil { link.known.sessions.revision == "s.7" && self.main.count("PUT /sessions") == 1 }
+        XCTAssertEqual(link.known.sessions.macs["b"]?[1]?.map(\.title), ["There"])
+        XCTAssertEqual(main.last("PUT /sessions")?["all_days"] as? [Int], [1])
+        XCTAssertEqual(wanted, 200)
+        link.send(.sessionsWanted(300))
+        try await waitUntil { self.main.last("PUT /state")?["sessions_wanted"] as? Int == 300 }
+    }
+
     func testItAsksForTheUsageOfTheOthersWhenItChanged() async throws {
         let link = make()
         var told = 0
-        link.usageDidChange = { told += 1 }
+        link.knownDidChange = { told += 1 }
         let part = #"[1798383600,"codex","m","codex:a",1,7,0,0,0,0.5,1,7]"#
         let unknown = #"[1798383600,"newtool","m","newtool:a",1,7,0,0,0,0.5,1,7]"#
         func answer(_ revision: String, isAll: Bool, isLast: Bool, _ days: String) {
@@ -198,8 +225,8 @@ final class MainMacLinkTests: XCTestCase {
         XCTAssertEqual(told, 0, "that isn't all yet")
         answer("s.2", isAll: false, isLast: true, #"{"mac":"b","day":2,"parts":[\#(part)]}"#)
         try await waitUntil { told == 1 }
-        XCTAssertEqual(link.usage.macs["b"]?.mapValues(\.count), [1: 1, 2: 1])
-        XCTAssertEqual(link.usage.revision, "s.2")
+        XCTAssertEqual(link.known.usage.macs["b"]?.mapValues(\.count), [1: 1, 2: 1])
+        XCTAssertEqual(link.known.usage.revision, "s.2")
 
         let asked = main.count("GET /usage")
         main.tell("v2", usage: "s.2")
@@ -208,7 +235,7 @@ final class MainMacLinkTests: XCTestCase {
         answer("s.4", isAll: false, isLast: true, #"{"mac":"b","day":1,"parts":[]},{"mac":"b","day":2,"parts":[]}"#)
         main.tell("v3", usage: "s.4")
         try await waitUntil { told == 2 }
-        XCTAssertTrue(link.usage.macs.isEmpty)
+        XCTAssertTrue(link.known.usage.macs.isEmpty)
     }
 
     // MARK: Requests

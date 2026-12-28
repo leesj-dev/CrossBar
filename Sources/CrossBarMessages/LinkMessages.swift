@@ -208,6 +208,9 @@ public enum LinkMessage: Equatable, Sendable {
     /// By provider. `antigravityOther` is what Antigravity's models that aren't Gemini cost.
     case costs([String: [LinkCost]])
     case usage(LinkUsage)
+    case sessions(LinkSessions)
+    /// How many of each other Mac's sessions to tell here.
+    case sessionsWanted(Int)
     case publish(origin: String?)
     case pairStart(LinkGuest)
     case pairCancel
@@ -240,7 +243,7 @@ public struct LinkBusy: Codable, Equatable, Sendable {
 
 extension LinkMessage: Encodable {
     private enum LineKeys: String, CodingKey {
-        case type, mac, accounts, apps, busy, costs, origin, id, name, hub
+        case type, mac, accounts, apps, busy, costs, origin, id, name, hub, count
         case canChange = "can_change"
         case namedAt = "named_at"
     }
@@ -264,6 +267,12 @@ extension LinkMessage: Encodable {
         case .usage(let usage):
             try line.encode("usage", forKey: .type)
             try usage.encode(to: encoder)
+        case .sessions(let sessions):
+            try line.encode("sessions", forKey: .type)
+            try sessions.encode(to: encoder)
+        case .sessionsWanted(let count):
+            try line.encode("sessions_wanted", forKey: .type)
+            try line.encode(count, forKey: .count)
         case .publish(let origin):
             try line.encode("publish", forKey: .type)
             // The only field that is null rather than missing.
@@ -409,6 +418,9 @@ public enum LinkEvent: Equatable, Sendable {
     case request(LinkRequest)
     case macs(LinkMacs)
     case usage(LinkUsageNews)
+    case sessions(LinkDaysNews<LinkSession>)
+    /// How many of this Mac's sessions another one wants.
+    case sessionsWanted(Int)
     /// Another Mac gave this one a name.
     case renamed(LinkOwnName)
     /// Another Mac is the hub now, and this is how to connect to it.
@@ -425,7 +437,7 @@ public enum LinkTakingOver: Equatable, Sendable {
 
 extension LinkEvent {
     private enum CodingKeys: String, CodingKey {
-        case type, `protocol`, devices, code, ended, mac, step, token
+        case type, `protocol`, devices, code, ended, mac, step, token, count
         case canChange = "can_change"
         case expiresAt = "expires_at"
     }
@@ -461,6 +473,10 @@ extension LinkEvent {
                 event = .macs(try LinkMacs(from: decoder))
             case "usage":
                 event = .usage(try LinkUsageNews(from: decoder))
+            case "sessions":
+                event = .sessions(try LinkDaysNews(from: decoder))
+            case "sessions_wanted":
+                event = .sessionsWanted(try line.decode(Int.self, forKey: .count))
             case "renamed":
                 event = .renamed(try LinkOwnName(from: decoder))
             case "moved":
