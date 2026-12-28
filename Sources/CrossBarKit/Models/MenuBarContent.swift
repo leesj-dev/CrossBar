@@ -22,6 +22,7 @@ struct MenuBarContent: Equatable {
         let columns: [[Value]]
 
         var id: String { provider.id }
+        var hasBadge: Bool { showsBadge && provider.badge != nil }
     }
 
     let accounts: [Account]
@@ -47,6 +48,8 @@ struct MenuBarContent: Equatable {
 
     /// Nothing is checked, or no checked account has a reading yet: the menu bar shows the app icon.
     var isEmpty: Bool { accounts.isEmpty }
+
+    var showsBadges: Bool { groups.contains(where: \.hasBadge) }
 
     var accessibilityText: String {
         accounts.map { account in

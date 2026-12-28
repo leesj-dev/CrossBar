@@ -13,14 +13,14 @@ final class MenuBarStripTrimTests: XCTestCase {
         let bounds = try XCTUnwrap(MenuBarStripRenderer.visibleBounds(of: image))
         XCTAssertEqual(bounds, CGRect(x: 4, y: 1, width: 3, height: 2))
 
-        let trimmed = try XCTUnwrap(MenuBarStripRenderer.trimmedToVisibleContent(image))
+        let trimmed = try XCTUnwrap(MenuBarStripRenderer.trimmedToVisibleContent(image, centredOn: image))
         XCTAssertEqual(MenuBarStripRenderer.visibleBounds(of: trimmed), CGRect(x: 0, y: 0, width: 3, height: 2))
     }
 
     func testVisibleBoundsNilForFullyTransparentImage() throws {
         let image = try makeImage(width: 8, height: 8, opaqueRect: nil)
         XCTAssertNil(MenuBarStripRenderer.visibleBounds(of: image))
-        XCTAssertNil(MenuBarStripRenderer.trimmedToVisibleContent(image))
+        XCTAssertNil(MenuBarStripRenderer.trimmedToVisibleContent(image, centredOn: image))
     }
 
     func testTextImageHasNoTransparentMargins() throws {
@@ -34,6 +34,31 @@ final class MenuBarStripTrimTests: XCTestCase {
         XCTAssertEqual(bounds, CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         XCTAssertTrue(image.isTemplate)
         XCTAssertEqual(image.accessibilityDescription, content.accessibilityText)
+    }
+
+    func testTrimmingKeepsTheReferenceCentredWhenMoreIsDrawnBelowIt() throws {
+        let reference = try makeImage(width: 20, height: 20, opaqueRect: CGRect(x: 4, y: 7, width: 6, height: 6))
+        let taller = try makeImage(width: 20, height: 20, opaqueRect: CGRect(x: 4, y: 7, width: 6, height: 9))
+
+        let trimmed = try XCTUnwrap(MenuBarStripRenderer.trimmedToVisibleContent(taller, centredOn: reference))
+        XCTAssertEqual(trimmed.height, 12)
+        XCTAssertEqual(MenuBarStripRenderer.visibleBounds(of: trimmed), CGRect(x: 0, y: 3, width: 6, height: 9))
+    }
+
+    /// The status item centres the image, so the values must sit in its middle with or without a badge.
+    func testABadgeDoesNotLiftTheValuesOffTheMiddle() throws {
+        for values in [["99%"], ["99%", "87%"], ["100%", "8%"]] {
+            for badge in [nil, "P", "WO"] {
+                let content = MenuBarContent(accounts: [account("claude", values, badge: badge)])
+                let image = try XCTUnwrap(MenuBarStripRenderer.image(for: content))
+                var rect = CGRect(origin: .zero, size: image.size)
+                let strip = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
+                let trailing = try XCTUnwrap(strip.cropping(to: CGRect(x: strip.width - 16, y: 0, width: 16, height: strip.height)))
+                let ink = try XCTUnwrap(MenuBarStripRenderer.visibleBounds(of: trailing))
+
+                XCTAssertEqual(ink.midY, CGFloat(strip.height) / 2, accuracy: 1, "\(values) with badge \(badge ?? "none")")
+            }
+        }
     }
 
     func testTheStripFitsTheMenuBarWithABadgeAndTwoStackedValues() throws {

@@ -5,13 +5,15 @@ import SwiftUI
 enum MenuBarStripRenderer {
     static func image(for content: MenuBarContent) -> NSImage? {
         guard !content.isEmpty else { return nil }
-        let renderer = ImageRenderer(content: MenuBarTextStrip(content: content))
-        renderer.scale = 2
-        guard let rendered = renderer.cgImage else { return nil }
-        let cgImage = trimmedToVisibleContent(rendered) ?? rendered
+        let scale: CGFloat = 2
+        guard let rendered = render(MenuBarTextStrip(content: content), scale: scale) else { return nil }
+        // A badge hangs below its mark only, so centring on everything drawn would lift the marks and values.
+        let centring = content.showsBadges
+            ? render(MenuBarTextStrip(content: content, drawsBadges: false), scale: scale) : nil
+        let cgImage = trimmedToVisibleContent(rendered, centredOn: centring ?? rendered) ?? rendered
         let image = NSImage(
             cgImage: cgImage,
-            size: NSSize(width: CGFloat(cgImage.width) / renderer.scale, height: CGFloat(cgImage.height) / renderer.scale)
+            size: NSSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale)
         )
         image.isTemplate = true
         image.accessibilityDescription = content.accessibilityText
@@ -22,9 +24,19 @@ enum MenuBarStripRenderer {
         ProviderMarks.image(for: "crossbar", side: 18, inset: 0.08)
     }
 
-    nonisolated static func trimmedToVisibleContent(_ image: CGImage) -> CGImage? {
-        guard let bounds = visibleBounds(of: image) else { return nil }
-        return image.cropping(to: bounds)
+    private static func render(_ strip: MenuBarTextStrip, scale: CGFloat) -> CGImage? {
+        let renderer = ImageRenderer(content: strip)
+        renderer.scale = scale
+        return renderer.cgImage
+    }
+
+    /// Trims the transparent margins, keeping the vertical middle of `reference`'s artwork in the middle
+    /// of the result. Both images share one layout.
+    nonisolated static func trimmedToVisibleContent(_ image: CGImage, centredOn reference: CGImage) -> CGImage? {
+        guard let bounds = visibleBounds(of: image), let middle = visibleBounds(of: reference)?.midY else { return nil }
+        let reach = max(middle - bounds.minY, bounds.maxY - middle)
+        let trimmed = CGRect(x: bounds.minX, y: middle - reach, width: bounds.width, height: reach * 2)
+        return image.cropping(to: trimmed)
     }
 
     nonisolated static func visibleBounds(of image: CGImage) -> CGRect? {
@@ -56,6 +68,8 @@ enum MenuBarStripRenderer {
 
 struct MenuBarTextStrip: View {
     let content: MenuBarContent
+    /// Off skips drawing the badges and keeps the layout, room for them included.
+    var drawsBadges = true
 
     var body: some View {
         HStack(spacing: 11) {
@@ -63,7 +77,7 @@ struct MenuBarTextStrip: View {
                 HStack(spacing: markSpacing(group)) {
                     glyph(group.provider.icon)
                         .overlay(alignment: .bottomTrailing) {
-                            if group.showsBadge, let badge = group.provider.badge {
+                            if drawsBadges, group.hasBadge, let badge = group.provider.badge {
                                 AccountBadge(text: badge)
                                     .offset(x: AccountBadge.overhang.width, y: AccountBadge.overhang.height)
                             }
@@ -71,8 +85,8 @@ struct MenuBarTextStrip: View {
                         .compositingGroup()
                         // The renderer draws only inside layout bounds, so reserve the badge's overhang
                         // (vertically on both sides, keeping the mark centred on its values) or it is cut off.
-                        .padding(.trailing, hasBadge(group) ? AccountBadge.overhang.width : 0)
-                        .padding(.vertical, hasBadge(group) ? AccountBadge.overhang.height : 0)
+                        .padding(.trailing, group.hasBadge ? AccountBadge.overhang.width : 0)
+                        .padding(.vertical, group.hasBadge ? AccountBadge.overhang.height : 0)
                     HStack(spacing: 6) {
                         ForEach(Array(group.columns.enumerated()), id: \.offset) { _, column in
                             values(column)
@@ -87,10 +101,6 @@ struct MenuBarTextStrip: View {
         .padding(.vertical, 1)
         .fixedSize()
         .compositingGroup()
-    }
-
-    private func hasBadge(_ group: MenuBarContent.Group) -> Bool {
-        group.showsBadge && group.provider.badge != nil
     }
 
     /// The "1" of "100%" carries its own blank edge, so it sits a point closer.
