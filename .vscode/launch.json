@@ -39,6 +39,26 @@
       "target": "crossbar-cli",
       "configuration": "release",
       "preLaunchTask": "swift: Build Release crossbar-cli"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:CrossBar}",
+      "name": "Debug crossbar-server",
+      "target": "crossbar-server",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug crossbar-server"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:CrossBar}",
+      "name": "Release crossbar-server",
+      "target": "crossbar-server",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release crossbar-server"
     }
   ]
 }
