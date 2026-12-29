@@ -50,7 +50,10 @@ final class SessionCatalogTests: XCTestCase {
         try desktopRecord(account: "a", id: "1", cli: "c1", last: 2_000_000, host: "macmini")
         try desktopRecord(account: "a", id: "2", cli: "c2", last: 1_000_000, host: "macmini")
         try transcript("p", "c2", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
-        XCTAssertEqual(Dictionary(uniqueKeysWithValues: catalog().all().map { ($0.sessionID, $0.host) }), ["c1": "macmini", "c2": nil])
+        try desktopRecord(account: "a", id: "3", cli: "c3", last: 3_000_000, host: "macmini")
+        try transcript("ssh-c3", "c3", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: catalog().all().map { ($0.sessionID, $0.host) }),
+                       ["c1": "macmini", "c2": nil, "c3": "macmini"], "the app's copy of the transcript is not the session")
     }
 
     func test_desktopRecordsDeduplicateAcrossAccounts() throws {

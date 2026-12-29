@@ -29,11 +29,13 @@ struct ClaudeSessions {
         let transcripts = newest.map { id, file in
             let record = records[id]
             let lastActivity = max(record?.lastActivity ?? .distantPast, file.modified)
+            // Claude Desktop copies the transcript of a session over SSH into a folder of its own here.
+            let isCopy = file.url.deletingLastPathComponent().lastPathComponent == "ssh-\(id)"
             return SessionCandidate(lastActivity: lastActivity, path: file.url.path) { [transcriptCache] in
                 transcriptCache.parsed(file.url, parse: Self.parse).record.map {
                     SessionSummary(
                         tool: .claudeCode, sessionID: id, title: record?.title ?? $0.title, projectPath: record?.cwd ?? $0.cwd,
-                        lastActivity: lastActivity, isRunning: running.contains(id))
+                        lastActivity: lastActivity, isRunning: running.contains(id), host: isCopy ? record?.host : nil)
                 }
             }
         }
@@ -56,7 +58,7 @@ struct ClaudeSessions {
         var cwd: String?
         var lastActivity: Date
         var isArchived: Bool
-        /// Set when the session runs on another computer over SSH, which then has the transcript.
+        /// Set when the session was started over SSH, to run on another computer.
         var host: String?
         var path: String
 
