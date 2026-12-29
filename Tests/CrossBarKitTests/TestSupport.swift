@@ -446,9 +446,9 @@ struct HostedPopover {
 extension QuietWindowTestCase {
     /// The popover as `StatusItemController` hosts it, on its dashboard, one Claude account of two rows
     /// per label, in an offscreen panel. Motion is on whatever the Mac's Reduce Motion setting (the CI
-    /// runner image turns it on), since the tests watch the slide and the morph. The caller installs a
+    /// runner image turns it on) unless `reduceMotion`, since the tests watch the slide and the morph. The caller installs a
     /// height bridge on `MenuBarPopover`, cleared when the test ends, and then calls `open()`.
-    func hostPopover(accounts labels: [String]) async throws -> HostedPopover {
+    func hostPopover(accounts labels: [String], sessions: [SessionSummary] = [], reduceMotion: Bool = false) async throws -> HostedPopover {
         let defaults = isolatedDefaults()
         let store = AccountStore.forTesting(defaults: defaults)
         let container = AppContainer.forTesting(accounts: store, defaults: defaults)
@@ -464,24 +464,29 @@ extension QuietWindowTestCase {
                 }
             )
         }
+        if !sessions.isEmpty {
+            await container.sessionList.reload()
+            container.sessionList.setOtherMacs([OtherMacSessions(isOnline: true, told: sessions.count, sessions: sessions)])
+        }
         defaults.set(DashboardTab.usage.rawValue, forKey: DashboardTab.defaultKey)
-        return host(container, defaults: defaults)
+        return host(container, defaults: defaults, reduceMotion: reduceMotion)
     }
 
     /// The popover of `container`, for the caller to `open()`.
     func host(
-        _ container: AppContainer, defaults: UserDefaults, appearance: NSAppearance.Name = .aqua
+        _ container: AppContainer, defaults: UserDefaults, appearance: NSAppearance.Name = .aqua, reduceMotion: Bool = false
     ) -> HostedPopover {
         let hosting = NSHostingView(rootView: AnyView(
             DashboardView()
                 .defaultAppStorage(defaults)
-                .environment(\.reduceAnimations, false)
+                .environment(\.reduceAnimations, reduceMotion)
                 .environment(\.macName, "Example Mac")
                 .environment(container)
                 .environment(container.layout)
                 .environment(container.popover)
                 .environment(container.limitsStore)
                 .environment(container.renaming)
+                .environment(container.sessionList)
                 .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light)
         ))
         let panel = QuietMenuBarPanel(contentRect: NSRect(x: 0, y: 0, width: PanelMetrics.width, height: PanelHeightController.defaultHeight))

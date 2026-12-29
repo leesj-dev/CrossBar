@@ -12,6 +12,8 @@ struct DashboardView: View {
     @State private var animatedHeight: CGFloat = 0
     @State private var didEstablishHeight = false
     @State private var measuredIdeal = MeasuredPanelHeights()
+    /// Changed to have the page measured again.
+    @State private var measurePass = 0
     @State private var isOpening = false
     @State private var openingTask: Task<Void, Never>?
     /// Set while a dashboard tab switch settles, so the panel eases to the new tab's height instead of
@@ -41,6 +43,7 @@ struct DashboardView: View {
                 }
             }
             .coordinateSpace(name: Self.reorderSpace)
+            .coordinateSpace(.panel)
             .environment(\.concealsAccountNames, container.hideFromScreenShare.isConcealing)
             // By item, so the sheet keeps its content while it closes.
             .sheet(item: $popover.accountSheet) { sheet in
@@ -95,15 +98,7 @@ struct DashboardView: View {
                 reorderLift = nil
                 DashboardTab.recordLastOpened(newTab)
                 guard popover.screen == .dashboard else { return }
-                if !reduceAnimations, !isOpening {
-                    isSwitchingTab = true
-                    tabSwitchSettleTask?.cancel()
-                    tabSwitchSettleTask = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(400))
-                        guard !Task.isCancelled else { return }
-                        isSwitchingTab = false
-                    }
-                }
+                if !isOpening { holdTabSwitch() }
                 fitHeight()
             }
             // Each screen switch: pin to the outgoing screen for one render (`slideProgress = 0`),
@@ -179,7 +174,9 @@ struct DashboardView: View {
                 ForEach(pages, id: \.self) { screen in
                     pagerPage(screen, settingsKeptAlive: keepSettings)
                         .frame(width: PanelMetrics.width)
-                        .frame(maxHeight: .infinity, alignment: .top)
+                        .frame(minHeight: screen == .dashboard ? minimumPageHeight : nil, maxHeight: .infinity, alignment: .top)
+                        // Without this minimum, a page taller than the panel would be centered on it.
+                        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                 }
             }
             .frame(width: PanelMetrics.width, alignment: .leading)
@@ -234,10 +231,20 @@ struct DashboardView: View {
 
     private func screenView(_ screen: PopoverScreen, includeChrome: Bool = true) -> some View {
         scrollBody(for: screen)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
-            } action: { _, height in
-                if includeChrome, height > 0 { measuredIdeal[screen, popover.dashboardTab] = height }
+            .onScrollGeometryChange(for: MeasuredPage.self) { [measurePass] geometry in
+                MeasuredPage(
+                    height: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom, pass: measurePass
+                )
+            } action: { old, page in
+                guard includeChrome, page.height > 0 else { return }
+                if let minimumPageHeight, page.height != old.height {
+                    // Lazy rows correct their estimated height several times in their first frame, and SwiftUI
+                    // reports only some of those. A page that then stays as it is needs another look.
+                    Task { @MainActor in measurePass += 1 }
+                    // The panel waits for the last one, unless it gets its full height anyway.
+                    if page.height < minimumPageHeight { return }
+                }
+                measuredIdeal[screen, popover.dashboardTab] = page.height
             }
             .panelBars(opaqueFooter: screen == .dashboard && popover.dashboardTab == .sessions) {
                 if includeChrome {
@@ -252,7 +259,7 @@ struct DashboardView: View {
 
     /// Outside a screen slide or a tab switch the panel takes its new size in one step, like a native window.
     private func fitHeight() {
-        setHeight(animated: !isOpening && (isSliding || isSwitchingTab))
+        setHeight(animated: !isOpening && !reduceAnimations && (isSliding || isSwitchingTab))
     }
 
     private func setHeight(animated: Bool) {
@@ -262,7 +269,29 @@ struct DashboardView: View {
             animatedHeight = target
             return
         }
-        if abs(target - animatedHeight) > 1 { withAnimation(Motion.navigation) { animatedHeight = target } }
+        guard abs(target - animatedHeight) > 1 else { return }
+        // A slow first layout starts the ease late.
+        if isSwitchingTab { holdTabSwitch() }
+        withAnimation(Motion.navigation) { animatedHeight = target }
+    }
+
+    /// Lasts longer than `Motion.navigation`.
+    private func holdTabSwitch() {
+        isSwitchingTab = true
+        tabSwitchSettleTask?.cancel()
+        tabSwitchSettleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            isSwitchingTab = false
+        }
+    }
+
+    /// The least height of the dashboard's page while the panel goes to the Sessions tab's height: the most that tab
+    /// can have. The tab's rows are lazy, so a page that grew with the panel would lay them out again for each frame,
+    /// and the height of rows without room is only an estimate. The panel shows the page's top.
+    private var minimumPageHeight: CGFloat? {
+        guard isSwitchingTab, !isSliding, popover.dashboardTab == .sessions else { return nil }
+        return MenuBarPopover.clampHeight?(.greatestFiniteMagnitude)
     }
 
     private func heightTarget(for screen: PopoverScreen) -> CGFloat? {
@@ -282,4 +311,9 @@ struct DashboardView: View {
             SettingsScreen()
         }
     }
+}
+
+private struct MeasuredPage: Equatable {
+    let height: CGFloat
+    let pass: Int
 }

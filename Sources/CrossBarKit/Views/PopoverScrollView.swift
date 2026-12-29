@@ -14,13 +14,19 @@ struct PopoverScrollView<Content: View>: View {
     }
 }
 
+extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
+    /// The panel's own area, which a page can be taller than while the panel grows to it.
+    static var panel: NamedCoordinateSpace { .named("panel") }
+}
+
 extension View {
     /// Sets `top` and `bottom` over a scrolling page of the panel. Content scrolls cleanly under the
     /// top bar, which hides it. Content under the bottom bar blurs behind it unless `opaqueFooter` is
     /// true (in which case the bottom bar hides content behind the panel's color, matching the top bar):
     /// from macOS 27 with the system's soft scroll edge effect, before it with frosted glass. Nothing is
     /// drawn behind the bottom bar while nothing is under it. While the panel isn't yet at the page's
-    /// height, the bottom bar hides what is under it behind the panel's color.
+    /// height, the bottom bar hides what is under it behind the panel's color. The bottom bar of a page taller than
+    /// the `panel` coordinate space stays at that space's bottom edge.
     func panelBars(
         opaqueFooter: Bool = false,
         @ViewBuilder top: () -> some View,
@@ -87,6 +93,10 @@ private struct PanelBars<Top: View, Bottom: View>: ViewModifier {
                 top.background(Theme.panelBody)
             }
         let footer = bottom.background { FooterBackdrop(opaque: opaqueFooter, state: state) }
+            .visualEffect { bar, geometry in
+                let panelBottom = geometry.bounds(of: .panel)?.maxY ?? geometry.size.height
+                return bar.offset(y: min(0, panelBottom - geometry.size.height))
+            }
         if #available(macOS 27, *) {
             barred
                 .safeAreaBar(edge: .bottom, spacing: 0) { footer }

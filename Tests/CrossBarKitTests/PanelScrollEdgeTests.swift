@@ -72,6 +72,31 @@ final class PanelScrollEdgeTests: QuietWindowTestCase {
         }
     }
 
+    /// While the panel grows to the Sessions tab, its page is laid out at the height the panel will have.
+    func testTheBottomBarStaysAtThePanelsEdgeUnderATallerPage() async throws {
+        let barHeight: CGFloat = 30
+        let (window, host) = show(
+            PopoverScrollView { Color.blue.frame(height: 1_000) }
+                .panelBars(opaqueFooter: true) { Color.clear.frame(height: barHeight) } bottom: { Color.green.frame(height: barHeight) }
+                .frame(height: 400)
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                .coordinateSpace(.panel),
+            in: .borderless,
+            size: CGSize(width: 200, height: 200)
+        )
+        let isGreen = { (color: NSColor) in color.greenComponent - max(color.redComponent, color.blueComponent) > 0.2 }
+        for height in [200.0, 300, 400] {
+            window.setContentSize(CGSize(width: 200, height: height))
+            try await Task.sleep(for: .milliseconds(100))
+            let rows = { (y: CGFloat, length: CGFloat) in
+                NSRect(x: 0, y: host.isFlipped ? y : host.bounds.maxY - y - length, width: host.bounds.width, height: length)
+            }
+            let bar = rows(host.bounds.height - barHeight, barHeight)
+            XCTAssertFalse(try showsContent(in: bar, of: host, matching: { !isGreen($0) }), "the bottom bar isn't at the edge of a \(height) pt panel")
+            XCTAssertFalse(try showsContent(in: rows(barHeight, host.bounds.height - 2 * barHeight), of: host, matching: isGreen))
+        }
+    }
+
     func testOpaqueFooterHidesContentWithoutFrost() async throws {
         let barHeight: CGFloat = 30
         let (_, host) = show(

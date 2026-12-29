@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarSessions
 import SwiftUI
 import XCTest
 @testable import CrossBarAccounts
@@ -79,6 +80,138 @@ final class PanelContentHeightTests: QuietWindowTestCase {
         XCTAssertLessThan(settled, .milliseconds(600), "the panel took \(settled) to settle: \(path)")
     }
 
+    /// The Sessions tab's rows are lazy, so a page that grew with the panel would lay them out again for each
+    /// frame, and the panel and the tab thumb would stutter. The page has the tab's full height at once instead.
+    func testThePageKeepsItsHeightWhileThePanelGrowsToTheSessionsTab() async throws {
+        let hosted = try await openWithController(accounts: ["Personal"], sessions: Self.sessions)
+        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+        let start = hosted.panel.frame.height
+
+        // Its height is unknown on the first visit and remembered on the second.
+        for visit in 1...2 {
+            hosted.popover.dashboardTab = .sessions
+            var growing: [(panel: CGFloat, page: NSRect)] = []
+            try await waitUntil {
+                let panel = hosted.panel.frame.height
+                if panel > start + 1 { growing.append((panel, self.page(in: hosted))) }
+                return growing.count > 1 && growing.suffix(20).allSatisfy { $0.panel == panel } && growing.count > 20
+            }
+            let end = hosted.panel.frame.height
+            let during = growing.filter { $0.panel < end - 1 }
+            XCTAssertFalse(during.isEmpty, "visit \(visit): the panel didn't ease to the tab's height")
+            XCTAssertTrue(
+                during.allSatisfy { abs($0.page.height - end) <= 1 && $0.page.minY == 0 },
+                "visit \(visit): the page changed on the way to \(end): \(during)"
+            )
+
+            // Afterwards it follows the panel again.
+            hosted.panel.setContentSize(NSSize(width: PanelMetrics.width, height: end - 40))
+            try await waitUntil { abs(self.page(in: hosted).height - (end - 40)) <= 1 }
+
+            hosted.popover.dashboardTab = .usage
+            try await waitUntil { abs(hosted.panel.frame.height - start) <= 1 && self.fitsContent(hosted) }
+        }
+    }
+
+    /// The first height of the tab's lazy rows is an estimate, which SwiftUI corrects several times in the same frame.
+    func testThePanelFitsAFewSessionsOnTheFirstVisit() async throws {
+        for (accounts, sessions, reduceMotion) in [(1, 4, false), (3, 5, false), (3, 5, true)] {
+            let hosted = try await openWithController(
+                accounts: (1...accounts).map { "Account \($0)" }, sessions: Array(Self.sessions.prefix(sessions)), reduceMotion: reduceMotion
+            )
+            try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+            hosted.popover.dashboardTab = .sessions
+            try await Task.sleep(for: .milliseconds(700))
+            let panel = hosted.panel.frame.height, page = contentHeight(hosted.host) ?? 0
+            XCTAssertEqual(panel, page, accuracy: 1, "\(accounts) accounts, \(sessions) sessions, Reduce Motion \(reduceMotion)")
+            hosted.panel.orderOut(nil)
+        }
+    }
+
+    /// The other tab must not keep the height the page was given for the Sessions tab.
+    func testLeavingTheSessionsTabWhileThePanelGrowsLetsThePageFollowThePanel() async throws {
+        let hosted = try await openWithController(accounts: ["Personal"], sessions: Self.sessions)
+        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+        let start = hosted.panel.frame.height
+        hosted.popover.dashboardTab = .sessions
+        try await waitUntil { hosted.panel.frame.height > start + 20 }
+
+        hosted.popover.dashboardTab = .usage
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(page(in: hosted).height, hosted.host.bounds.height, accuracy: 1)
+        try await waitUntil { abs(hosted.panel.frame.height - start) <= 1 && self.fitsContent(hosted) }
+    }
+
+    /// The footer of the page that is taller than the panel looks as it does once the panel has the page's height.
+    func testTheFooterStaysAtThePanelsEdgeWhileThePanelGrowsToTheSessionsTab() async throws {
+        let hosted = try await openWithController(accounts: ["Personal"], sessions: Self.sessions)
+        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+        let start = hosted.panel.frame.height
+        hosted.popover.dashboardTab = .sessions
+        try await waitUntil { hosted.panel.frame.height > start + 20 }
+        let growing = try footer(of: hosted)
+        let height = hosted.host.bounds.height
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertGreaterThan(hosted.host.bounds.height, height + 20, "the panel had stopped growing")
+        XCTAssertEqual(growing, try footer(of: hosted))
+    }
+
+    /// Going on to the Sessions tab while the panel still shrinks to a shorter one, the panel is taller than the
+    /// Sessions tab for a moment, and the page must fill it.
+    func testThePageFillsAPanelThatIsStillTallerThanTheSessionsTab() async throws {
+        let hosted = try await openWithController(accounts: (1...14).map { "Account \($0)" }, sessions: Array(Self.sessions.prefix(4)))
+        // More accounts than the screen has room for.
+        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty }
+        var heights: [DashboardTab: CGFloat] = [:]
+        for tab in [DashboardTab.models, .sessions, .usage] {
+            hosted.popover.dashboardTab = tab
+            try await Task.sleep(for: .milliseconds(600))
+            heights[tab] = hosted.panel.frame.height
+        }
+        let sessions = try XCTUnwrap(heights[.sessions])
+        XCTAssertGreaterThan(sessions, try XCTUnwrap(heights[.models]) + 1)
+        XCTAssertLessThan(sessions + 60, try XCTUnwrap(heights[.usage]))
+
+        hosted.popover.dashboardTab = .models
+        try await waitUntil { hosted.panel.frame.height < (heights[.usage] ?? 0) - 10 }
+        hosted.popover.dashboardTab = .sessions
+        try await Task.sleep(for: .milliseconds(10))
+        var taller = 0
+        try await waitUntil {
+            let page = self.page(in: hosted), panel = hosted.host.bounds.height
+            if panel > sessions + 1 {
+                taller += 1
+                XCTAssertGreaterThanOrEqual(page.height, panel - 1)
+            }
+            return abs(panel - sessions) <= 1 && self.fitsContent(hosted)
+        }
+        XCTAssertGreaterThan(taller, 0, "the panel was never taller than the Sessions tab")
+    }
+
+    private func page(in hosted: HostedPopover) -> NSRect {
+        hosted.host.layoutSubtreeIfNeeded()
+        return scrollViews(in: hosted.host).first.map { hosted.host.convert($0.bounds, from: $0) } ?? .zero
+    }
+
+    /// The pixels of the footer's right half, which has its Options button. The left half counts down.
+    private func footer(of hosted: HostedPopover) throws -> [NSColor?] {
+        let host = hosted.host
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / host.bounds.width
+        return (Int(CGFloat(rep.pixelsHigh) - 36 * scale)..<rep.pixelsHigh).flatMap { y in
+            (rep.pixelsWide / 2..<rep.pixelsWide).map { rep.colorAt(x: $0, y: y) }
+        }
+    }
+
+    private static let sessions = (0..<40).map {
+        SessionSummary(
+            tool: .codex, sessionID: "session-\($0)", title: "Session \($0)", projectPath: "/Projects/example",
+            lastActivity: Date(timeIntervalSinceNow: -Double($0) * 600), isRunning: false, device: SessionDevice(id: "mini", name: "Example Mac mini")
+        )
+    }
+
     /// A screen switch slides at AppKit's 0.25 s pace and drops the outgoing screen when it ends. The
     /// old spring kept both screens up for about 0.6 s, with a wobble at the end.
     func testAScreenSlideEndsAtTheNavigationPace() async throws {
@@ -108,8 +241,10 @@ final class PanelContentHeightTests: QuietWindowTestCase {
         ((page.documentView?.frame.height ?? 0) + page.contentInsets.top + page.contentInsets.bottom).rounded()
     }
 
-    private func openWithController(accounts: [String]) async throws -> HostedPopover {
-        let hosted = try await hostPopover(accounts: accounts)
+    private func openWithController(
+        accounts: [String], sessions: [SessionSummary] = [], reduceMotion: Bool = false
+    ) async throws -> HostedPopover {
+        let hosted = try await hostPopover(accounts: accounts, sessions: sessions, reduceMotion: reduceMotion)
         let popover = hosted.popover
         let controller = PanelHeightController(
             panel: hosted.panel, defaults: hosted.defaults, currentScreen: { popover.screen }, currentTab: { popover.dashboardTab }
