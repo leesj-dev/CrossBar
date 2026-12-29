@@ -19,7 +19,7 @@ final class SyncPlannerTests: XCTestCase {
         let json = "{\"sessionId\":\"\(id)\",\"cliSessionId\":\"cli-\(id)\",\"lastActivityAt\":\(Int(activity)),"
             + "\"isArchived\":\(archived),\"title\":\"\(title ?? id)\"}"
         let bytes = Data(json.utf8)
-        return SessionRecord(id: id, file: URL(fileURLWithPath: "/dev/null/\(id).json"), bytes: bytes, size: bytes.count,
+        return SessionRecord(id: id, file: URL(fileURLWithPath: "/dev/null/\(id).json"), bytes: bytes,
                              mtimeMs: mtime, lastActivityAt: activity, isArchived: archived)
     }
 
@@ -37,10 +37,10 @@ final class SyncPlannerTests: XCTestCase {
     }
 
     private func create(_ folder: String, _ id: String, from: String, archived: Bool? = nil) -> SyncAction {
-        .create(folder: folder, id: id, from: from, archived: archived)
+        .create(folder: folder, id: id, from: from, patch: RecordPatch(archived: archived))
     }
     private func overwrite(_ folder: String, _ id: String, from: String, archived: Bool? = nil) -> SyncAction {
-        .overwrite(folder: folder, id: id, from: from, archived: archived)
+        .overwrite(folder: folder, id: id, from: from, patch: RecordPatch(archived: archived))
     }
     private func hints(_ plan: SyncPlan) -> [SyncAction] {
         plan.actions.filter { if case .hint = $0 { true } else { false } }
@@ -50,6 +50,73 @@ final class SyncPlannerTests: XCTestCase {
     private func remembered(_ folders: [String: [String]], consensus: [String] = []) -> SyncState {
         SyncState(known: Dictionary(uniqueKeysWithValues: folders.keys.map { ($0, [sid(1)]) }),
                   archive: ArchiveMemory(consensus: consensus, folders: folders))
+    }
+
+    func test_decisionOnlyResolvesShownFolderAndIDs() {
+        let shown = [keyA: [sid(1), sid(2)]]
+        let state = SyncState(known: [keyB: [sid(4)]], held: [keyA: [sid(1), sid(2), sid(3)], keyB: [sid(1)]])
+        let folders = [folder(keyA), folder(keyB)]
+        let deletion = run(folders, state: state, resolution: .delete(shown, askedAt: 5000))
+        XCTAssertEqual(deletion.held, [keyA: [sid(1), sid(3)], keyB: [sid(1), sid(4)]])
+        XCTAssertEqual(deletion.tombstones, [sid(2): 5000])
+        XCTAssertEqual(run(folders, state: state, resolution: .restore(shown)).held, [keyA: [sid(3)], keyB: [sid(1), sid(4)]])
+    }
+
+    func test_deletionWaitingForAnotherFolderDoesNotBringTheSessionBack() {
+        let state = SyncState(known: [keyB: [sid(1)]], held: [keyA: [sid(1)]])
+        let folders = [folder(keyA), folder(keyB), folder(keyC, [rec(sid(1))])]
+        let deletion = run(folders, state: state, resolution: .delete([keyA: [sid(1)]], askedAt: 5000))
+        XCTAssertEqual(deletion.actions, [])
+        XCTAssertEqual(deletion.held, [keyA: [sid(1)], keyB: [sid(1)]])
+    }
+
+    func test_decisionLeavesLaterDisappearancesHeld() {
+        let later = (2...7).map(sid)
+        let state = SyncState(known: [keyB: later], held: [keyA: [sid(1)]])
+        let folders = [folder(keyA), folder(keyB), folder(keyC, ([sid(1)] + later).map { rec($0) })]
+        let deletion = run(folders, state: state, resolution: .delete([keyA: [sid(1)]], askedAt: 5000))
+        XCTAssertEqual(deletion.tombstones, [sid(1): 5000])
+        XCTAssertEqual(deletion.held, [keyB: later])
+        let restore = run(folders, state: state, resolution: .restore([keyA: [sid(1)]]))
+        XCTAssertEqual(restore.held, [keyB: later])
+        XCTAssertFalse(restore.actions.contains { $0.folder == keyB && $0 != create(keyB, sid(1), from: keyC) })
+    }
+
+    func test_sessionTheUserIsAskedAboutIsNotDeletedByAnotherFolder() {
+        let state = SyncState(known: [keyB: [sid(1), sid(2)]], held: [keyA: [sid(1)]])
+        let folders = [folder(keyA), folder(keyB), folder(keyC, [rec(sid(1)), rec(sid(2))])]
+        let plan = run(folders, state: state)
+        XCTAssertEqual(plan.held, [keyA: [sid(1)], keyB: [sid(1)]])
+        XCTAssertEqual(plan.tombstones, [sid(2): 5000])
+        XCTAssertEqual(plan.actions, [.trash(folder: keyC, id: sid(2))])
+    }
+
+    func test_sessionHeldInOneFolderIsNotDeletedByAnotherInTheSamePass() {
+        let many = (1...6).map(sid)
+        // The folder that was reset comes after the one that only lost a session, and before it.
+        for (reset, other) in [(keyB, keyA), (keyA, keyB)] {
+            let state = SyncState(known: [reset: many, other: [sid(1)]])
+            let plan = run([folder(keyA), folder(keyB), folder(keyC, many.map { rec($0) })], state: state)
+            XCTAssertEqual(plan.held, [reset: many, other: [sid(1)]])
+            XCTAssertEqual(plan.tombstones, [:])
+            XCTAssertFalse(plan.actions.contains { if case .trash = $0 { true } else { false } })
+        }
+    }
+
+    func test_sessionThatCameBackIsNotDeletedByAnOldAnswer() {
+        let state = SyncState(known: [keyA: []], held: [keyA: [sid(1), sid(2)]])
+        let folders = [folder(keyA, [rec(sid(1))]), folder(keyB, [rec(sid(1)), rec(sid(2))])]
+        XCTAssertEqual(run(folders, state: state).held, [keyA: [sid(2)]])
+        let deletion = run(folders, state: state, resolution: .delete([keyA: [sid(1), sid(2)]], askedAt: 5000))
+        XCTAssertEqual(deletion.tombstones, [sid(2): 5000])
+    }
+
+    func test_sessionChangedAfterTheQuestionIsKept() {
+        let state = SyncState(held: [keyA: [sid(1), sid(2)]])
+        let folders = [folder(keyA), folder(keyB, [rec(sid(1), mtime: 4500), rec(sid(2), mtime: 3500)])]
+        let deletion = run(folders, state: state, resolution: .delete([keyA: [sid(1), sid(2)]], askedAt: 4000))
+        XCTAssertEqual(deletion.tombstones, [sid(2): 4000])
+        XCTAssertFalse(deletion.actions.contains(.trash(folder: keyB, id: sid(1))))
     }
 
     func test_missingSessionIsCreatedFromWinner() {
@@ -152,7 +219,7 @@ final class SyncPlannerTests: XCTestCase {
 
     func test_resolvingHeldAsDeleteTombstonesAndTrashes() {
         let r = run([folder(keyA), folder(keyB, [rec(sid(1))])], state: SyncState(held: [keyA: [sid(1)]]),
-                    resolution: .delete)
+                    resolution: .delete([keyA: [sid(1)]], askedAt: 5000))
         XCTAssertEqual(r.held, [:])
         XCTAssertEqual(r.tombstones, [sid(1): 5000])
         XCTAssertEqual(r.actions, [.trash(folder: keyB, id: sid(1))])
@@ -160,7 +227,7 @@ final class SyncPlannerTests: XCTestCase {
 
     func test_resolvingHeldAsRestoreRecreatesThem() {
         let r = run([folder(keyA), folder(keyB, [rec(sid(1))])], state: SyncState(held: [keyA: [sid(1)]]),
-                    resolution: .restore)
+                    resolution: .restore([keyA: [sid(1)]]))
         XCTAssertEqual(r.held, [:])
         XCTAssertEqual(r.actions, [create(keyA, sid(1), from: keyB)])
     }
@@ -250,8 +317,8 @@ final class SyncPlannerTests: XCTestCase {
                     state: remembered([keyA: [], keyB: [], keyC: []]))
         XCTAssertEqual(r.actions, [
             overwrite(keyA, sid(1), from: keyB, archived: true),
-            overwrite(keyB, sid(1), from: keyB, archived: true),
-            overwrite(keyC, sid(1), from: keyB, archived: true)
+            overwrite(keyC, sid(1), from: keyB, archived: true),
+            overwrite(keyB, sid(1), from: keyB, archived: true)
         ])
     }
 
@@ -267,8 +334,8 @@ final class SyncPlannerTests: XCTestCase {
                      folder(keyC)])
         XCTAssertEqual(r.archived, [sid(1)])
         XCTAssertEqual(r.actions, [
-            overwrite(keyA, sid(1), from: keyA, archived: true),
-            create(keyC, sid(1), from: keyA, archived: true)
+            create(keyC, sid(1), from: keyA, archived: true),
+            overwrite(keyA, sid(1), from: keyA, archived: true)
         ])
     }
 
@@ -292,7 +359,7 @@ final class SyncPlannerTests: XCTestCase {
     func test_malformedWinnerSkipsItsWritesWithANote() {
         let malformed = Data(#"{"sessionId":"x","isArchived":{"a":1}}"#.utf8)
         let bad = SessionRecord(id: sid(1), file: URL(fileURLWithPath: "/dev/null/\(sid(1)).json"), bytes: malformed,
-                                size: malformed.count, mtimeMs: 9000, lastActivityAt: 1000, isArchived: false)
+                                mtimeMs: 9000, lastActivityAt: 1000, isArchived: false)
         let r = run([folder(keyA, [rec(sid(1), archived: true, mtime: 1000)]), folder(keyB, [bad])],
                     state: remembered([keyA: [], keyB: []]))
         XCTAssertEqual(r.actions, [])
@@ -313,5 +380,13 @@ final class SyncPlannerTests: XCTestCase {
     func test_plannerIsDeterministicWhateverTheFolderOrder() {
         let a = [folder(keyA, [rec(sid(1))]), folder(keyB), folder(keyC)]
         XCTAssertEqual(run(a), run(a.reversed()))
+    }
+}
+
+extension SessionRecord {
+    fileprivate init(id: String, file: URL, bytes: Data, mtimeMs: Double, lastActivityAt: Double, isArchived: Bool,
+                     waitingSince: Double? = nil) {
+        self.init(id: id, path: file.path, digest256: .of(bytes), contents: bytes, signature: .init(stat()),
+                  mtimeMs: mtimeMs, lastActivityAt: lastActivityAt, isArchived: isArchived, waitingSince: waitingSince)
     }
 }

@@ -76,19 +76,19 @@ public final class MainMacLink {
 
     public struct Timing: Sendable {
         /// An answer to a request for news takes 25 seconds when there are none.
-        var news: TimeInterval = 40
+        var news = TimeInterval(MacTiming.online)
         var request: TimeInterval = 15
         /// A month of costs on a slow connection.
-        var report: TimeInterval = 60
+        var report = TimeInterval(MacTiming.report)
         var retries: [Duration] = [1, 2, 5, 10, 30].map { .seconds($0) }
         /// Between tries to leave a hub that has moved.
         var leaving: [Duration] = [1, 2, 5, 10, 30, 60, 300].map { .seconds($0) }
         /// Between tries when only the user can change something.
         var look: Duration = .seconds(60)
         /// How long a result is worth sending. The main Mac waits 3 minutes for one.
-        var result: Duration = .seconds(180)
+        var result: Duration = .seconds(MacTiming.change)
         /// How long an approved request may take to begin here.
-        var begin = 30
+        var begin = MacTiming.request
 
         public init() {}
 
@@ -126,6 +126,9 @@ public final class MainMacLink {
     private let timing: Timing
     private let log: @Sendable (String) -> Void
 
+    private var isStopped = false
+    /// The main Mac refused a report as another version's. The news doesn't say so.
+    private var isOtherVersion = false
     private var listening: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var report = MacReport()
@@ -133,6 +136,7 @@ public final class MainMacLink {
     private var usage: LinkUsage?
     private var sessions: LinkSessions?
     private var asking: Task<Void, Never>?
+    private var askingSessions: Task<Void, Never>?
     /// The revisions that the news spoke of. An older CrossBar on the main Mac has none for sessions.
     private var wantedUsage = ""
     private var wantedSessions: String?
@@ -166,19 +170,7 @@ public final class MainMacLink {
     public static func connect(
         _ invitation: MainMacInvitation, macID: UUID, macName: String, namedAt: Int = 0, transport: any MacTransport = MacURLSession()
     ) async throws -> MainMac {
-        struct Body: Encodable {
-            struct Mac: Encodable { var id, name: String }
-            var `protocol` = LinkProtocol.version
-            var code: String
-            var mac: Mac
-            var named_at: Int?
-        }
-        struct Paired: Decodable {
-            struct Mac: Decodable { var id, name: String }
-            var token: String
-            var mac: Mac
-        }
-        let body = Body(code: invitation.code, mac: .init(id: macID.uuidString.lowercased(), name: macName), named_at: namedAt > 0 ? namedAt : nil)
+        let body = MacAPI.Pair(code: invitation.code, mac: .init(id: macID.uuidString.lowercased(), name: macName), named_at: namedAt > 0 ? namedAt : nil)
         let request = try Self.request("POST", invitation.origin, "/pair", body: JSONEncoder().encode(body), timeout: 15)
         let answer: (status: Int, body: Data)
         do {
@@ -186,8 +178,8 @@ public final class MainMacLink {
         } catch {
             throw MainMacError("Can't reach that Mac. Make sure CrossBar is open on it and both Macs use Tailscale.")
         }
-        guard answer.status == 200, let paired = try? JSONDecoder().decode(Paired.self, from: answer.body) else {
-            throw MainMacError(Refusal(answer.body)?.error ?? "CrossBar can't read that Mac's answer. Update CrossBar on both Macs.")
+        guard answer.status == 200, let paired = try? JSONDecoder().decode(MacAPI.Paired.self, from: answer.body) else {
+            throw MainMacError(MacAPI.Refusal(answer.body)?.error ?? "CrossBar can't read that Mac's answer. Update CrossBar on both Macs.")
         }
         return MainMac(origin: invitation.origin, id: paired.mac.id, name: paired.mac.name, token: paired.token)
     }
@@ -198,9 +190,11 @@ public final class MainMacLink {
     }
 
     public func stop() {
+        isStopped = true
         listening?.cancel()
         sending?.cancel()
         asking?.cancel()
+        askingSessions?.cancel()
         naps.forEach { $0.cancel() }
     }
 
@@ -243,7 +237,7 @@ public final class MainMacLink {
             Task { await ask(id, wish) }
             return
         case .hello, .publish, .pairStart, .pairCancel, .deviceRole, .deviceRemove, .started, .rename,
-             .moveHub, .followed, .takeOver, .takePage, .stopTakingOver: return
+             .moveHub, .followed: return
         }
         deliver()
     }
@@ -257,7 +251,7 @@ public final class MainMacLink {
     }
 
     /// Nothing more comes from this hub.
-    private var isOver: Bool { status == .removed || status == .moved }
+    private var isOver: Bool { isStopped || status == .removed || status == .moved }
 
     // MARK: Asking the hub
 
@@ -272,8 +266,8 @@ public final class MainMacLink {
             throw MainMacError("Can't reach \(main.name). Make sure CrossBar is open on it and both Macs use Tailscale.")
         }
         guard answer.status == 200 else {
-            let refusal = Refusal(answer.body)
-            throw MainMacError(refusal?.code == "unknown_path"
+            let refusal = MacAPI.Refusal(answer.body)
+            throw MainMacError(refusal?.code == MacCode.unknownPath
                 ? "Update CrossBar on \(main.name) first."
                 : refusal?.error ?? "\(main.name) didn't accept this.")
         }
@@ -282,22 +276,18 @@ public final class MainMacLink {
 
     /// A link that connects one more Mac to the hub.
     public func invite() async throws -> (link: String, expiresAt: Int) {
-        struct Invitation: Decodable {
-            var code: String
-            var expires_at: Int
-        }
         let body = try await demand("POST", "/invite", body: Nothing())
-        guard let invitation = try? JSONDecoder().decode(Invitation.self, from: body) else { throw MainMacError("Update CrossBar on both Macs.") }
+        guard let invitation = try? JSONDecoder().decode(MacAPI.Invitation.self, from: body) else { throw MainMacError("Update CrossBar on both Macs.") }
         return ("\(main.origin)/#\(invitation.code)", invitation.expires_at)
     }
 
     public func cancelInvitation() async { _ = try? await send("DELETE", "/invite", timeout: timing.request) }
 
     public func rename(mac: String, _ name: String) async throws {
-        _ = try await demand("PUT", "/name", body: ["mac": mac, "name": name])
+        _ = try await demand("PUT", "/name", body: MacAPI.Rename(mac: mac, name: name))
     }
 
-    public func moveHub(to mac: String) async throws { _ = try await demand("PUT", "/hub", body: ["mac": mac]) }
+    public func moveHub(to mac: String) async throws { _ = try await demand("PUT", "/hub", body: MacAPI.Move(mac: mac)) }
 
     // MARK: Becoming the hub
 
@@ -315,7 +305,7 @@ public final class MainMacLink {
         }
         let answer = try await send("GET", "/hub/archive?after=\(after)" + (since.map { "&since=\($0)" } ?? ""), timeout: timing.report)
         guard answer.status == 200, let head = try? JSONDecoder().decode(Head.self, from: answer.body) else {
-            throw MainMacError(Refusal(answer.body)?.error ?? "\(main.name) didn't send its history.")
+            throw MainMacError(MacAPI.Refusal(answer.body)?.error ?? "\(main.name) didn't send its history.")
         }
         return ArchivePage(content: answer.body, servesPhone: head.phone, next: head.next)
     }
@@ -323,15 +313,15 @@ public final class MainMacLink {
     /// Makes this Mac the hub. Throws a `MainMacError` when the hub refuses; after any other error nobody knows
     /// whether it agreed.
     public func handOver(origin: String, token: String) async throws {
-        let answer = try await send("POST", "/hub/hand-over", body: ["origin": origin, "token": token], timeout: timing.request)
+        let answer = try await send("POST", "/hub/hand-over", body: MacAPI.Offer(origin: origin, token: token), timeout: timing.request)
         guard answer.status == 200 else {
-            guard let refusal = Refusal(answer.body), answer.status < 500 else { throw URLError(.badServerResponse) }
+            guard let refusal = MacAPI.Refusal(answer.body), answer.status < 500 else { throw URLError(.badServerResponse) }
             throw MainMacError(refusal.error)
         }
     }
 
     public func giveUp(_ message: String) async {
-        _ = try? await send("POST", "/hub/give-up", body: ["message": message], timeout: timing.request)
+        _ = try? await send("POST", "/hub/give-up", body: MacAPI.GiveUp(message: message), timeout: timing.request)
     }
 
     private func deliver() {
@@ -345,6 +335,8 @@ public final class MainMacLink {
     /// Reports go before results, so everyone has the new state when they read that a request is done.
     private func empty() async {
         var failures = 0
+        // A piece of usage that never arrives in time must not keep the sessions back.
+        var isSessionsTurn = false
         while !Task.isCancelled, !isOver {
             results.removeAll { $0.until < .now }
             let isDelivered: Bool
@@ -356,10 +348,12 @@ public final class MainMacLink {
             } else if let next = results.first {
                 isDelivered = await deliver(next.result, of: next.id)
                 if isDelivered { results.removeFirst() }
+            } else if sessions != nil, wantedSessions != nil, isSessionsTurn || usage == nil {
+                isDelivered = await deliver(\.sessions, to: "/sessions")
+                isSessionsTurn = false
             } else if usage != nil {
                 isDelivered = await deliver(\.usage, to: "/usage")
-            } else if sessions != nil, wantedSessions != nil {
-                isDelivered = await deliver(\.sessions, to: "/sessions")
+                isSessionsTurn = !isDelivered
             } else {
                 return
             }
@@ -373,11 +367,12 @@ public final class MainMacLink {
         guard let answer = try? await send("PUT", "/state", body: message, timeout: timing.report)
         else { return false }
         if answer.status == 200 {
-            // The news said nothing about the version.
-            if status == .otherVersion { update(.connected) }
+            if isOtherVersion { (isOtherVersion, status) = (false, .connected); didChange() }
             return true
         }
-        return isRefusedForGood(answer)
+        let isForGood = isRefusedForGood(answer)
+        isOtherVersion = status == .otherVersion
+        return isForGood
     }
 
     /// Sends the first piece of it. The rest waits for its next turn, and so does the piece if it didn't arrive.
@@ -399,21 +394,24 @@ public final class MainMacLink {
 
     private func deliver(_ result: LinkResult, of id: String) async -> Bool {
         guard let answer = try? await send("POST", "/requests/\(id)", body: result, timeout: timing.request) else { return false }
-        return answer.status < 500
+        return answer.status < 500 && answer.status != 408
     }
 
     private func ask(_ id: String, _ wish: LinkWish) async {
+        // Also after this Mac was removed: the refusal is the answer.
+        guard !isStopped else { return }
         note(LinkChange(id: id, state: .waiting))
+        guard !isStopped else { return }
         let answer = try? await send("PUT", "/changes/\(id)", body: wish, timeout: timing.request)
         // The news can have been faster, and it knows more.
-        guard macs.changes.first(where: { $0.id == id })?.state == .waiting else { return }
+        guard !isStopped, macs.changes.first(where: { $0.id == id })?.state == .waiting else { return }
         guard let answer else {
             guard !listed.contains(id) else { return }
             // It may still have arrived, and then the news will say so.
             return note(LinkChange(id: id, state: .unknown, message: "Can't reach \(main.name). Check which account is in use."))
         }
         if let change = try? JSONDecoder().decode(LinkChange.self, from: answer.body) { return note(change) }
-        note(LinkChange(id: id, state: .failed, message: Refusal(answer.body)?.error ?? "\(main.name) didn't accept this change."))
+        note(LinkChange(id: id, state: .failed, message: MacAPI.Refusal(answer.body)?.error ?? "\(main.name) didn't accept this change."))
     }
 
     private func note(_ change: LinkChange) {
@@ -432,12 +430,12 @@ public final class MainMacLink {
             let question = Task { [version, timing] in try? await send("GET", "/updates?after=\(version)", timeout: timing.news) }
             self.question = question
             let answer = await withTaskCancellationHandler { await question.value } onCancel: { question.cancel() }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !isOver else { return }
             if question.isCancelled { continue }
             switch answer?.status {
             case 204:
                 failures = 0
-                update(.connected)
+                update(isOtherVersion ? .otherVersion : .connected)
             case 200:
                 guard let news = (answer?.body).flatMap({ try? JSONDecoder().decode(MainMacNews.self, from: $0) }) else {
                     update(.otherVersion)
@@ -468,7 +466,7 @@ public final class MainMacLink {
         listed = known
         isCurrent = news.own != nil
         update(macs: next)
-        update(.connected)
+        update(isOtherVersion ? .otherVersion : .connected)
         if let own = news.own, own.namedAt > name.namedAt {
             name = own
             onName(own)
@@ -480,8 +478,9 @@ public final class MainMacLink {
             deliver()
         }
         (wantedUsage, wantedSessions) = (news.usage, news.sessions)
-        if isBehind { askForNews() }
-        onSessionsWanted(news.sessionsWanted)
+        askForNews()
+        // Earlier hubs omit the count or send zero until somebody asks for more.
+        onSessionsWanted(max(LinkSession.first, news.sessionsWanted))
         // They wait until the main Mac is known to take them.
         if sessions != nil { deliver() }
         for waiting in news.requests where !approved.contains(waiting.id) && !beginning.contains(waiting.id) {
@@ -489,34 +488,33 @@ public final class MainMacLink {
         }
     }
 
-    private var isBehind: Bool {
-        wantedUsage != known.usage.revision || wantedSessions.map { $0 != known.sessions.revision } ?? false
-    }
-
+    /// A refused usage update must not hold up the sessions, or the other way around.
     private func askForNews() {
-        guard asking == nil else { return }
-        asking = Task { [weak self] in
-            await self?.followNews()
-            self?.asking = nil
+        if asking == nil, wantedUsage != known.usage.revision {
+            asking = Task { [weak self] in
+                guard let self else { return }
+                defer { asking = nil }
+                while wantedUsage != known.usage.revision {
+                    let wanted = wantedUsage
+                    guard let next = await news("/usage", after: known.usage) else { return }
+                    known.usage = next
+                    knownDidChange()
+                    // The answer may already be newer than what was asked for.
+                    if wanted == wantedUsage { return }
+                }
+            }
         }
-    }
-
-    /// Asks until the main Mac has nothing more, and again if there was other news meanwhile.
-    private func followNews() async {
-        while !Task.isCancelled, !isOver, isBehind {
-            let (usage, sessions) = (wantedUsage, wantedSessions)
-            if usage != known.usage.revision {
-                guard let next = await news("/usage", after: known.usage) else { return }
-                known.usage = next
-                knownDidChange()
+        if askingSessions == nil, let wantedSessions, wantedSessions != known.sessions.revision {
+            askingSessions = Task { [weak self] in
+                guard let self else { return }
+                defer { askingSessions = nil }
+                while let wanted = self.wantedSessions, wanted != known.sessions.revision {
+                    guard let next = await news("/sessions", after: known.sessions) else { return }
+                    known.sessions = next
+                    knownDidChange()
+                    if wanted == self.wantedSessions { return }
+                }
             }
-            if let sessions, sessions != known.sessions.revision {
-                guard let next = await news("/sessions", after: known.sessions) else { return }
-                known.sessions = next
-                knownDidChange()
-            }
-            // The answers can be newer than what was asked for, and then the news of them is on its way.
-            if (usage, sessions) == (wantedUsage, wantedSessions) { return }
         }
     }
 
@@ -526,12 +524,20 @@ public final class MainMacLink {
         var failures = 0
         while !Task.isCancelled, !isOver {
             let answer = try? await send("GET", "\(path)?after=\(next.revision)", timeout: timing.report)
-            guard !Task.isCancelled else { return nil }
+            guard !Task.isCancelled, !isOver else { return nil }
             guard answer?.status == 200,
                   let news = (answer?.body).flatMap({ try? JSONDecoder().decode(LinkDaysNews<Part>.self, from: $0) })
             else {
-                failures += 1
-                await nap(timing.retry(failures))
+                if let answer, answer.status == 200 || (400..<500).contains(answer.status) {
+                    // Anything else says nothing about the connection, which the other news keep.
+                    if [MacCode.notPaired, MacCode.macsOff, MacCode.moved].contains(MacAPI.Refusal(answer.body)?.code) { refused(answer) }
+                    guard !isOver else { return nil }
+                    log("\(path) can't be read (\(answer.status))")
+                    await nap(timing.look)
+                } else {
+                    failures += 1
+                    await nap(timing.retry(failures))
+                }
                 continue
             }
             failures = 0
@@ -543,16 +549,17 @@ public final class MainMacLink {
 
     /// Nothing runs before the main Mac has agreed, which it does once and in time.
     private func begin(_ waiting: LinkWaiting) async {
-        struct Started: Encodable { var status = "started" }
-        guard waiting.kind != nil else { return }
+        guard !isOver, waiting.kind != nil else { return }
         beginning.insert(waiting.id)
         defer { beginning.remove(waiting.id) }
         var answer: (status: Int, body: Data)?
         for attempt in 0..<3 where answer == nil && !Task.isCancelled {
             if attempt > 0 { await nap(timing.retry(1)) }
-            answer = try? await send("POST", "/requests/\(waiting.id)", body: Started(), timeout: timing.request)
+            guard !isOver else { return }
+            answer = try? await send("POST", "/requests/\(waiting.id)", body: MacAPI.Progress.started, timeout: timing.request)
+            if answer?.status == 408 { answer = nil }
         }
-        guard answer?.status == 200, !Task.isCancelled,
+        guard answer?.status == 200, !Task.isCancelled, !isOver,
               let request = waiting.request(expiresAt: Int(Date().timeIntervalSince1970) + timing.begin)
         else { return log("a request was not approved") }
         approved.insert(waiting.id)
@@ -561,35 +568,22 @@ public final class MainMacLink {
 
     // MARK: Requests
 
-    /// What the main Mac says when it does nothing.
-    private struct Refusal: Decodable {
-        struct Hub: Decodable { var id, name, origin: String }
-        var code: String
-        var error: String
-        /// With `moved`.
-        var hub: Hub?
-        init?(_ body: Data) {
-            guard let refusal = try? JSONDecoder().decode(Refusal.self, from: body) else { return nil }
-            self = refusal
-        }
-    }
-
     private func refused(_ answer: (status: Int, body: Data)) {
-        let refusal = Refusal(answer.body)
-        if refusal?.code == "moved", let hub = refusal?.hub, MainMacInvitation("\(hub.origin)/#x") != nil {
+        let refusal = MacAPI.Refusal(answer.body)
+        if refusal?.code == MacCode.moved, let hub = refusal?.hub, MainMacInvitation("\(hub.origin)/#x") != nil {
             guard !isOver else { return }
             update(.moved)
             return onMoved(MainMac(origin: hub.origin, id: hub.id, name: hub.name, token: main.token))
         }
         let next: Status = switch refusal?.code {
-        case "not_paired": .removed
-        case "macs_off": .off
+        case MacCode.notPaired: .removed
+        case MacCode.macsOff: .off
         // An API of another version is at another path.
-        case "other_version", "unknown_path", "method_not_allowed": .otherVersion
+        case MacCode.otherVersion, MacCode.unknownPath, MacCode.methodNotAllowed: .otherVersion
         default: .unreachable
         }
         // One report that isn't accepted says nothing about the connection.
-        if next == .unreachable, answer.status == 400 || answer.status == 413 { return log("a report was refused (\(answer.status))") }
+        if next == .unreachable, [400, 408, 413].contains(answer.status) { return log("a report was refused (\(answer.status))") }
         update(next)
     }
 

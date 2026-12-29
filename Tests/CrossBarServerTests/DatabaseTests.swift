@@ -43,6 +43,20 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(try version(database.connection), Database.migrations.count)
     }
 
+    func testVersionFourRegistrationsCountAsLocal() throws {
+        let connection = try SQLite(path: ":memory:")
+        for migration in Database.migrations.prefix(4) { try connection.script(migration) }
+        try connection.script("""
+        PRAGMA user_version = 4;
+        INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at)
+        VALUES ('device', 'Book', X'0102', 'mac', 'book', 1, 2);
+        """)
+        let database = try Database(connection)
+        let device = try XCTUnwrap(database.device(tokenHash: Data([1, 2])))
+        XCTAssertTrue(device.came)
+        XCTAssertEqual(device.mac, "book")
+    }
+
     func testTheReadingsOfTheFirstVersionAreKept() throws {
         let connection = try SQLite(path: ":memory:")
         try connection.script(Database.migrations[0])

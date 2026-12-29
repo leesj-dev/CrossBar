@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarLink
 import Foundation
 import os
@@ -8,7 +9,7 @@ struct MainMacStorage {
     static let key = "crossbar.link.mainMac"
     static let service = "io.github.leesj-dev.crossbar.main-mac"
 
-    private struct Saved: Codable {
+    struct Saved: Codable, Sendable {
         var origin: String
         var id: UUID
         var name: String
@@ -32,12 +33,13 @@ struct MainMacStorage {
             delete: { id in tokens.withLock { $0[id] = nil } })
     }
 
-    private var saved: Saved? { defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } }
+    var saved: Saved? { defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } }
 
     /// With an empty token when the Keychain has none: the main Mac refuses it, and the user connects again.
-    func read() -> MainMac? {
-        guard let saved else { return nil }
-        let token = (try? load(saved.id)).flatMap { $0 }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+    @MainActor
+    func read(_ saved: Saved) async throws -> MainMac {
+        let data = try await Task.detached { [load] in try load(saved.id) }.value
+        let token = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
         return MainMac(origin: saved.origin, id: saved.id.uuidString.lowercased(), name: saved.name, token: token)
     }
 

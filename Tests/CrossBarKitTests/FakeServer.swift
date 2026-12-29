@@ -1,6 +1,8 @@
+import CrossBarLinkLines
 import CrossBarServer
 import Foundation
 import os
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 @testable import CrossBarLink
 
@@ -46,6 +48,43 @@ final class FakeServer: ServerRun {
     }
 
     func send(_ message: LinkMessage) { state.withLock { $0.sent.append(message) } }
+
+    struct Move {
+        var starts = 0
+        var pages: [String?] = []
+        var stops = 0
+        var failures = 0
+    }
+
+    let move = OSAllocatedUnfairLock(initialState: Move())
+    private let step = AsyncStream<Void>.makeStream()
+    func proceed() { step.continuation.yield(()) }
+    var progress: Move { move.withLock { $0 } }
+
+    func beginTakingOver(id: String, name: String) async throws -> String {
+        move.withLock { $0.starts += 1 }
+        var iterator = step.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        try Task.checkCancellation()
+        return "token"
+    }
+
+    func takePage(_ page: Data, firstFrom hub: String?) async throws {
+        move.withLock { $0.pages.append(hub) }
+        var iterator = step.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        try Task.checkCancellation()
+    }
+
+    func stopTakingOver() async throws {
+        try move.withLock {
+            $0.stops += 1
+            if $0.failures > 0 {
+                $0.failures -= 1
+                throw URLError(.cannotWriteToFile)
+            }
+        }
+    }
 
     func stop() async { end() }
 }

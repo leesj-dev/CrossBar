@@ -63,6 +63,53 @@ final class ClaudeCodeSeatTests: XCTestCase {
 
     // MARK: State
 
+    func test_missingAndUnreadableSessions() async throws {
+        try await signInBoth()
+        let missing = await seat().plan(keyA)
+        XCTAssertTrue(missing.canChange)
+        try write(Data(), to: sessionsURL)
+        let unreadable = await seat().plan(keyA)
+        XCTAssertNotNil(unreadable.refusal)
+        await assertRefused(try await seat().change(to: keyA, ending: .none))
+    }
+
+    func test_aBrokenSessionsLinkIsNotAnAbsentFolder() async throws {
+        try await signInBoth()
+        try FileManager.default.createDirectory(at: sessionsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: sessionsURL, withDestinationURL: home.url.appendingPathComponent("missing"))
+        await assertRefused(try await seat().change(to: keyA, ending: .none))
+    }
+
+    func test_configLinkAndModeAreKept() async throws {
+        try await signInBoth()
+        let target = home.url.appendingPathComponent("settings")
+        try FileManager.default.moveItem(at: configURL, to: target)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: target.path)
+        try FileManager.default.createSymbolicLink(atPath: configURL.path, withDestinationPath: "settings")
+        _ = try await seat().change(to: keyA, ending: .none)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: configURL.path), "settings")
+        XCTAssertEqual(try Data(contentsOf: target), try Data(contentsOf: configURL))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? Int, 0o640)
+    }
+
+    func test_concurrentConfigChangeIsKept() async throws {
+        try await signInBoth()
+        let url = configURL
+        let changed = json(["oauthAccount": ["accountUuid": "other"], "theme": "light"])
+        let watched = WatchedItem(wrapped: item) { try? changed.write(to: url) }
+        let controller = home.controller(seat(item: watched))
+        await assertRefused(try await controller.change(.claudeCode, to: keyA, ending: .none))
+        XCTAssertEqual(try Data(contentsOf: url), changed)
+        let failures = await controller.capture()
+        XCTAssertNotNil(failures[.claudeCode])
+        XCTAssertEqual(try Data(contentsOf: url), changed)
+        let problems = await home.controller(seat()).recover()
+        XCTAssertNotNil(problems[.claudeCode])
+        XCTAssertNotNil(try home.journal.entry(.claudeCode))
+        XCTAssertEqual(try Data(contentsOf: url), changed)
+        XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
+    }
+
     func test_stateNamesTheAccountAndOffersIt() async throws {
         try signIn("acct-a", "org-a", refresh: "a1")
 
@@ -125,7 +172,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         // Claude Code renews B's tokens after CrossBar last saw them.
         try signIn("acct-b", "org-b", refresh: "b2")
 
-        let state = try await seat().change(to: keyA)
+        let state = try await seat().change(to: keyA, ending: .none)
 
         XCTAssertEqual(state.current, [keyA])
         XCTAssertEqual(oauth["refreshToken"] as? String, "a1")
@@ -133,7 +180,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         XCTAssertEqual((config["oauthAccount"] as? [String: Any])?["emailAddress"] as? String, "acct-a@example.com")
         XCTAssertEqual(config["theme"] as? String, "dark")
 
-        _ = try await seat().change(to: keyB)
+        _ = try await seat().change(to: keyB, ending: .none)
         XCTAssertEqual(oauth["refreshToken"] as? String, "b2")
     }
 
@@ -145,7 +192,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let plan = await refusing.plan(keyA)
         XCTAssertTrue(plan.isCurrent)
         XCTAssertNil(plan.refusal)
-        _ = try await refusing.change(to: keyA)
+        _ = try await refusing.change(to: keyA, ending: .none)
 
         XCTAssertEqual(try item.read(), before)
         XCTAssertNotNil(store.load(.claudeCode, keyA))
@@ -157,7 +204,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
 
         let plan = await seat().plan(unknown)
         XCTAssertEqual(plan.refusal, "You haven't signed in to this account.")
-        await assertRefused(try await seat().change(to: unknown), "You haven't signed in to this account.")
+        await assertRefused(try await seat().change(to: unknown, ending: .none), "You haven't signed in to this account.")
         XCTAssertEqual(oauth["accountUuid"] as? String, "acct-a")
     }
 
@@ -165,7 +212,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try await signInBoth()
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.refuses])).change(to: keyA), "Keychain")
+            try await seat(item: FaultyItem(item, [.refuses])).change(to: keyA, ending: .none), "Keychain")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual((config["oauthAccount"] as? [String: Any])?["accountUuid"] as? String, "acct-b")
@@ -180,7 +227,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: home.url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: home.url.path) }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "couldn't be updated")
+        let error = await assertRefused(try await seat().change(to: keyA, ending: .none), "couldn't be updated")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
@@ -192,11 +239,35 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let other = json(["claudeAiOauth": claudeOAuth(account: "acct-x", org: "org-x", refresh: "x")])
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(other)])).change(to: keyA), "Claude Code's sign-in couldn't be updated.")
+            try await seat(item: FaultyItem(item, [.stores(other)])).change(to: keyA, ending: .none), "Claude Code's sign-in couldn't be updated.")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(try item.read(), before)
         XCTAssertEqual((config["oauthAccount"] as? [String: Any])?["accountUuid"] as? String, "acct-b")
+    }
+
+    func test_aKeychainThatStopsAnsweringLeavesTheChangeInTheJournal() async throws {
+        try await signInBoth()
+        try write(try XCTUnwrap(item.read()), to: home.url.appendingPathComponent("item"))
+        // Prints the item until the first write, and answers nothing from then on.
+        let tool = home.url.appendingPathComponent("security")
+        try write(Data("""
+        #!/bin/sh
+        here=$(dirname "$0")
+        [ -f "$here/stuck" ] && exec sleep 5
+        [ "$1" = "-i" ] && { : > "$here/stuck"; exec sleep 5; }
+        cat "$here/item"
+        """.utf8), to: tool)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        // Long enough for the reads before that, also on a busy Mac.
+        let silent = SecurityCommandItem(
+            app: .claudeCode, service: "test-service", account: "test", tool: tool.path, limit: .seconds(2))
+
+        let error = await assertRefused(
+            try await home.controller(seat(item: silent)).change(.claudeCode, to: keyA, ending: .none))
+
+        XCTAssertEqual(error?.leftChanged, true)
+        XCTAssertEqual(try home.journal.entry(.claudeCode)?.phase, .notPutBack)
     }
 
     func test_aFailedRestoreSaysSo() async throws {
@@ -204,7 +275,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let other = json(["claudeAiOauth": claudeOAuth(account: "acct-x", org: "org-x", refresh: "x")])
 
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA),
+            try await seat(item: FaultyItem(item, [.stores(other), .refuses])).change(to: keyA, ending: .none),
             "The previous sign-in couldn't be restored. Sign in to Claude CLI again.")
 
         XCTAssertEqual(error?.leftChanged, true)
@@ -215,7 +286,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try await signInBoth()
         let renewed = json(["claudeAiOauth": claudeOAuth(account: "acct-b", org: "org-b", refresh: "b2")])
 
-        let error = await assertRefused(try await seat(item: FaultyItem(item, [.stores(renewed)])).change(to: keyA))
+        let error = await assertRefused(try await seat(item: FaultyItem(item, [.stores(renewed)])).change(to: keyA, ending: .none))
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(oauth["refreshToken"] as? String, "b2")
@@ -224,19 +295,48 @@ final class ClaudeCodeSeatTests: XCTestCase {
         XCTAssertEqual((config["oauthAccount"] as? [String: Any])?["accountUuid"] as? String, "acct-b")
     }
 
+    func test_anItemThatCannotBeReadIsNotReplacedByOlderTokens() async throws {
+        try await signInBoth()
+        let renewed = json(["claudeAiOauth": claudeOAuth(account: "acct-b", org: "org-b", refresh: "b2")])
+        let unread = UnreadItem(wrapped: item, renewed: renewed)
+
+        let error = await assertRefused(try await seat(item: unread).change(to: keyA, ending: .none))
+
+        XCTAssertEqual(error?.leftChanged, true)
+        XCTAssertEqual(oauth["refreshToken"] as? String, "b2")
+    }
+
+    /// The daemon renews the old account's tokens right after the write, and the next two reads fail.
+    private final class UnreadItem: LoginItem, @unchecked Sendable {
+        let wrapped: any LoginItem, renewed: Data
+        private var failures = 0
+
+        init(wrapped: any LoginItem, renewed: Data) { (self.wrapped, self.renewed) = (wrapped, renewed) }
+
+        func read() throws -> Data? {
+            if failures > 0 { failures -= 1; throw SeatError("The Keychain didn't answer.") }
+            return try wrapped.read()
+        }
+
+        func write(_ data: Data) throws { try wrapped.write(renewed); failures = 2 }
+        func delete() throws { try wrapped.delete() }
+        func modifiedAt() throws -> Date? { try wrapped.modifiedAt() }
+        func serviceHasItem() throws -> Bool { try wrapped.serviceHasItem() }
+    }
+
     func test_aSignInThatCannotBeSavedIsNeverReplaced() async throws {
         try await signInBoth()
         await assertRefused(
-            try await seat(store: RefusingStore(wrapped: store)).change(to: keyA), "couldn't be saved")
+            try await seat(store: RefusingStore(wrapped: store)).change(to: keyA, ending: .none), "couldn't be saved")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
 
         try item.write(json(["claudeAiOauth": ["accessToken": "x", "refreshToken": "r"]]))
         try write(json([:]), to: configURL)
-        await assertRefused(try await seat().change(to: keyA), "couldn't be determined")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "couldn't be determined")
         XCTAssertEqual(oauth["refreshToken"] as? String, "r")
 
         try item.write(json(["claudeAiOauth": ["accessToken": "x", "accountUuid": "acct-c", "organizationUuid": "o"]]))
-        await assertRefused(try await seat().change(to: keyA), "Log out of Claude Code, then try again.")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "Log out of Claude Code, then try again.")
         XCTAssertEqual(oauth["accountUuid"] as? String, "acct-c")
     }
 
@@ -245,7 +345,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try await seat().capture()
         try item.delete()
 
-        _ = try await seat().change(to: keyA)
+        _ = try await seat().change(to: keyA, ending: .none)
 
         XCTAssertEqual(oauth["refreshToken"] as? String, "a1")
     }
@@ -263,14 +363,14 @@ final class ClaudeCodeSeatTests: XCTestCase {
         edited["theme"] = "dark"
         try write(json(edited), to: configURL)
 
-        let state = try await seat().change(to: keyA)
+        let state = try await seat().change(to: keyA, ending: .none)
 
         XCTAssertEqual(state.current, [keyA])
         XCTAssertNil(state.problem)
         XCTAssertNil(config["oauthAccount"])
         XCTAssertEqual(config["theme"] as? String, "dark")
         try await seat().capture()
-        _ = try await seat().change(to: keyB)
+        _ = try await seat().change(to: keyB, ending: .none)
         XCTAssertEqual((config["oauthAccount"] as? [String: Any])?["accountUuid"] as? String, "acct-b")
     }
 
@@ -279,7 +379,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let wrong = ClaudeCodeLogin(oauth: claudeOAuth(account: "acct-x", org: "org-x", refresh: "x"), account: nil)
         store.write(SavedSignIn(identity: "acct-a/org-a", savedAt: Date(), payload: try wrong.payload()), .claudeCode, marks: SavedMarks())
 
-        await assertRefused(try await seat().change(to: keyA), "damaged")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "damaged")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
@@ -295,7 +395,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try write(json(mixed), to: configURL)
 
         await assertRefused(try await seat().capture(), "doesn't match its settings")
-        await assertRefused(try await seat().change(to: keyA), "doesn't match its settings")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "doesn't match its settings")
         let state = await seat().inspect()
         XCTAssertTrue(state.problem?.contains("doesn't match its settings") == true)
         XCTAssertEqual(store.load(.claudeCode, keyA), copyA)
@@ -312,7 +412,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try write(json(["oauthAccount": ["accountUuid": "acct-a", "organizationUuid": "org-a"]]), to: configURL)
 
         await assertRefused(try await seat().capture(), "a different account")
-        await assertRefused(try await seat().change(to: keyB), "a different account")
+        await assertRefused(try await seat().change(to: keyB, ending: .none), "a different account")
         XCTAssertEqual(store.load(.claudeCode, keyA), copyA)
     }
 
@@ -323,7 +423,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
             account: ["accountUuid": "acct-b", "organizationUuid": "org-b"])
         store.write(SavedSignIn(identity: "acct-a/org-a", savedAt: Date(), payload: try mixed.payload()), .claudeCode, marks: SavedMarks())
 
-        await assertRefused(try await seat().change(to: keyA), "damaged")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "damaged")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
@@ -332,7 +432,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try await signInBoth()
         let renewed = json(["claudeAiOauth": claudeOAuth(account: "acct-b", org: "org-b", refresh: "b2")])
 
-        await assertRefused(try await seat(item: FaultyItem(item, [.stores(renewed)])).change(to: keyA))
+        await assertRefused(try await seat(item: FaultyItem(item, [.stores(renewed)])).change(to: keyA, ending: .none))
 
         let copy = try XCTUnwrap(store.load(.claudeCode, keyB))
         XCTAssertEqual(ClaudeCodeLogin.parts(of: copy.payload)?.account?["accountUuid"] as? String, "acct-b")
@@ -366,7 +466,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
             XCTAssertEqual(entry?.target, to)
             XCTAssertEqual(entry?.phase, .changing)
         }
-        try await home.controller(seat(item: watched)).change(.claudeCode, to: keyA)
+        try await home.controller(seat(item: watched)).change(.claudeCode, to: keyA, ending: .none)
         XCTAssertNil(try journal.entry(.claudeCode))
     }
 
@@ -461,7 +561,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         let plan = await seat().plan(keyA)
         XCTAssertEqual(plan.refusal, "2 Claude Code sessions are running. Close them, then try again.")
         XCTAssertFalse(plan.canChange)
-        await assertRefused(try await seat().change(to: keyA), "2 Claude Code sessions are running. Close them, then try again.")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "2 Claude Code sessions are running. Close them, then try again.")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
@@ -472,7 +572,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
 
         let plan = await seat().plan(keyA)
         XCTAssertNil(plan.refusal)
-        await assertRefused(try await seat().change(to: keyA), "Claude Code session")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "Claude Code session")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
@@ -480,7 +580,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         try await signInBoth()
         processes.makeUnreadable()
 
-        await assertRefused(try await seat().change(to: keyA), "couldn't read the list")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "couldn't read the list")
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
@@ -575,7 +675,7 @@ final class ClaudeCodeSeatTests: XCTestCase {
         XCTAssertEqual(copyToken(keyB), "b1")
 
         processes.set([])
-        try await controller.change(.claudeCode, to: keyB)
+        try await controller.change(.claudeCode, to: keyB, ending: .none)
         XCTAssertEqual(oauth["refreshToken"] as? String, "b1")
     }
 
@@ -710,6 +810,14 @@ final class ClaudeCodeSessionsTests: XCTestCase {
         XCTAssertEqual(found, .init(terminal: 1, claudeApp: 1))
     }
 
+    func test_aSessionThatMayBeTheClaudeAppsIsNotTakenForATerminals() throws {
+        try session(20, ["entrypoint": "claude-desktop"])
+        // macOS didn't say which program its parent runs.
+        XCTAssertThrowsError(try running([.fake(6, ""), .fake(20, "/x/claude", parent: 6)]))
+        try session(20, ["entrypoint": "cli"])
+        XCTAssertEqual(try running([.fake(6, ""), .fake(20, "/x/claude", parent: 6)]), .init(terminal: 1, claudeApp: 0))
+    }
+
     func test_aFileWhoseProcessIsGoneOrAnotherOneDoesNotCount() throws {
         try session(30, ["entrypoint": "cli"])
         try session(31, ["entrypoint": "cli", "procStart": text(started, "UTC")])
@@ -729,11 +837,20 @@ final class ClaudeCodeSessionsTests: XCTestCase {
         XCTAssertEqual(try running([.fake(40, "/usr/local/bin/claude", ["-p", "daemon run"])]).terminal, 1)
     }
 
-    func test_anUnreadableFileCountsWhileItsProcessLives() throws {
+    func test_anUnreadableFileBlocksCountingWhileItsProcessLives() throws {
         try write(Data("{".utf8), to: home.url.appendingPathComponent("50.json"))
         try write(Data("secret".utf8), to: home.url.appendingPathComponent("51.abc.key"))
-        XCTAssertEqual(try running([.fake(50, "/usr/local/bin/claude"), .fake(51, "/usr/local/bin/claude")]).terminal, 1)
-        XCTAssertEqual(try running([]).terminal, 0)
+        let live = RunningProcess.fake(50, "/usr/local/bin/claude")
+        XCTAssertThrowsError(try running([live])) {
+            XCTAssertEqual($0.localizedDescription, "CrossBar couldn't check Claude Code sessions. Try again.")
+        }
+        XCTAssertEqual(try running([.fake(51, "/usr/local/bin/claude")]), .init())
+        XCTAssertEqual(try running([.fake(50, "/usr/local/bin/claude", ["daemon", "run"])]), .init())
+        let file = home.url.appendingPathComponent("50.json")
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try running([live]))
+        XCTAssertEqual(try running([]), .init())
     }
 
     func test_transcriptsTellWhichAppsWereUsedInTheLast30Days() async throws {

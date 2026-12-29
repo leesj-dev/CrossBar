@@ -21,6 +21,7 @@ extension ServerState {
             return try connectMac(body: body, now: now)
         case .mac(let route):
             guard let from = access.from else { throw Failure.notConnected }
+            if !access.route.worksAfterMove, let answer = try movedAnswer() { return answer }
             return try answerMac(route, device: from.device, head, body: body, now: now)
         case .pair:
             return try pair(access, head.headers, body: body, now: now)
@@ -51,8 +52,9 @@ extension ServerState {
             return try .json(200, Rates(providers: rates))
         case .apps:
             return try .json(200, apps(canChange: access.from?.device.canChange == true, now: now))
-        case .change(let id):
-            if head.method == "PUT" { return try putChange(id, by: nil, body: body, now: now) }
+        case .requestChange(let id):
+            return try putChange(id, by: nil, body: body, now: now)
+        case .readChange(let id):
             guard let change = requests.change(id) else { throw Failure.notFound }
             return try .json(200, change)
         }
@@ -125,7 +127,8 @@ extension ServerState {
         return LimitsAnswer.Account(
             account_id: account.key.rawValue, provider_kind: account.provider, provider_name: account.providerName,
             display_name: account.name, plan: account.plan, fetched_at: account.fetchedAt.map(Clock.utcText),
-            stale: account.expiresAt.map { now > $0 } ?? false, problem: account.problem, resources: resources)
+            stale: account.expiresAt.map { now > $0 } ?? false, problem: account.problem, resources: resources,
+            titles: account.titles)
     }
 
     /// Asks the app to read the limits again unless it just did, and says whether that is running.
@@ -144,14 +147,14 @@ extension ServerState {
 
     private func apps(canChange: Bool, now: Int) -> AppsAnswer {
         var macs: [AppsAnswer.Mac] = []
-        if let seats {
-            macs.append(AppsAnswer.Mac(id: macID, name: name.name, online: true, apps: apps(of: seats, accounts)))
+        if let seats = report.seats {
+            macs.append(AppsAnswer.Mac(id: macID, name: name.name, online: true, apps: apps(of: seats, report.accounts)))
         }
         for (id, other) in others.sorted(by: { $0.key < $1.key }) {
             let isOnline = other.isOnline(now: now)
             macs.append(AppsAnswer.Mac(
                 id: id, name: other.name.name, online: isOnline, last_seen_at: isOnline ? nil : Clock.utcText(other.lastSeenAt),
-                apps: other.seats.map { apps(of: $0, other.accounts) } ?? []))
+                apps: other.report.seats.map { apps(of: $0, other.report.accounts) } ?? []))
         }
         return AppsAnswer(can_change: canChange, macs: macs)
     }
@@ -185,9 +188,9 @@ extension ServerState {
     }
 
     private func accountName(_ key: AccountKey) -> String {
-        if let account = accounts.first(where: { $0.key == key }) { return account.name }
+        if let account = report.accounts.first(where: { $0.key == key }) { return account.name }
         for (_, other) in others.sorted(by: { $0.key < $1.key }) {
-            if let account = other.accounts.first(where: { $0.key == key }) { return account.name }
+            if let account = other.report.accounts.first(where: { $0.key == key }) { return account.name }
         }
         return "Account \(key.shortName)"
     }
@@ -243,6 +246,7 @@ private struct LimitsAnswer: Encodable {
         var stale: Bool
         var problem: String?
         var resources: [String: Resource]
+        var titles: [String: String]?
     }
 
     var refreshing: Bool

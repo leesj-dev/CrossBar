@@ -10,6 +10,12 @@ final class RecordJSONTests: XCTestCase {
         XCTAssertEqual(str(out), #"{"a":1,"meta":{"isArchived":false},"isArchived":true,"z":"x"}"#)
     }
 
+    func test_changesEveryScalarFlagIncludingEscapedKeys() throws {
+        let src = #"{"isArchived":"old,}", "is\u0041rchived":null,"isArchived":false}"#
+        let out = try RecordJSON.withArchived(Data(src.utf8), true)
+        XCTAssertEqual(str(out), #"{"isArchived":true, "is\u0041rchived":true,"isArchived":true}"#)
+    }
+
     func test_addsTheFlagWhenAbsent() throws {
         let out = try RecordJSON.withArchived(Data(#"{"b":2,"a":1}"#.utf8), true)
         XCTAssertEqual(str(out), #"{"b":2,"a":1,"isArchived":true}"#)

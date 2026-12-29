@@ -5,13 +5,13 @@ import Foundation
 /// For a session on this Mac the app keeps that mark only in its web view's local storage, which it empties
 /// when the account changes, and leaves the record saying the session still waits. This reads the mark so it
 /// can be written into the records instead. The storage is a LevelDB folder; it is only ever read.
-public enum ClaudeAcknowledgements {
+enum ClaudeAcknowledgements {
     /// Chromium's key for `epitaxy-awaiting-ack-v1` of the claude.ai origin.
     static let key = Array("_https://claude.ai\u{0}\u{1}epitaxy-awaiting-ack-v1".utf8)
 
     /// Session id to the time (ms) up to which it was acknowledged. Empty when the folder, the entry, or its
     /// format is not what this expects.
-    public static func read(_ directory: URL) -> [String: Double] {
+    static func read(_ directory: URL) -> [String: Double] {
         guard let value = LevelDBReader.value(for: key, in: directory), let text = decode(value),
               let root = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               let state = root["state"] as? [String: Any],

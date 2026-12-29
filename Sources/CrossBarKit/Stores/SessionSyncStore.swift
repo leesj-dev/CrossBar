@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarSessions
 import Foundation
 import Observation
@@ -9,8 +10,10 @@ import Observation
 final class SessionSyncStore {
     enum SyncStatus: Equatable {
         case normal
-        /// The session folders do not look the way this version expects, so nothing was changed.
-        case unrecognized(String)
+        /// A newer version saved the sync state, so nothing was changed.
+        case needsUpdate
+        /// The pass could not go on, so nothing was changed.
+        case stopped(String)
         /// Sessions disappeared in bulk; they wait for Delete or Restore.
         case needsConfirmation(count: Int)
     }
@@ -23,6 +26,9 @@ final class SessionSyncStore {
         case waiting(count: Int)
     }
 
+    private(set) var held: [String: [String]] = [:]
+    /// When the user was first asked about exactly these, in milliseconds.
+    private(set) var heldSince = 0.0
     private(set) var status = SyncStatus.normal
     /// By folder key (`account/org`, the Claude login's identity).
     private(set) var folderStates: [String: FolderState] = [:]
@@ -32,13 +38,11 @@ final class SessionSyncStore {
     var isRunning: Bool { pending > 0 }
 
     @ObservationIgnored private let engine: SessionSyncEngine
-    @ObservationIgnored private let sessionsRoot: URL
-    @ObservationIgnored private let apiSessionsRoot: URL?
+    @ObservationIgnored private let paths: SessionSyncPaths
     @ObservationIgnored private let interval: Duration
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var watcher: DirectoryWatcher?
     @ObservationIgnored private var apiWatcher: DirectoryWatcher?
-    @ObservationIgnored private let localStorage: URL?
     @ObservationIgnored private var markWatcher: DirectoryWatcher?
     @ObservationIgnored private var markTask: Task<Void, Never>?
     @ObservationIgnored private var periodicTask: Task<Void, Never>?
@@ -51,20 +55,23 @@ final class SessionSyncStore {
     @ObservationIgnored private var syncingSince: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var settleTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let minimumSyncingDisplay: Duration
+    @ObservationIgnored private let log: (String) -> Void
+    /// What the last pass reported, so a failure that repeats every minute is logged once.
+    @ObservationIgnored private var lastReport: [String] = []
 
-    init(engine: SessionSyncEngine, sessionsRoot: URL, apiSessionsRoot: URL? = nil, localStorage: URL? = nil,
+    init(engine: SessionSyncEngine, paths: SessionSyncPaths,
          // The watcher reports changes as they happen; the periodic pass only covers what it cannot see
          // (a folder that did not exist when watching began), so it need not run often.
          interval: Duration = .seconds(60), debounce: Duration = .seconds(1),
          // A pass that copies a few records ends in milliseconds; holding the mark this long keeps it from flickering.
-         minimumSyncingDisplay: Duration = .milliseconds(800)) {
+         minimumSyncingDisplay: Duration = .milliseconds(800),
+         log: @escaping (String) -> Void = { AppLog.warn("session-sync", $0) }) {
         self.engine = engine
-        self.sessionsRoot = sessionsRoot
-        self.apiSessionsRoot = apiSessionsRoot
-        self.localStorage = localStorage
+        self.paths = paths
         self.interval = interval
         self.debounce = debounce
         self.minimumSyncingDisplay = minimumSyncingDisplay
+        self.log = log
     }
 
     /// Starts watching and the periodic pass, which also makes the first pass now. A second call does nothing.
@@ -74,12 +81,12 @@ final class SessionSyncStore {
         let onChange: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in self?.folderChanged() }
         }
-        let watcher = DirectoryWatcher(url: sessionsRoot, latency: 0.5, onChange: onChange)
+        let watcher = DirectoryWatcher(url: paths.sessionsRoot, latency: 0.5, onChange: onChange)
         self.watcher = watcher
         watcher.start()
-        apiWatcher = apiSessionsRoot.map { DirectoryWatcher(url: $0, latency: 0.5, onChange: onChange) }
+        apiWatcher = paths.apiSessionsRoot.map { DirectoryWatcher(url: $0, latency: 0.5, onChange: onChange) }
         apiWatcher?.start()
-        if let localStorage {
+        if let localStorage = paths.localStorage {
             // Claude empties this when the account changes, so a mark is read soon after it is made.
             let marks = DirectoryWatcher(url: localStorage, latency: 0.5) { [weak self] in
                 Task { @MainActor in self?.storageChanged() }
@@ -219,18 +226,24 @@ final class SessionSyncStore {
     }
 
     private func apply(_ summary: SyncPassSummary) {
-        // Nothing was looked at, so a pending confirmation or an unrecognized layout stays on screen.
+        // Nothing was looked at, so a pending confirmation or a stopped sync stays on screen.
         if summary.skipped {
             AppLog.warn("session-sync", "Pass skipped: \(summary.notes.joined(separator: "; "))")
             return
         }
+        let report = summary.errors + summary.notes
+        if report != lastReport {
+            report.forEach(log)
+            lastReport = report
+        }
+        if held != summary.held { (held, heldSince) = (summary.held, Date().timeIntervalSince1970 * 1000) }
         if summary.abort != nil {
             clearFolderStates()
         } else {
             settleFolderStates(summary.folderProgress)
         }
         if let abort = summary.abort {
-            status = .unrecognized(abort)
+            status = summary.needsUpdate ? .needsUpdate : .stopped(abort)
         } else if !summary.held.isEmpty {
             status = .needsConfirmation(count: Set(summary.held.values.joined()).count)
         } else {

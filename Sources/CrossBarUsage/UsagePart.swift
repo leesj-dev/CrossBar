@@ -3,6 +3,10 @@ import Foundation
 /// What one session used with one model in a quarter of an hour: the unit in which Macs tell each other their usage.
 /// Quarters fit the hours of every time zone.
 public struct UsagePart: Equatable, Sendable {
+    /// Ends a day before the year 10000, which some time zones reach earlier and a day's text has no room for.
+    static let validStart = 1..<253_402_214_400
+    static let validCount = 0...10_000_000_000
+
     public struct Amount: Equatable, Sendable {
         public var requests = 0
         public var tokens = TokenCounts.zero
@@ -106,6 +110,12 @@ extension UsagePart: Codable {
         amount.cost = try values.decode(Double.self)
         amount.pricedRequests = try values.decode(Int.self)
         amount.pricedTokens = try values.decode(Int.self)
+        let tokens = amount.tokens
+        let counts = [amount.requests, tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite,
+                      amount.pricedRequests, amount.pricedTokens]
+        guard Self.validStart.contains(start), counts.allSatisfy(Self.validCount.contains) else {
+            throw DecodingError.dataCorruptedError(in: values, debugDescription: "Usage time or count out of range")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -125,15 +135,18 @@ extension UsagePart: Codable {
 
 extension UsageReport {
     /// This report with the usage of other Macs, in the same time zone. Of a session that several Macs have, as after
-    /// copying the logs, each part counts once: the one with the most tokens, as a whole.
-    public func adding(_ macs: [[Int: [UsagePart]]]) -> UsageReport {
+    /// copying the logs, each part counts once: the one with the most tokens, as a whole. `ownParts` is what this
+    /// report holds, in parts.
+    public func adding(_ macs: [[Int: [UsagePart]]], ownParts: [Int: [UsagePart]]) -> UsageReport {
         let zone = TimeZone(identifier: timeZone) ?? .current
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         var hours: [Int: (start: Date, day: UsageDay)] = [:]
         var known: [UsagePart.Identity: UsagePart.Amount] = [:]
-        for part in parts.values.joined() where !part.session.isEmpty {
+        var latest: [String: (start: Int, local: Bool)] = [:]
+        for part in ownParts.values.joined() where !part.session.isEmpty {
             known[part.identity] = part.amount
+            latest[part.session] = (max(part.start, latest[part.session]?.start ?? .min), true)
         }
         var added = Dictionary(uniqueKeysWithValues: rows.map {
             (UsageRow.Key(harness: $0.harness, model: $0.model, hourStart: $0.hourStart), $0)
@@ -158,9 +171,17 @@ extension UsageReport {
                 harness: part.harness, model: part.model, hourStart: hour.start, date: hour.day, requests: 0, tokens: .zero)
             ].add(more, session: part.session)
             if !part.session.isEmpty {
-                report.sessions[part.session] = (report.sessions[part.session] ?? SessionUsage()).merging(SessionUsage(
+                var usage = (report.sessions[part.session] ?? SessionUsage()).merging(SessionUsage(
                     requests: more.requests, tokens: more.tokens, cost: more.cost, pricedRequests: more.pricedRequests,
                     lastModel: part.model))
+                // Only this Mac knows the exact order within a quarter. Break remote ties by model name.
+                let previous = latest[part.session] ?? (.min, false)
+                if part.start > previous.start ||
+                    (part.start == previous.start && !previous.local && part.model > (usage.lastModel ?? "")) {
+                    usage.lastModel = part.model
+                    latest[part.session] = (part.start, false)
+                }
+                report.sessions[part.session] = usage
             }
         }
         report.rows = added.values.sorted {

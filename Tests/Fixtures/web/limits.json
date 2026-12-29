@@ -1,0 +1,90 @@
+{
+  "accounts" : [
+    {
+      "account_id" : "claude:0123456789abcdef",
+      "display_name" : "Work",
+      "fetched_at" : "2026-12-27T03:00:00Z",
+      "plan" : "Max",
+      "provider_kind" : "claude",
+      "provider_name" : "Claude",
+      "resources" : {
+        "session" : {
+          "kind" : "consumption",
+          "limit" : 100,
+          "remaining" : 58,
+          "resetsAt" : "2026-12-27T07:00:00.000Z",
+          "unit" : "percent",
+          "used" : 42,
+          "utilization" : 0.41999999999999998,
+          "windowSeconds" : 18000
+        },
+        "weekly" : {
+          "kind" : "consumption",
+          "limit" : 100,
+          "remaining" : 69,
+          "resetsAt" : "2026-12-30T00:00:00.000Z",
+          "today_delta" : 6,
+          "unit" : "percent",
+          "used" : 31,
+          "utilization" : 0.31,
+          "windowSeconds" : 604800
+        }
+      },
+      "stale" : false,
+      "titles" : {
+        "session" : "Session",
+        "weekly" : "Weekly"
+      }
+    },
+    {
+      "account_id" : "claude:fedcba9876543210",
+      "display_name" : "Personal",
+      "problem" : "Sign in again to read usage.",
+      "provider_kind" : "claude",
+      "provider_name" : "Claude",
+      "resources" : {
+
+      },
+      "stale" : false
+    },
+    {
+      "account_id" : "openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001",
+      "display_name" : "OpenRouter",
+      "fetched_at" : "2026-12-27T03:00:00Z",
+      "provider_kind" : "openrouter",
+      "provider_name" : "OpenRouter",
+      "resources" : {
+        "balance" : {
+          "available" : 12.5,
+          "kind" : "balance",
+          "unit" : "usd"
+        }
+      },
+      "stale" : false,
+      "titles" : {
+        "balance" : "Balance"
+      }
+    },
+    {
+      "account_id" : "codex:99aabbccddeeff00",
+      "display_name" : "Team",
+      "fetched_at" : "2026-12-27T00:00:01Z",
+      "plan" : "Business",
+      "provider_kind" : "codex",
+      "provider_name" : "ChatGPT",
+      "resources" : {
+        "credits" : {
+          "available" : 821,
+          "kind" : "balance",
+          "unit" : "credits"
+        }
+      },
+      "stale" : true,
+      "titles" : {
+        "credits" : "Extra Usage"
+      }
+    }
+  ],
+  "refreshing" : false,
+  "updated_at" : "2026-12-27T03:00:01Z"
+}

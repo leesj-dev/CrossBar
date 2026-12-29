@@ -31,6 +31,10 @@ private final class StubServer: ServerRun {
     var sent: [LinkMessage] { state.withLock { $0.sent } }
     var isStopped: Bool { state.withLock { $0.isStopped } }
 
+    func beginTakingOver(id: String, name: String) async throws -> String { "token" }
+    func takePage(_ page: Data, firstFrom hub: String?) async throws {}
+    func stopTakingOver() async throws { XCTAssertEqual(sent, [.pairCancel, .followed]) }
+
     func say(_ event: LinkEvent) { report.yield(event) }
     /// Ends although nobody asked it to.
     func end() { report.finish() }
@@ -94,8 +98,9 @@ final class LinkServerTests: XCTestCase {
         XCTAssertEqual(events.last, .devices([]))
         test.server.send(.pairCancel)
         test.server.send(.followed)
-        test.server.send(.stopTakingOver)
-        XCTAssertEqual(stub.sent, [.pairCancel, .followed, .stopTakingOver])
+        try await test.server.stopTakingOver()
+        test.server.send(.pairStart(.mac))
+        XCTAssertEqual(stub.sent, [.pairCancel, .followed, .pairStart(.mac)])
 
         test.server.stop()
         try await waitUntil { test.server.ready == nil }

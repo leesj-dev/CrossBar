@@ -1,3 +1,4 @@
+import CrossBarLinkLines
 import CrossBarMessages
 import Foundation
 import XCTest

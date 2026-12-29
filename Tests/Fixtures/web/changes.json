@@ -1,0 +1,58 @@
+{
+  "done" : {
+    "account_id" : "claude:fedcba9876543210",
+    "app" : "claudeApp",
+    "id" : "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b01",
+    "mac" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+    "state" : "done"
+  },
+  "expired" : {
+    "account_id" : "claude:fedcba9876543210",
+    "app" : "claudeApp",
+    "id" : "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b04",
+    "mac" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+    "message" : "CrossBar didn't answer, so nothing was changed.",
+    "state" : "expired"
+  },
+  "failed" : {
+    "account_id" : "claude:fedcba9876543210",
+    "app" : "claudeApp",
+    "id" : "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b02",
+    "mac" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+    "message" : "Claude is open in another window. Close it, then try again.",
+    "state" : "failed"
+  },
+  "needs_confirmation" : {
+    "account_id" : "claude:fedcba9876543210",
+    "app" : "claudeApp",
+    "confirm" : "Quit and Reopen",
+    "id" : "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b03",
+    "mac" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+    "message" : "Claude Desktop will quit and reopen. 2 Code sessions in it will stop.",
+    "sessions" : 2,
+    "state" : "needs_confirmation",
+    "title" : "Change Claude Desktop to Personal?"
+  },
+  "running" : {
+    "account_id" : "claude:fedcba9876543210",
+    "app" : "claudeApp",
+    "id" : "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b05",
+    "mac" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+    "state" : "running"
+  },
+  "unknown" : {
+    "account_id" : "claude:fedcba9876543210",
+    "app" : "claudeApp",
+    "id" : "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b05",
+    "mac" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+    "message" : "CrossBar didn't say how this ended. Check which account is in use.",
+    "state" : "unknown"
+  },
+  "waiting" : {
+    "account_id" : "claude:fedcba9876543210",
+    "app" : "claudeApp",
+    "id" : "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b04",
+    "mac" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+    "state" : "waiting"
+  }
+}

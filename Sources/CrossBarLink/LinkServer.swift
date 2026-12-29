@@ -82,6 +82,23 @@ public final class LinkServer {
         current?.send(message)
     }
 
+    private func running() throws -> any ServerRun {
+        guard ready != nil, let current else { throw MainMacError("CrossBar couldn't start the hub on that Mac.") }
+        return current
+    }
+
+    public func beginTakingOver(id: String, name: String) async throws -> String {
+        try await running().beginTakingOver(id: id, name: name)
+    }
+
+    public func takePage(_ page: Data, firstFrom hub: String?) async throws {
+        try await running().takePage(page, firstFrom: hub)
+    }
+
+    public func stopTakingOver() async throws {
+        try await running().stopTakingOver()
+    }
+
     private func replaceLoop(_ body: @escaping @MainActor (LinkServer) async -> Void) {
         let previous = loop
         previous?.cancel()

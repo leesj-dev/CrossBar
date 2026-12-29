@@ -1,22 +1,19 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarCLI
-@testable import CrossBarKit
 
 final class RefreshArgumentsTests: XCTestCase {
     func testParsesRefreshWithAndWithoutAProvider() throws {
-        XCTAssertEqual(try CLIArguments.parse(["refresh"]), CLIArguments(refresh: true))
-        XCTAssertEqual(try CLIArguments.parse(["refresh", "Antigravity"]), CLIArguments(providerID: "antigravity", refresh: true))
-        XCTAssertEqual(try CLIArguments.parse(["refresh", "codex@1a2b3c4d"]).providerID, "codex@1a2b3c4d")
-        XCTAssertEqual(try CLIArguments.parse(["refresh"]).timeout, 45)
+        XCTAssertEqual(try CLICommand.parse(["refresh"]), .refresh(provider: nil, timeout: 45))
+        XCTAssertEqual(try CLICommand.parse(["refresh", "Antigravity"]), .refresh(provider: "antigravity", timeout: 45))
+        XCTAssertEqual(try CLICommand.parse(["refresh", "codex@1a2b3c4d"]), .refresh(provider: "codex@1a2b3c4d", timeout: 45))
     }
 
     func testParsesTheTimeoutOnEitherSideOfTheProvider() throws {
-        XCTAssertEqual(try CLIArguments.parse(["refresh", "--timeout", "10"]).timeout, 10)
-        XCTAssertEqual(
-            try CLIArguments.parse(["refresh", "--timeout", "2.5", "claude"]),
-            CLIArguments(providerID: "claude", refresh: true, timeout: 2.5))
-        XCTAssertEqual(try CLIArguments.parse(["refresh", "claude", "--timeout", "600"]).timeout, 600)
-        XCTAssertTrue(try CLIArguments.parse(["refresh", "--help"]).showHelp)
+        XCTAssertEqual(try CLICommand.parse(["refresh", "--timeout", "10"]), .refresh(provider: nil, timeout: 10))
+        XCTAssertEqual(try CLICommand.parse(["refresh", "--timeout", "2.5", "claude"]), .refresh(provider: "claude", timeout: 2.5))
+        XCTAssertEqual(try CLICommand.parse(["refresh", "claude", "--timeout", "600"]), .refresh(provider: "claude", timeout: 600))
+        XCTAssertEqual(try CLICommand.parse(["refresh", "--help"]), .help)
     }
 
     func testRejectsBadRefreshArguments() {
@@ -31,15 +28,15 @@ final class RefreshArgumentsTests: XCTestCase {
             ["refresh", "--force"],
             ["refresh", "claude", "codex"]
         ] {
-            XCTAssertThrowsError(try CLIArguments.parse(arguments), "\(arguments)") { error in
+            XCTAssertThrowsError(try CLICommand.parse(arguments), "\(arguments)") { error in
                 guard case CLIError.usage = error else { return XCTFail("unexpected error \(error)") }
             }
         }
     }
 
     func testRefreshIsOnlyASubcommandInFirstPlace() throws {
-        XCTAssertEqual(try CLIArguments.parse(["claude"]).refresh, false)
-        XCTAssertThrowsError(try CLIArguments.parse(["claude", "refresh"]))
+        XCTAssertEqual(try CLICommand.parse(["claude"]), .limits(provider: "claude", force: false))
+        XCTAssertThrowsError(try CLICommand.parse(["claude", "refresh"]))
     }
 }
 
@@ -218,9 +215,9 @@ final class RefreshCommandTests: XCTestCase {
     }
 
     private func save(_ account: Account, refreshedAt: Date, in defaults: UserDefaults) {
-        let cache = ProviderSnapshotCache(userDefaults: defaults)
-        let snapshot = ProviderSnapshot(
-            providerID: account.cardID,
+        let cache = AccountSnapshotCache(userDefaults: defaults)
+        let snapshot = AccountSnapshot(
+            cardID: account.cardID,
             displayName: account.kind.displayName,
             lines: [.progress(label: "Weekly", used: 10, limit: 100, format: .percent)],
             refreshedAt: refreshedAt
@@ -252,12 +249,17 @@ final class RefreshCommandTests: XCTestCase {
         func fetchedAt(accountIDs: [String]) -> [String: Date] { UsageReader.fetchedAt(defaults, accountIDs: accountIDs) }
     }
 
+    @discardableResult
+    private func addAccount(_ kind: ProviderKind, _ label: String, in defaults: UserDefaults) async throws -> Account {
+        try await AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), acceptProfile: { _ in }, removeProfile: { _ in })
+            .add(kind: kind, label: label, credential: .oauth(.init(accessToken: "k")))
+    }
+
     func testRefreshesOnlyTheAccountsTheProviderNamesAndPrintsThem() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let work = store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
-        let home = store.add(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
-        let claude = store.add(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
+        let work = try await addAccount(.codex, "Work", in: defaults)
+        let home = try await addAccount(.codex, "Home", in: defaults)
+        let claude = try await addAccount(.claude, "Claude", in: defaults)
         let clock = FakeClock(Date())
         for account in [work, home, claude] { save(account, refreshedAt: clock.now() - 600, in: defaults) }
         let channel = AppPlayingChannel()
@@ -269,7 +271,7 @@ final class RefreshCommandTests: XCTestCase {
         }
 
         let output = try await RefreshCommand.run(
-            providerID: "CODEX", timeout: 45, defaults: defaults,
+            provider: "CODEX", timeout: 45, defaults: defaults,
             clock: clock, source: DefaultsSource(defaults), channel: channel)
 
         XCTAssertEqual(output.code, ExitCode.printed)
@@ -278,15 +280,14 @@ final class RefreshCommandTests: XCTestCase {
         XCTAssertEqual(try providers(output.data), [work.cardID, home.cardID])
     }
 
-    func testAnUnknownProviderIsRefusedBeforeTheAppIsAsked() async {
+    func testAnUnknownProviderIsRefusedBeforeTheAppIsAsked() async throws {
         let defaults = isolatedDefaults()
-        AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-            .add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        try await addAccount(.codex, "Work", in: defaults)
         let channel = AppPlayingChannel()
 
         do {
             _ = try await RefreshCommand.run(
-                providerID: "cursor", timeout: 45, defaults: defaults,
+                provider: "cursor", timeout: 45, defaults: defaults,
                 clock: FakeClock(), source: DefaultsSource(defaults), channel: channel)
             XCTFail("expected an error")
         } catch {
@@ -297,13 +298,12 @@ final class RefreshCommandTests: XCTestCase {
 
     func testATimeoutPrintsTheLastReadingAndNamesTheAccountsLeftOld() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let antigravity = store.add(kind: .codex, label: "Slow", credential: .oauth(.init(accessToken: "k")))
+        let antigravity = try await addAccount(.codex, "Slow", in: defaults)
         let clock = FakeClock(Date())
         save(antigravity, refreshedAt: clock.now() - 600, in: defaults)
 
         let output = try await RefreshCommand.run(
-            providerID: nil, timeout: 3, defaults: defaults,
+            provider: nil, timeout: 3, defaults: defaults,
             clock: clock, source: DefaultsSource(defaults), channel: AppPlayingChannel())
 
         XCTAssertEqual(output.code, ExitCode.timedOut)
@@ -313,14 +313,13 @@ final class RefreshCommandTests: XCTestCase {
 
     func testAnAppThatIsNotRunningStillPrintsTheLastReading() async throws {
         let defaults = isolatedDefaults()
-        let codex = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-            .add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let codex = try await addAccount(.codex, "Work", in: defaults)
         save(codex, refreshedAt: Date() - 600, in: defaults)
         let channel = AppPlayingChannel()
         channel.isAppRunning = false
 
         let output = try await RefreshCommand.run(
-            providerID: nil, timeout: 45, defaults: defaults,
+            provider: nil, timeout: 45, defaults: defaults,
             clock: FakeClock(), source: DefaultsSource(defaults), channel: channel)
 
         XCTAssertEqual(output.code, ExitCode.appNotRunning)
@@ -330,17 +329,16 @@ final class RefreshCommandTests: XCTestCase {
     func testNoAccountsOrNoReadingIsNothingFetched() async throws {
         let empty = isolatedDefaults()
         let none = try await RefreshCommand.run(
-            providerID: nil, timeout: 45, defaults: empty,
+            provider: nil, timeout: 45, defaults: empty,
             clock: FakeClock(), source: DefaultsSource(empty), channel: AppPlayingChannel())
         XCTAssertEqual(none.code, ExitCode.nothingFetched)
 
         let unfetched = isolatedDefaults()
-        AccountStore(defaults: unfetched, vault: InMemoryCredentialVault())
-            .add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        try await addAccount(.codex, "Work", in: unfetched)
         let channel = AppPlayingChannel()
         channel.onSend = { _ in channel.reply = .finished }
         let failed = try await RefreshCommand.run(
-            providerID: nil, timeout: 45, defaults: unfetched,
+            provider: nil, timeout: 45, defaults: unfetched,
             clock: FakeClock(), source: DefaultsSource(unfetched), channel: channel)
         XCTAssertEqual(failed.code, ExitCode.nothingFetched)
     }

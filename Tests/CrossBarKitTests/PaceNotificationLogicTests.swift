@@ -1,15 +1,16 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class PaceNotificationLogicTests: XCTestCase {
     private let reset = Date(timeIntervalSince1970: 1_700_000_000)
 
-    private let healthy = WidgetData.MeterState.healthy
-    private let close = WidgetData.MeterState.closeToLimit
-    private let running = WidgetData.MeterState.runningOut
+    private let healthy = MetricReading.MeterState.healthy
+    private let close = MetricReading.MeterState.closeToLimit
+    private let running = MetricReading.MeterState.runningOut
 
     private func step(
-        _ state: WidgetData.MeterState,
+        _ state: MetricReading.MeterState,
         fraction: Double = 0.9,
         resetsAt: Date? = nil,
         now: Date? = nil,
@@ -17,7 +18,7 @@ final class PaceNotificationLogicTests: XCTestCase {
     ) -> PaceNotificationLogic.Transition {
         PaceNotificationLogic.transitions(
             state: state,
-            severity: WidgetData(title: "Weekly", kind: .percent, used: (1 - fraction) * 100, limit: 100).severity,
+            severity: MetricReading(title: "Weekly", kind: .percent, used: (1 - fraction) * 100, limit: 100).severity,
             resetsAt: resetsAt ?? reset,
             unusedNearReset: false,
             previous: previous,

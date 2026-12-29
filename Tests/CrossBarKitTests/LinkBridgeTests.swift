@@ -2,11 +2,24 @@ import CrossBarSeats
 import CrossBarUsage
 import os
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 @testable import CrossBarLink
 
 @MainActor
 final class LinkBridgeTests: XCTestCase {
+    func testReorderAndUndoSendLimitsWithoutARefresh() async throws {
+        let test = try await make()
+        let layout = test.fixture.container.layout
+        let ids = test.fixture.cardIDs
+        XCTAssertTrue(layout.reorderCard(dragged: ids[1], target: ids[0]))
+        try await waitUntil { test.server.types.count { $0 == "limits" } >= 2 }
+        XCTAssertEqual(accounts(test.server.last("limits")).first?["name"] as? String, "Personal")
+        XCTAssertTrue(layout.undo())
+        try await waitUntil { test.server.types.count { $0 == "limits" } >= 3 }
+        XCTAssertEqual(accounts(test.server.last("limits")).first?["name"] as? String, "Work")
+    }
+
     private typealias Entry = AccountsFixture.Entry
     private let work = Entry(kind: .claude, label: "Work", plan: "Max", used: (42, 31))
     private let home = Entry(kind: .claude, label: "Personal", used: nil, problem: "Sign in as someone@example.com again.")
@@ -15,8 +28,10 @@ final class LinkBridgeTests: XCTestCase {
     private struct CostCollector: UsageCollecting {
         let costs: [String: [Int: Double]]
         var parts: @Sendable () -> [Int: [UsagePart]] = { [:] }
-        func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
-            UsageReport(rows: [], events: [], tenMinuteCosts: costs, parts: parts(), skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
+        func collect(timeZone: TimeZone, parts _: Bool) async throws -> UsageCollection {
+            UsageCollection(
+                report: UsageReport(rows: [], events: [], skipped: 0, timeZone: timeZone.identifier, updatedAt: Date()),
+                local: LocalUsage(tenMinuteCosts: costs, parts: parts()))
         }
     }
 
@@ -67,9 +82,9 @@ final class LinkBridgeTests: XCTestCase {
         XCTAssertEqual(accounts.map { $0["provider_name"] as? String }, ["Claude", "Claude", "ChatGPT"])
         XCTAssertEqual(accounts[0]["key"] as? String, work.key.rawValue)
         XCTAssertEqual(accounts[0]["plan"] as? String, "Max")
-        let snapshot = try XCTUnwrap(test.fixture.container.dataStore.snapshots[test.fixture.cardIDs[0]])
+        let snapshot = try XCTUnwrap(test.fixture.container.limitsStore.snapshots[test.fixture.cardIDs[0]])
         XCTAssertEqual(accounts[0]["fetched_at"] as? Int, Int(snapshot.refreshedAt.timeIntervalSince1970))
-        XCTAssertEqual(accounts[0]["expires_at"] as? Int, Int(snapshot.staleAt.timeIntervalSince1970))
+        XCTAssertEqual(accounts[0]["expires_at"] as? Int, Int(snapshot.staleAt(refreshInterval: 300).timeIntervalSince1970))
         let resources = try XCTUnwrap(accounts[0]["resources"] as? [String: [String: Any]])
         XCTAssertEqual(resources["session"]?["used"] as? Double, 42)
         XCTAssertEqual(resources["weekly"]?["limit"] as? Double, 100)
@@ -107,8 +122,8 @@ final class LinkBridgeTests: XCTestCase {
     func testABurstOfChangesIsOneMessage() async throws {
         let test = try await make()
         test.server.forget()
-        let store = test.fixture.container.dataStore
-        for id in test.fixture.cardIDs { _ = await store.refresh(providerID: id, force: true) }
+        let store = test.fixture.container.limitsStore
+        for id in test.fixture.cardIDs { _ = await store.refresh(cardID: id, force: true) }
         try await waitUntil { !test.server.types.isEmpty }
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertEqual(test.server.types, ["limits"])
@@ -122,7 +137,7 @@ final class LinkBridgeTests: XCTestCase {
         // Two cards of one identity share a key.
         let test = try await make([work, codex, work])
         XCTAssertEqual(accounts(test.server.last("limits")).map { $0["key"] as? String }, [work.key.rawValue, codex.key.rawValue])
-        let store = test.fixture.container.dataStore
+        let store = test.fixture.container.limitsStore
         let cards = [test.fixture.cardIDs[0], test.fixture.cardIDs[2]]
         for newest in cards {
             for card in cards {
@@ -188,6 +203,7 @@ final class LinkBridgeTests: XCTestCase {
         try await waitUntil { history.otherMacs.map(\.name) == ["Other Mac"] }
         test.server.say(#"{"type":"macs","macs":[{"id":"m2","name":"Mac mini","online":true,"apps":[],"names":{}}],"changes":[]}"#)
         try await waitUntil { history.otherMacs.map(\.name) == ["Mac mini"] }
+        await history.combined()
         XCTAssertEqual(history.report.rows.map(\.tokens.total), [7])
     }
 
@@ -217,6 +233,17 @@ final class LinkBridgeTests: XCTestCase {
         test.server.say(#"{"type":"sessions_wanted","count":200}"#)
         try await waitUntil { test.server.types.filter { $0 == "sessions" }.count == 3 }
         XCTAssertTrue(titles().contains("Title s0"))
+
+        // Fewer are wanted only when nobody asks for more again soon.
+        test.server.say(#"{"type":"sessions_wanted","count":100}"#)
+        test.server.say(#"{"type":"sessions_wanted","count":200}"#)
+        test.link.sessionsKeptFor = .milliseconds(200)
+        test.server.say(#"{"type":"sessions_wanted","count":100}"#)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(test.link.sessionsWanted, 200)
+        try await waitUntil { test.server.types.filter { $0 == "sessions" }.count == 4 }
+        XCTAssertFalse(titles().contains("Title s0"))
+        XCTAssertEqual(test.link.sessionsWanted, 100)
 
         // And this Mac shows those of another one.
         let list = test.fixture.container.sessionList

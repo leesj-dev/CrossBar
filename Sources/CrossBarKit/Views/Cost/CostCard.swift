@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import CrossBarUsage
 import SwiftUI
 
@@ -12,9 +13,6 @@ import SwiftUI
 struct CostCard: View {
     let history: UsageHistoryStore
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Namespace private var pickerNamespace
-
     /// The selected period survives popover closes and relaunches.
     @AppStorage(CostSetting.periodKey) private var periodRawValue = CostPeriod.today.rawValue
     /// The selected metric survives the same way.
@@ -22,8 +20,6 @@ struct CostCard: View {
 
     private var period: CostPeriod { CostPeriod(rawValue: periodRawValue) ?? .today }
     private var metric: CostMetric { CostMetric(rawValue: metricRawValue) ?? .cost }
-
-    private var isLoading: Bool { history.isRefreshing && history.report.rows.isEmpty }
 
     var body: some View {
         let total = history.costTotal(for: period)
@@ -36,8 +32,8 @@ struct CostCard: View {
 
     // MARK: - Header
 
-    /// Section header matching the provider headers' scale: the title menu leading, the share
-    /// control trailing where a provider header shows its mark.
+    /// Section header matching the provider headers' scale: the title menu leading, the scope
+    /// menu trailing where a provider header shows its mark.
     private func header(_ total: CostTotal) -> some View {
         HStack(spacing: 5) {
             metricMenu
@@ -83,10 +79,7 @@ struct CostCard: View {
         .accessibilityValue(metric.title)
     }
 
-    static let infoTooltip = """
-    API-equivalent cost at current list prices (LiteLLM, OpenRouter and models.dev), from local history. \
-    Each request is priced on its own. Models without a published price count toward tokens only.
-    """
+    static let infoTooltip = "Estimated from local history at API rates"
 
     // MARK: - Card
 
@@ -97,6 +90,7 @@ struct CostCard: View {
                 emptyState
             } else {
                 CostRingContent(projection: projection)
+                if history.lacksThisMac { MissingMacNote() }
             }
         }
         .padding(.horizontal, DashboardGrid.cardPadding)
@@ -107,52 +101,30 @@ struct CostCard: View {
         .animation(Motion.spring, value: metricRawValue)
     }
 
-    /// A capsule segmented switcher in the app's own design language. The selected segment is a
-    /// capsule that slides between segments via `matchedGeometryEffect`.
     private var periodPicker: some View {
-        HStack(spacing: 2) {
-            ForEach(CostPeriod.allCases) { candidate in
-                periodSegment(candidate)
-            }
-        }
-        .padding(2.5)
-        .background(Theme.controlFill, in: Capsule())
-        .frame(maxWidth: .infinity)
-    }
-
-    private func periodSegment(_ candidate: CostPeriod) -> some View {
-        let isSelected = candidate == period
-        return Button {
-            periodRawValue = candidate.rawValue
-        } label: {
-            Text(candidate.shortLabel)
-                .font(.system(size: 11, weight: isSelected ? .medium : .regular))
-                .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .background {
-            if isSelected {
-                Capsule()
-                    .fill(Theme.segmentThumb)
-                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
-                    .matchedGeometryEffect(id: "costPeriod", in: pickerNamespace)
-            }
-        }
-        .animation(Motion.spring, value: periodRawValue)
+        CapsuleSegments(
+            options: CostPeriod.allCases.map { ($0, $0.shortLabel) },
+            selection: Binding(get: { period }, set: { periodRawValue = $0.rawValue }),
+            height: 27, fontSize: 11)
     }
 
     /// A metric/period combination with nothing to show never draws a fabricated zero ring.
     private var emptyState: some View {
-        Text(isLoading ? "Reading local history…" : metric.emptyMessage)
+        Text(history.emptyStatus ?? metric.emptyMessage)
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
+    }
+}
+
+/// Under figures that only have the other Macs' usage in them.
+struct MissingMacNote: View {
+    var body: some View {
+        Text("Couldn’t include this Mac’s history")
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -237,7 +209,7 @@ struct CostRingContent: View {
     /// Quiet two-line center, a short primary on top and the unit underneath, so Cost/MTok (and big
     /// token totals) never force a long one-liner into the hole.
     private var centerLabel: some View {
-        let center = MetricFormatter.totalSpendRingCenter(projection.centerValue, metric: projection.metric)
+        let center = CostRingCenter(projection.centerValue, metric: projection.metric)
         return VStack(spacing: 1) {
             Text(center.primary)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))

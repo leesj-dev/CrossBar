@@ -1,4 +1,4 @@
-import CrossBarSeats
+import CrossBarLinkLines
 import CrossBarUsage
 import XCTest
 @testable import CrossBarLink
@@ -38,7 +38,7 @@ final class LinkMessagesTests: XCTestCase {
         try assertWritten(.limits([
             LinkAccount(
                 key: work, provider: "claude", providerName: "Claude", name: "Work", plan: "Max", fetchedAt: 1_798_340_400,
-                expiresAt: 1_798_341_000, resources: ["session": session]),
+                expiresAt: 1_798_341_000, resources: ["session": session], titles: ["session": "Session"]),
             LinkAccount(
                 key: personal, provider: "claude", providerName: "Claude", name: "Personal", problem: "Sign in again to read usage."),
             LinkAccount(
@@ -49,7 +49,8 @@ final class LinkMessagesTests: XCTestCase {
           {"key":"claude:0123456789abcdef","provider":"claude","provider_name":"Claude","name":"Work","plan":"Max",
            "fetched_at":1798340400,"expires_at":1798341000,
            "resources":{
-             "session":{"kind":"consumption","unit":"percent","used":42,"limit":100,"remaining":58,"utilization":0.42,"resetsAt":"2026-12-27T07:00:00.000Z","windowSeconds":18000}}},
+             "session":{"kind":"consumption","unit":"percent","used":42,"limit":100,"remaining":58,"utilization":0.42,"resetsAt":"2026-12-27T07:00:00.000Z","windowSeconds":18000}},
+           "titles":{"session":"Session"}},
           {"key":"claude:fedcba9876543210","provider":"claude","provider_name":"Claude","name":"Personal","problem":"Sign in again to read usage.","resources":{}},
           {"key":"openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001","provider":"openrouter","provider_name":"OpenRouter","name":"OpenRouter",
            "fetched_at":1798340400,"expires_at":1798341000,
@@ -208,18 +209,11 @@ final class LinkMessagesTests: XCTestCase {
             .result(id: id, .needsConfirmation(sessions: 2, title: "T", message: "M", confirm: "C")),
             .change(id: id, wish), .change(id: id, LinkWish(mac: "m", app: .claudeApp, account: work)),
             .rename(mac: "m", "Desk", namedAt: 3), .rename(mac: "m", "Desk", namedAt: nil),
-            .moveHub(to: "m"), .followed, .takeOver(id: "m", name: "Mac mini", origin: "https://a.example.ts.net"),
-            .stopTakingOver
+            .moveHub(to: "m"), .followed
         ]
         for message in messages {
             XCTAssertEqual(try LinkMessage.parse(message.line()), message)
         }
-        // The archive is passed on, so only what it says stays the same.
-        let archive = #"{"a":[1,"two"],"b":{}}"#
-        guard case .takePage(let page)? = try LinkMessage.parse(LinkMessage.takePage(Data(archive.utf8)).line()) else {
-            return XCTFail("not a page")
-        }
-        XCTAssertEqual(object(page) as NSDictionary, object(Data(archive.utf8)) as NSDictionary)
     }
 
     func testEveryEventSurvivesWritingAndReadingBack() throws {
@@ -245,8 +239,7 @@ final class LinkMessagesTests: XCTestCase {
             .usage(LinkUsageNews(
                 revision: "s.1", isAll: true, isLast: false, days: [LinkUsageNews.Day(mac: "m", day: 1, parts: [])])),
             .renamed(LinkOwnName(name: "Desk", namedAt: 4)),
-            .moved(MainMac(origin: "https://a.example.ts.net", id: "m", name: "Mac mini", token: "t")),
-            .takingOver(.begun(token: "t")), .takingOver(.tookPage)
+            .moved(MainMac(origin: "https://a.example.ts.net", id: "m", name: "Mac mini", token: "t"))
         ]
         let encoder = JSONEncoder()
         for event in events {

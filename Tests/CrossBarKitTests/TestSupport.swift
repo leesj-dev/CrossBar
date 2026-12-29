@@ -6,6 +6,7 @@ import os
 import SwiftUI
 import Vision
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// List prices per MTok for the models the usage tests name; nil for any other.
@@ -39,6 +40,9 @@ final class RoutingHTTPClient: HTTPClient, @unchecked Sendable {
     init(handler: @escaping @Sendable (HTTPRequest) async throws -> HTTPResponse) {
         self.handler = handler
     }
+
+    /// A provider that refuses every sign-in.
+    static var signedOut: RoutingHTTPClient { RoutingHTTPClient { _ in .json("", status: 401) } }
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         requestsLock.withLock { $0.append(request) }
@@ -101,55 +105,92 @@ final class TestSwitch<Value: Sendable>: @unchecked Sendable {
     }
 }
 
+/// A runtime that says which rows it has. The stand-ins below only need to refresh.
 @MainActor
-final class StubRuntime: ProviderRuntime {
-    let provider: Provider
-    let widgetDescriptors: [WidgetDescriptor]
-    var answer: @MainActor (Int) -> Result<ProviderSnapshot, RefreshFailure>
+protocol DescribedRuntime: LimitsReading {
+    var card: AccountCard { get }
+    var metricDescriptors: [MetricDescriptor] { get }
+}
+
+extension DescribedRuntime {
+    func forgetHourlyReads() {}
+    func restore(_ snapshot: AccountSnapshot) {}
+    func refreshHourlyReads(of snapshot: AccountSnapshot) async -> AccountSnapshot? { nil }
+}
+
+extension AccountRuntime: DescribedRuntime {
+    var metricDescriptors: [MetricDescriptor] { account.metricDescriptors }
+    var claudeSession: ClaudeSession? { (source as? ClaudeUsageSource)?.lastSession }
+
+    convenience init(
+        account: Account, vault: any CredentialVault, http: any HTTPClient = RoutingHTTPClient.signedOut, now: @escaping () -> Date = Date.init,
+        claudeSessions: ClaudeSessions = ClaudeSessions(), codexClaims: CodexUnsettledClaims = CodexUnsettledClaims(),
+        antigravityUsage: @escaping AntigravityUsageSource.Usage = { _ in throw ProviderError.signInExpired(.antigravity) }
+    ) {
+        let made = ProviderCatalog(
+            http: http, now: now, claudeSessions: claudeSessions, codexClaims: codexClaims, antigravityUsage: antigravityUsage
+        ).runtime(for: account, vault: vault)
+        self.init(signIn: made.signIn, source: made.source)
+    }
+
+    func claim(_ reset: ResetClaimRef, requestID: String) async -> ResetClaimOutcome {
+        guard let source = source as? any ResetClaiming else {
+            XCTFail("\(account.kind) has no resets")
+            return .failed(.refused)
+        }
+        return await source.claim(reset, requestID: requestID)
+    }
+}
+
+@MainActor
+final class StubRuntime: DescribedRuntime {
+    let card: AccountCard
+    let metricDescriptors: [MetricDescriptor]
+    var answer: @MainActor (Int) -> Result<AccountSnapshot, RefreshFailure>
     private(set) var refreshCount = 0
 
-    init(provider: Provider, descriptors: [WidgetDescriptor], answer: @escaping @MainActor (Int) -> Result<ProviderSnapshot, RefreshFailure>) {
-        self.provider = provider
-        widgetDescriptors = descriptors
+    init(card: AccountCard, descriptors: [MetricDescriptor], answer: @escaping @MainActor (Int) -> Result<AccountSnapshot, RefreshFailure>) {
+        self.card = card
+        metricDescriptors = descriptors
         self.answer = answer
     }
 
-    convenience init(provider: Provider, descriptors: [WidgetDescriptor], snapshot: ProviderSnapshot) {
-        self.init(provider: provider, descriptors: descriptors) { _ in .success(snapshot) }
+    convenience init(card: AccountCard, descriptors: [MetricDescriptor], snapshot: AccountSnapshot) {
+        self.init(card: card, descriptors: descriptors) { _ in .success(snapshot) }
     }
 
-    convenience init(provider: Provider, descriptors: [WidgetDescriptor], failure: RefreshFailure) {
-        self.init(provider: provider, descriptors: descriptors) { _ in .failure(failure) }
+    convenience init(card: AccountCard, descriptors: [MetricDescriptor], failure: RefreshFailure) {
+        self.init(card: card, descriptors: descriptors) { _ in .failure(failure) }
     }
 
-    convenience init(provider: Provider, descriptors: [WidgetDescriptor], results: [Result<ProviderSnapshot, RefreshFailure>]) {
-        self.init(provider: provider, descriptors: descriptors) { results[min($0, results.count - 1)] }
+    convenience init(card: AccountCard, descriptors: [MetricDescriptor], results: [Result<AccountSnapshot, RefreshFailure>]) {
+        self.init(card: card, descriptors: descriptors) { results[min($0, results.count - 1)] }
     }
 
-    func refresh() async -> Result<ProviderSnapshot, RefreshFailure> {
+    func refresh() async -> Result<AccountSnapshot, RefreshFailure> {
         defer { refreshCount += 1 }
         return answer(refreshCount)
     }
 }
 
-extension Result where Success == ProviderSnapshot, Failure == RefreshFailure {
+extension Result where Success == AccountSnapshot, Failure == RefreshFailure {
     var failure: RefreshFailure? {
         if case .failure(let failure) = self { failure } else { nil }
     }
 }
 
 @MainActor
-final class HangingProviderRuntime: ProviderRuntime {
-    let provider: Provider
-    let widgetDescriptors: [WidgetDescriptor]
+final class HangingProviderRuntime: DescribedRuntime {
+    let card: AccountCard
+    let metricDescriptors: [MetricDescriptor]
     private(set) var wasCancelled = false
 
-    init(provider: Provider, descriptors: [WidgetDescriptor]) {
-        self.provider = provider
-        widgetDescriptors = descriptors
+    init(card: AccountCard, descriptors: [MetricDescriptor]) {
+        self.card = card
+        metricDescriptors = descriptors
     }
 
-    func refresh() async -> Result<ProviderSnapshot, RefreshFailure> {
+    func refresh() async -> Result<AccountSnapshot, RefreshFailure> {
         do {
             try await Task.sleep(for: .seconds(60))
         } catch {
@@ -164,12 +205,14 @@ extension AppContainer {
     static func forTesting(
         accounts: AccountStore,
         defaults: UserDefaults,
-        http: any HTTPClient = URLSessionHTTPClient(),
+        http: any HTTPClient = RoutingHTTPClient.signedOut,
         usageHistory: UsageHistoryStore? = nil,
         seats: SeatController? = nil,
         link: LinkStore? = nil,
         sessionList: SessionListStore? = nil,
-        runtimeFactory: RuntimeFactory? = nil
+        quotaNotifications: QuotaNotificationEvaluator = QuotaNotificationEvaluator(),
+        makeRuntime: (@MainActor (Account) -> any LimitsReading)? = nil,
+        antigravityUsage: @escaping AntigravityUsageSource.Usage = { _ in throw ProviderError.signInExpired(.antigravity) }
     ) -> AppContainer {
         let home = TemporaryHome()
         retainedHomes.append(home)
@@ -177,24 +220,55 @@ extension AppContainer {
             accounts: accounts,
             defaults: defaults,
             http: http,
+            antigravityUsage: antigravityUsage,
+            logins: .forTesting(http: http, home: home.url),
             usageHistory: usageHistory ?? UsageHistoryStore(collector: EmptyUsageCollector()),
             // Keeps its copies in memory and sees no Keychain, process or app of this Mac.
             seats: seats ?? .isolated(home: home.url),
-            runtimeFactory: runtimeFactory,
+            makeRuntime: makeRuntime,
             // Under the same temporary home, so no test can sync or list the real Claude folders.
             sessionSync: Self.sessionSyncForTesting(home: home.url),
             sessionList: sessionList ?? SessionListStore(catalog: SessionCatalog(
                 sources: .standard(environment: [:], home: home.url), isProcessAlive: { _ in false }, openPaths: { [] })),
-            link: link
+            link: link, quotaNotifications: quotaNotifications
         )
+    }
+}
+
+extension ProviderLogins {
+    static func forTesting(http: any HTTPClient, home: URL) -> ProviderLogins {
+        ProviderLogins(http: http, antigravityCLI: { AntigravityCLI(root: home.appending(path: "Antigravity"), executable: nil) })
+    }
+}
+
+extension AccountStore {
+    /// Keeps the sign-ins in memory and never touches the folder of the Antigravity sign-ins.
+    static func forTesting(
+        defaults: UserDefaults, vault: any CredentialVault = InMemoryCredentialVault(),
+        acceptProfile: @escaping @Sendable (UUID) throws -> Void = { _ in },
+        removeProfile: @escaping @Sendable (UUID) throws -> Void = { _ in }, makeID: @escaping () -> UUID = { UUID() }
+    ) -> AccountStore {
+        AccountStore(defaults: defaults, vault: vault, acceptProfile: acceptProfile, removeProfile: removeProfile, makeID: makeID)
+    }
+
+    /// `add`, for an account the test only needs to be there.
+    @discardableResult
+    func added(
+        kind: ProviderKind, label: String, organization: String? = nil, domain: String? = nil, credential: AccountCredential
+    ) async -> Account {
+        do {
+            return try await add(kind: kind, label: label, organization: organization, domain: domain, credential: credential)
+        } catch {
+            XCTFail("\(label) could not be added: \(error.localizedDescription)")
+            return Account(kind: kind, label: label)
+        }
     }
 }
 
 extension AppContainer {
     static func sessionSyncForTesting(home: URL) -> SessionSyncStore {
         let paths = SessionSyncPaths.standard(home: home)
-        return SessionSyncStore(engine: SessionSyncEngine(paths: paths, isClaudeRunning: { false }),
-                                sessionsRoot: paths.sessionsRoot)
+        return SessionSyncStore(engine: SessionSyncEngine(paths: paths, isClaudeRunning: { false }), paths: paths)
     }
 }
 
@@ -212,26 +286,28 @@ final class TemporaryHome: Sendable {
 
 /// A history collector that finds nothing and touches no files.
 struct EmptyUsageCollector: UsageCollecting {
-    func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport { .empty }
+    func collect(timeZone: TimeZone, parts: Bool) async throws -> UsageCollection { UsageCollection(report: .empty) }
 }
 
-extension WidgetDataStore {
+extension LimitsStore {
     static func forTesting(
-        _ runtimes: [ProviderRuntime],
-        registry: WidgetRegistry? = nil,
-        cache: ProviderSnapshotCache? = nil,
+        _ runtimes: [any DescribedRuntime],
+        registry: CardRegistry? = nil,
+        display: DisplaySettings? = nil,
+        cache: AccountSnapshotCache? = nil,
         defaults: UserDefaults,
         now: @escaping () -> Date = Date.init,
-        providerRefreshTimeout: TimeInterval = WidgetDataStore.defaultProviderRefreshTimeout,
+        refreshTimeout: TimeInterval = RefreshDeadline.defaultTimeout,
         offlineRetryDelays: [TimeInterval] = []
-    ) -> WidgetDataStore {
-        WidgetDataStore(
-            registry: registry ?? .from(runtimes),
-            providers: runtimes,
-            cache: cache ?? ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots"),
+    ) -> LimitsStore {
+        LimitsStore(
+            registry: registry ?? CardRegistry(cards: runtimes.map(\.card), descriptors: runtimes.flatMap(\.metricDescriptors)),
+            runtimes: Dictionary(uniqueKeysWithValues: runtimes.map { ($0.card.id, $0) }),
+            display: display ?? DisplaySettings(defaults: defaults),
+            cache: cache ?? AccountSnapshotCache(userDefaults: defaults, storageKey: "snapshots"),
             defaults: defaults,
             now: now,
-            providerRefreshTimeout: providerRefreshTimeout,
+            refreshTimeout: refreshTimeout,
             offlineRetryDelays: offlineRetryDelays
         )
     }
@@ -280,6 +356,61 @@ final class FailingVault: CredentialVault, @unchecked Sendable {
     }
 }
 
+/// Tells which thread used it, and holds the calls named in `held` until `release()`.
+final class HeldVault: CredentialVault, @unchecked Sendable {
+    enum Call { case load, save, update, delete }
+
+    let held = TestSwitch<Set<Call>>([])
+    let waiting = TestSwitch(false)
+    let deletes = TestSwitch(0)
+    /// How many more updates fail.
+    let failingUpdates = TestSwitch(0)
+    let wasUsedOnTheMainThread = TestSwitch(false)
+    private let gate = DispatchSemaphore(value: 0)
+    private let stored = InMemoryCredentialVault()
+
+    func release() {
+        held.value = []
+        gate.signal()
+    }
+
+    private func pass(_ call: Call) {
+        if Thread.isMainThread { wasUsedOnTheMainThread.value = true }
+        guard held.value.contains(call) else { return }
+        waiting.value = true
+        _ = gate.wait(timeout: .now() + 5)
+        waiting.value = false
+    }
+
+    func load(_ id: UUID) throws -> AccountCredential? {
+        pass(.load)
+        return try stored.load(id)
+    }
+
+    func save(_ credential: AccountCredential, for id: UUID) throws {
+        pass(.save)
+        try stored.save(credential, for: id)
+    }
+
+    func update(_ credential: AccountCredential, for id: UUID) throws {
+        pass(.update)
+        if failingUpdates.value > 0 {
+            failingUpdates.value -= 1
+            throw URLError(.cannotWriteToFile)
+        }
+        try stored.update(credential, for: id)
+    }
+
+    func delete(_ id: UUID) throws {
+        pass(.delete)
+        deletes.value += 1
+        try stored.delete(id)
+    }
+
+    /// What is stored, without going through `held`.
+    func peek(_ id: UUID) throws -> AccountCredential? { try stored.load(id) }
+}
+
 /// A stored account list with a Claude account and an entry of a kind this build does not have, with a
 /// field this build does not know, as a build with another provider would save it.
 enum StoredAccountList {
@@ -303,7 +434,7 @@ struct HostedPopover {
     let host: NSView
     let popover: PopoverState
     let defaults: UserDefaults
-    let dataStore: WidgetDataStore
+    let limitsStore: LimitsStore
 
     @MainActor
     func open() {
@@ -319,14 +450,15 @@ extension QuietWindowTestCase {
     /// height bridge on `MenuBarPopover`, cleared when the test ends, and then calls `open()`.
     func hostPopover(accounts labels: [String]) async throws -> HostedPopover {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let store = AccountStore.forTesting(defaults: defaults)
         let container = AppContainer.forTesting(accounts: store, defaults: defaults)
-        let ids = labels.map { store.add(kind: .claude, label: $0, credential: .oauth(.init(accessToken: "key"))).cardID }
+        for label in labels { await store.added(kind: .claude, label: label, credential: .oauth(.init(accessToken: "key"))) }
+        let ids = store.accounts.map(\.cardID)
         for _ in 0..<400 where container.layout.displayGroups.count < ids.count { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(container.layout.displayGroups.count, ids.count, "the accounts never reached the dashboard")
         for id in ids {
-            container.dataStore.snapshots[id] = ProviderSnapshot(
-                providerID: id, displayName: "Claude", plan: "Ultra",
+            container.limitsStore.snapshots[id] = AccountSnapshot(
+                cardID: id, displayName: "Claude", plan: "Ultra",
                 lines: ["Session", "Weekly"].map {
                     .progress(label: $0, used: 30, limit: 100, format: .percent, resetsAt: Date().addingTimeInterval(3600), periodDurationMs: 5 * 3_600_000)
                 }
@@ -348,7 +480,7 @@ extension QuietWindowTestCase {
                 .environment(container)
                 .environment(container.layout)
                 .environment(container.popover)
-                .environment(container.dataStore)
+                .environment(container.limitsStore)
                 .environment(container.renaming)
                 .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light)
         ))
@@ -360,7 +492,7 @@ extension QuietWindowTestCase {
             MenuBarPopover.clampHeight = nil
         }
         QuietTestProcess.show(panel, in: self)
-        return HostedPopover(panel: panel, host: hosting, popover: container.popover, defaults: defaults, dataStore: container.dataStore)
+        return HostedPopover(panel: panel, host: hosting, popover: container.popover, defaults: defaults, limitsStore: container.limitsStore)
     }
 }
 

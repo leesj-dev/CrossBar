@@ -237,10 +237,11 @@ function mockApps(canChange: boolean): Apps {
       {
         id: MAC,
         name: "Test Mac",
+        online: true,
         apps: [
           {
             app: "claudeApp",
-            name: "Claude",
+            name: "Claude Desktop",
             presence: "inUse",
             effect: "restartsApp",
             accounts: [
@@ -250,7 +251,7 @@ function mockApps(canChange: boolean): Apps {
           },
           {
             app: "claudeCode",
-            name: "Claude Code",
+            name: "Claude CLI",
             presence: "inUse",
             effect: "immediate",
             accounts: [
@@ -296,8 +297,8 @@ const OUTCOMES: Record<string, (confirmed: number | undefined) => Outcome> = {
     return {
       state: "needs_confirmation",
       sessions,
-      title: "Change Claude to Personal?",
-      message: `Claude will quit and reopen. ${sessions} Code sessions in it will stop.`,
+      title: "Change Claude Desktop to Personal?",
+      message: `Claude Desktop will quit and reopen. ${sessions} Code sessions in it will stop.`,
       confirm: "Quit and Reopen",
     };
   },

@@ -1,17 +1,19 @@
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class PaceMarkTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let week: TimeInterval = 7 * 24 * 3600
-    private let personal = Provider(id: "claude@1", kind: .claude, accountLabel: "Personal")
+    private let personal = AccountCard(id: "claude@1", kind: .claude, accountLabel: "Personal")
 
     private func limit(used: Double, elapsed: Double = 0.25, period: TimeInterval? = nil, kind: MetricKind = .percent,
-                       displayMode: WidgetDisplayMode = .remaining) -> WidgetData {
+                       displayMode: MeterStyle = .remaining) -> MetricReading {
         let period = period ?? week
-        var data = WidgetData(title: "Weekly", kind: kind, used: used, limit: 100, displayMode: displayMode)
+        var data = MetricReading(title: "Weekly", kind: kind, used: used, limit: 100, displayMode: displayMode)
+        data.showsPaceMarks = true
         data.resetsAt = now.addingTimeInterval(period * (1 - elapsed))
         data.periodDurationMs = Int(period * 1000)
         return data
@@ -58,7 +60,8 @@ final class PaceMarkTests: XCTestCase {
     }
 
     func testNoMarkOnFiguresBalancesOrUsedUpLimits() {
-        var balance = WidgetData(title: "Credits", kind: .dollars, used: 12.4, limit: nil)
+        var balance = MetricReading(title: "Credits", kind: .dollars, used: 12.4, limit: nil)
+        balance.showsPaceMarks = true
         balance.resetsAt = now.addingTimeInterval(week / 2)
         balance.periodDurationMs = Int(week * 1000)
         XCTAssertNil(balance.paceMark(now: now))
@@ -74,27 +77,27 @@ final class PaceMarkTests: XCTestCase {
     }
 
     func testTheSwitchDefaultsToOffTurnsMarksOnAndOffOnBothTabsAndSurvivesARelaunch() {
-        let descriptor = WidgetDescriptor.percent(key: "weekly", provider: personal, title: "Weekly")
-        let group = ProviderMetrics(provider: personal, metrics: [descriptor])
+        let descriptor = MetricDescriptor.percent(key: "weekly", card: personal, title: "Weekly")
+        let group = CardMetrics(card: personal, metrics: [descriptor])
         let defaults = isolatedDefaults()
-        let store = WidgetDataStore.forTesting(
-            [], registry: WidgetRegistry(providers: [personal], descriptors: [descriptor]), defaults: defaults, now: { self.now }
+        let store = LimitsStore.forTesting(
+            [], registry: CardRegistry(cards: [personal], descriptors: [descriptor]), defaults: defaults, now: { self.now }
         )
-        store.snapshots[personal.id] = ProviderSnapshot(
-            provider: personal, plan: nil,
+        store.snapshots[personal.id] = AccountSnapshot(
+            card: personal, plan: nil,
             lines: [.percent("Weekly", 95, resetsAt: now.addingTimeInterval(week / 2), periodMs: MetricPeriod.weekMs)],
             refreshedAt: now
         )
         func allUsageMarks() -> [Double?] { store.accounts(in: [group]).flatMap(\.lines).map { $0.data.dashboardRow(now: now).paceMark } }
 
-        XCTAssertFalse(store.showsPaceMarks)
+        XCTAssertFalse(store.display.showsPaceMarks)
         XCTAssertEqual(allUsageMarks(), [nil])
 
-        store.showsPaceMarks = true
+        store.display.showsPaceMarks = true
         XCTAssertEqual(allUsageMarks(), [0.5])
-        XCTAssertTrue(WidgetDataStore.forTesting([], defaults: defaults).showsPaceMarks, "the switch survives a relaunch")
+        XCTAssertTrue(DisplaySettings(defaults: defaults).showsPaceMarks, "the switch survives a relaunch")
 
-        store.showsPaceMarks = false
+        store.display.showsPaceMarks = false
         XCTAssertEqual(allUsageMarks(), [nil])
     }
 }

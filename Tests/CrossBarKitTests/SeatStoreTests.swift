@@ -1,6 +1,7 @@
 import CrossBarSeats
 import os
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// An app whose account changes in memory.
@@ -13,6 +14,9 @@ final class FakeSeat: SeatAdapter {
         var failure: String?
         var problem: String?
         var runningSessions = 0
+        var effect: SeatEffect?
+        var effectAfterNextPlan: SeatEffect?
+        var limits: [SessionLimit] = []
         /// Sessions that start right after somebody looked.
         var sessionsAfterNextPlan: Int?
         var captureFailure: String?
@@ -42,7 +46,7 @@ final class FakeSeat: SeatAdapter {
 
     private func seen(_ state: State) -> SeatState {
         SeatState(app: app, presence: state.presence, current: state.current, ready: state.saved.union(state.current),
-                  effect: app == .claudeCode ? .immediate : .restartsApp, problem: state.problem)
+                  effect: state.effect ?? (app == .claudeCode ? .immediate : .restartsApp), problem: state.problem)
     }
 
     func inspect() async -> SeatState {
@@ -63,6 +67,8 @@ final class FakeSeat: SeatAdapter {
             defer {
                 state.runningSessions = state.sessionsAfterNextPlan ?? state.runningSessions
                 state.sessionsAfterNextPlan = nil
+                state.effect = state.effectAfterNextPlan ?? state.effect
+                state.effectAfterNextPlan = nil
             }
             return state
         }
@@ -71,7 +77,7 @@ final class FakeSeat: SeatAdapter {
                           runningSessions: state.runningSessions)
     }
 
-    func change(to account: AccountKey) async throws -> SeatState {
+    func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
         if let gate {
             // Half done: the old sign-in is out and the new one is not in yet.
             state.withLock { $0.current = [] }
@@ -80,18 +86,21 @@ final class FakeSeat: SeatAdapter {
         return try state.withLock {
             if let failure = $0.failure { throw SeatError(failure, leftChanged: $0.doubt != nil) }
             $0.current = [account]
+            $0.limits.append(limit)
             $0.changes.append(account)
             return seen($0)
         }
     }
 
     /// The app is signed out and open on its sign-in screen.
-    func beginSignIn(_ account: AccountKey) async throws {
+    func beginSignIn(_ account: AccountKey, ending limit: SessionLimit) async throws {
         try state.withLock {
             if let failure = $0.failure { throw SeatError(failure) }
             $0.signIns.append(account)
             $0.saved.formUnion($0.current)
             $0.current = []
+            // It was quit for this.
+            $0.runningSessions = 0
         }
     }
 
@@ -104,7 +113,7 @@ final class FakeSeat: SeatAdapter {
 
     func adopt(_ signIn: NewSignIn, mayQuit: Bool) async throws -> SeatState {
         state.withLock { $0.adopted.append((signIn.account, mayQuit)) }
-        return try await change(to: signIn.account)
+        return try await change(to: signIn.account, ending: .none)
     }
 
     func address(of account: AccountKey) async -> String? { now.addresses[account] }
@@ -187,6 +196,93 @@ final class SeatStoreTests: XCTestCase {
         XCTAssertTrue(condition())
     }
 
+    func testWindowKeepsTheConfirmedCount() async {
+        for signIn in [false, true] {
+            let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+            app.set { $0.runningSessions = 2 }
+            let store = makeStore([app])
+            let question = SeatChangeQuestion(app: .claudeApp, account: b, isSignIn: signIn, sessions: 1)
+            await SeatChangeFlow().confirm(question, in: store)
+            XCTAssertEqual(app.now.changes, [])
+            XCTAssertEqual(app.now.signIns, [])
+            XCTAssertTrue(store.failures[.claudeApp]?.contains("Try again") == true)
+        }
+    }
+
+    func testWindowDoesNotQuitAnAppOpenedAfterThePlan() async {
+        for action in [SeatChoice.Action.signIn, .change] {
+            let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+            app.set { $0.effect = .immediate; $0.effectAfterNextPlan = .restartsApp }
+            let store = makeStore([app])
+            let choice = SeatChoice(key: b, title: "Work", detail: "", action: action)
+            await SeatChangeFlow().choose(choice, for: .claudeApp, in: store)
+            XCTAssertTrue(store.failures[.claudeApp]?.contains("opened") == true)
+            XCTAssertEqual(app.now.changes, [])
+            XCTAssertEqual(app.now.signIns, [])
+        }
+    }
+
+    func testCancellingASignInEndsNoSessions() async throws {
+        let app = FakeSeat(.claudeApp, current: a, saved: [a])
+        let store = makeStore([app])
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
+        app.set { $0.runningSessions = 1 }
+        await store.cancelSignIn(to: .claudeApp)
+        XCTAssertEqual(app.now.changes, [])
+        XCTAssertNotNil(store.failures[.claudeApp])
+        // Choosing the account asks about them first.
+        await store.change(.claudeApp, to: a, ending: .upTo(1))
+        XCTAssertEqual(app.now.changes, [a])
+        XCTAssertNil(store.pendingSignIns[.claudeApp])
+    }
+
+    func testCLIRetriesAnUnfinishedChange() async {
+        for request in [SeatsRequest.use(.claudeApp, b, endsSessions: false), .useEverywhere(.claude, b)] {
+            let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+            let store = makeStore([app])
+            app.set { $0.failure = "Failed"; $0.doubt = "Quit Claude first." }
+            await store.change(.claudeApp, to: b, ending: .upTo(0))
+            app.set { $0.failure = nil; $0.doubt = nil }
+            let reply = await store.answer(request)
+            XCTAssertEqual(reply.outcome, .changed)
+            XCTAssertEqual(app.now.changes, [b])
+        }
+    }
+
+    func testCLIAndPhoneRejectAppOpenedAfterPlan() async {
+        for yes in [false, true] {
+            let app = FakeSeat(.codex, saved: [c])
+            app.set { $0.effect = .immediate; $0.effectAfterNextPlan = .restartsApp }
+            let reply = await makeStore([app]).answer(.use(.codex, c, endsSessions: yes))
+            XCTAssertTrue(reply.error?.contains("opened") == true)
+            XCTAssertEqual(app.now.changes, [])
+        }
+        let app = FakeSeat(.codex, saved: [c])
+        app.set { $0.effect = .immediate; $0.effectAfterNextPlan = .restartsApp }
+        let result = await makeStore([app]).changeForPhone(.codex, to: c, confirmedSessions: nil)
+        guard case .needsConfirmation(let plan) = result else { return XCTFail("Missing confirmation") }
+        XCTAssertEqual(plan.runningSessions, 0)
+    }
+
+    func testCLIRestartWithZeroSessions() async {
+        for request in [SeatsRequest.use(.codex, c, endsSessions: false), .useEverywhere(.codex, c)] {
+            let app = FakeSeat(.codex, saved: [c])
+            let reply = await makeStore([app]).answer(request)
+            XCTAssertEqual(reply.outcome, .changed)
+            XCTAssertEqual(app.now.limits, [.upTo(0)])
+        }
+    }
+
+    func testCLIOnlyEndsSessionsCountedAtRequest() async {
+        for yes in [false, true] {
+            let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+            app.set { $0.runningSessions = yes ? 1 : 0; $0.sessionsAfterNextPlan = 2 }
+            let reply = await makeStore([app]).answer(.use(.claudeApp, b, endsSessions: yes))
+            XCTAssertTrue(reply.error?.contains(yes ? "Try again" : "Add --yes") == true)
+            XCTAssertEqual(app.now.changes, [])
+        }
+    }
+
     // MARK: Phones
 
     func testAPhoneChangesAnAppThatStaysOpenAtOnce() async {
@@ -257,13 +353,13 @@ final class SeatStoreTests: XCTestCase {
         let failed = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 0)
         XCTAssertEqual(failed, .failed("an account stayed."))
 
-        try await store.beginSignIn(.claudeCode, b)
+        try await store.beginSignIn(.claudeCode, b, ending: .none)
         let signingIn = await store.changeForPhone(.claudeCode, to: b, confirmedSessions: nil)
         XCTAssertEqual(signingIn, .failed("Someone is signing in to Claude CLI on this Mac."))
         XCTAssertNotNil(store.pendingSignIns[.claudeCode], "the sign-in goes on")
         await store.cancelSignIn(to: .claudeCode)
 
-        let running = Task { await store.change(.claudeCode, to: b) }
+        let running = Task { await store.change(.claudeCode, to: b, ending: .none) }
         await gate.waitUntilHeld()
         let busy = await store.changeForPhone(.claudeApp, to: b, confirmedSessions: 0)
         XCTAssertEqual(busy, .failed("Another account is being changed. Wait a moment, then try again."))
@@ -278,7 +374,7 @@ final class SeatStoreTests: XCTestCase {
         let store = makeStore([app, code])
         await store.refresh()
 
-        let failure = await store.change(.claudeCode, to: b)
+        let failure = await store.change(.claudeCode, to: b, ending: .none)
 
         XCTAssertNil(failure)
         XCTAssertEqual(store.state(of: .claudeCode)?.current, [b])
@@ -295,14 +391,14 @@ final class SeatStoreTests: XCTestCase {
         await store.refresh()
 
         // The view that started it goes away with the panel.
-        let view = Task { await store.change(.claudeApp, to: b) }
+        let view = Task { await store.change(.claudeApp, to: b, ending: .upTo(0)) }
         await gate.waitUntilHeld()
         view.cancel()
-        XCTAssertEqual(store.busy, .claudeApp)
+        XCTAssertEqual(store.busy?.app, .claudeApp)
 
-        let refused = await store.change(.claudeCode, to: b)
+        let refused = await store.change(.claudeCode, to: b, ending: .none)
         XCTAssertNotNil(refused)
-        XCTAssertEqual(store.busy, .claudeApp)
+        XCTAssertEqual(store.busy?.app, .claudeApp)
         XCTAssertNil(store.failures[.claudeCode], "nothing was tried there")
         await store.refresh()
         XCTAssertEqual(store.state(of: .claudeApp)?.current, [a], "a half-done change must not show")
@@ -320,21 +416,21 @@ final class SeatStoreTests: XCTestCase {
         let store = makeStore([app, code])
         app.set { $0.failure = "Claude stayed open." }
 
-        let failure = await store.change(.claudeApp, to: b)
+        let failure = await store.change(.claudeApp, to: b, ending: .upTo(0))
         XCTAssertEqual(failure, "Claude stayed open.")
-        await store.change(.claudeCode, to: b)
+        await store.change(.claudeCode, to: b, ending: .none)
         await store.refresh()
         XCTAssertEqual(store.failures, [.claudeApp: "Claude stayed open."])
 
         app.set { $0.failure = nil }
-        await store.change(.claudeApp, to: b)
+        await store.change(.claudeApp, to: b, ending: .upTo(0))
         XCTAssertEqual(store.failures, [:])
     }
 
     func testAnUnresolvedProblemIsSettledBeforeTheMigrationOfTheNextLaunch() async {
         let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
         app.set { $0.failure = "It could not be put back."; $0.doubt = "Quit Claude first." }
-        await makeStore([app]).change(.claudeApp, to: b)
+        await makeStore([app]).change(.claudeApp, to: b, ending: .upTo(0))
 
         // CrossBar is opened again.
         let store = makeStore([app]) { XCTAssertEqual(app.now.captures, 0) }
@@ -357,13 +453,12 @@ final class SeatStoreTests: XCTestCase {
         let code = FakeSeat(.claudeCode, current: a, saved: [a, b])
         let store = makeStore([app, code])
         var quits = 0
-        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1 }, .terminateNow, "nothing is under way")
-        XCTAssertEqual(AppDelegate.terminateReply(for: nil) { quits += 1 }, .terminateNow)
+        XCTAssertEqual(AppDelegate.terminateReply(for: store, saving: { _ in nil }) { quits += 1 }, .terminateNow, "nothing is under way")
 
-        let change = Task { await store.change(.claudeApp, to: b) }
+        let change = Task { await store.change(.claudeApp, to: b, ending: .upTo(0)) }
         await gate.waitUntilHeld()
-        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1 }, .terminateLater)
-        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1 }, .terminateLater, "asked twice")
+        XCTAssertEqual(AppDelegate.terminateReply(for: store, saving: { _ in nil }) { quits += 1 }, .terminateLater)
+        XCTAssertEqual(AppDelegate.terminateReply(for: store, saving: { _ in nil }) { quits += 1 }, .terminateLater, "asked twice")
         XCTAssertEqual(quits, 0)
         XCTAssertEqual(app.now.changes, [])
 
@@ -371,7 +466,7 @@ final class SeatStoreTests: XCTestCase {
         _ = await change.value
         XCTAssertEqual(quits, 1, "one answer, once the change has ended")
         XCTAssertEqual(app.now.changes, [b])
-        let refused = await store.change(.claudeCode, to: b)
+        let refused = await store.change(.claudeCode, to: b, ending: .none)
         XCTAssertNotNil(refused)
         XCTAssertEqual(code.now.changes, [])
     }
@@ -451,7 +546,7 @@ final class SeatStoreTests: XCTestCase {
     ) async throws -> SeatStore {
         let store = makeStore(seats, browser: browser)
         await store.refresh()
-        try await store.beginSignIn(seats[0].app, account ?? b, email: "b@example.com", mayQuit: mayQuit)
+        try await store.beginSignIn(seats[0].app, account ?? b, email: "b@example.com", ending: mayQuit ? .upTo(0) : .none)
         try await waitUntil { browser.now.open == seats[0].app }
         return store
     }
@@ -465,7 +560,7 @@ final class SeatStoreTests: XCTestCase {
         XCTAssertEqual(store.pendingSignIns[.claudeCode]?.account, b)
         XCTAssertEqual(store.state(of: .claudeCode)?.current, [a], "it keeps its account until there is a new sign-in")
         XCTAssertEqual(browser.now.emails, ["b@example.com"])
-        let failure = await store.change(.claudeApp, to: b)
+        let failure = await store.change(.claudeApp, to: b, ending: .upTo(0))
         XCTAssertNil(failure)
         await store.capture()
         XCTAssertEqual(code.now.captures, 1)
@@ -484,19 +579,19 @@ final class SeatStoreTests: XCTestCase {
         let code = FakeSeat(.claudeCode, current: a, gate: gates.0), app = FakeSeat(.claudeApp, current: a, saved: [a, b], gate: gates.1)
         let browser = FakeBrowser()
         let store = try await waiting([code, app], browser, mayQuit: true)
-        let change = Task { await store.change(.claudeApp, to: b) }
+        let change = Task { await store.change(.claudeApp, to: b, ending: .upTo(0)) }
         await gates.1.waitUntilHeld()
         browser.signIn(.claudeCode, "acct-b/org-b")
         try await waitUntil { browser.now.open == nil }
         try await Task.sleep(for: .milliseconds(150))
-        XCTAssertEqual(store.busy, .claudeApp)
+        XCTAssertEqual(store.busy?.app, .claudeApp)
         XCTAssertNotNil(store.pendingSignIns[.claudeCode])
 
         await gates.1.release()
         _ = await change.value
         await gates.0.waitUntilHeld()
-        XCTAssertEqual(store.busy, .claudeCode)
-        XCTAssertEqual(store.busyAccount, b)
+        XCTAssertEqual(store.busy?.app, .claudeCode)
+        XCTAssertEqual(store.busy?.account, b)
         XCTAssertNil(store.pendingSignIns[.claudeCode])
         // Too late to give up.
         await store.cancelSignIn(to: .claudeCode)
@@ -516,7 +611,7 @@ final class SeatStoreTests: XCTestCase {
         XCTAssertEqual(code.now.adopted.count, 0)
         XCTAssertEqual(code.now.current, [a])
         // Nothing is left that would stop the next one.
-        try await store.beginSignIn(.claudeCode, b)
+        try await store.beginSignIn(.claudeCode, b, ending: .none)
         try await waitUntil { browser.now.open == .claudeCode }
         await store.cancelSignIn(to: .claudeCode)
     }
@@ -527,7 +622,7 @@ final class SeatStoreTests: XCTestCase {
             let store = try await waiting([code], browser)
             let cancel = Task { await store.cancelSignIn(to: .claudeCode) }
             await Task.yield()
-            try await store.beginSignIn(.claudeCode, b)
+            try await store.beginSignIn(.claudeCode, b, ending: .none)
             await cancel.value
             try await Task.sleep(for: .milliseconds(20))
             XCTAssertNotNil(store.pendingSignIns[.claudeCode])
@@ -543,21 +638,21 @@ final class SeatStoreTests: XCTestCase {
         let browser = FakeBrowser()
         let store = try await waiting([code, codex, app], browser)
 
-        try await store.beginSignIn(.codex, d)
+        try await store.beginSignIn(.codex, d, ending: .none)
         XCTAssertNil(store.pendingSignIns[.claudeCode])
         XCTAssertEqual(browser.now.closed, 1, "the first has ended before the second begins")
         try await waitUntil { browser.now.open == .codex }
 
-        try await store.beginSignIn(.claudeCode, b)
+        try await store.beginSignIn(.claudeCode, b, ending: .none)
         try await waitUntil { browser.now.open == .claudeCode }
-        await store.change(.claudeCode, to: b)
+        await store.change(.claudeCode, to: b, ending: .none)
         XCTAssertNil(browser.now.open)
         XCTAssertEqual(code.now.changes, [b])
         XCTAssertEqual(store.failures, [:])
 
-        try await store.beginSignIn(.codex, d)
+        try await store.beginSignIn(.codex, d, ending: .none)
         try await waitUntil { browser.now.open == .codex }
-        try await store.beginSignIn(.claudeApp, b)
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
         XCTAssertNil(browser.now.open)
         XCTAssertEqual(Set(store.pendingSignIns.keys), [.claudeApp])
         XCTAssertEqual(codex.now.adopted.count, 0)
@@ -567,13 +662,13 @@ final class SeatStoreTests: XCTestCase {
         let code = FakeSeat(.claudeCode, current: a), browser = FakeBrowser()
         code.set { $0.refusal = "Close the session first." }
         let store = makeStore([code], browser: browser)
-        try await store.beginSignIn(.claudeCode, b)
+        try await store.beginSignIn(.claudeCode, b, ending: .none)
         try await waitUntil { store.failures == [.claudeCode: "Close the session first."] }
         XCTAssertEqual(browser.now.emails.count, 0, "the browser never opened")
         XCTAssertEqual(store.pendingSignIns, [:])
 
         code.set { $0.refusal = nil; $0.failure = "A session has started." }
-        try await store.beginSignIn(.claudeCode, b)
+        try await store.beginSignIn(.claudeCode, b, ending: .none)
         XCTAssertEqual(store.failures, [:])
         try await waitUntil { browser.now.open != nil }
         browser.signIn(.claudeCode, "acct-b/org-b")
@@ -594,13 +689,13 @@ final class SeatStoreTests: XCTestCase {
         let code = FakeSeat(.claudeCode, current: a), browser = FakeBrowser()
         let store = try await waiting([code], browser)
         var quits = 0
-        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1; XCTAssertNil(browser.now.open) }, .terminateLater)
-        XCTAssertEqual(AppDelegate.terminateReply(for: store) { quits += 1 }, .terminateLater, "asked twice")
+        XCTAssertEqual(AppDelegate.terminateReply(for: store, saving: { _ in nil }) { quits += 1; XCTAssertNil(browser.now.open) }, .terminateLater)
+        XCTAssertEqual(AppDelegate.terminateReply(for: store, saving: { _ in nil }) { quits += 1 }, .terminateLater, "asked twice")
         XCTAssertEqual(quits, 0)
         try await waitUntil { quits == 1 }
         XCTAssertEqual(browser.now.closed, 1)
         do {
-            try await store.beginSignIn(.claudeCode, b)
+            try await store.beginSignIn(.claudeCode, b, ending: .none)
             XCTFail("CrossBar is quitting")
         } catch {}
         XCTAssertNil(browser.now.open)
@@ -620,16 +715,17 @@ final class SeatStoreTests: XCTestCase {
         let app = FakeSeat(.claudeApp, current: a)
         let store = makeStore([app])
         await store.refresh()
-        try await store.beginSignIn(.claudeApp, b)
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
         XCTAssertEqual(store.state(of: .claudeApp)?.current, [])
         XCTAssertNotNil(store.pendingSignIns[.claudeApp])
         await store.cancelSignIn(to: .claudeApp)
         XCTAssertEqual(app.now.changes, [a])
+        XCTAssertEqual(app.now.limits, [.upTo(0)])
         XCTAssertEqual(store.state(of: .claudeApp)?.current, [a])
         XCTAssertEqual(store.pendingSignIns, [:])
 
         // Somebody signs in right before Cancel is pressed.
-        try await store.beginSignIn(.claudeApp, b)
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
         app.set { [b] in $0.current = [b] }
         await store.cancelSignIn(to: .claudeApp)
         XCTAssertEqual(app.now.current, [b])
@@ -638,7 +734,7 @@ final class SeatStoreTests: XCTestCase {
 
         // There was no account to go back to.
         app.set { $0.current = [] }
-        try await store.beginSignIn(.claudeApp, a)
+        try await store.beginSignIn(.claudeApp, a, ending: .upTo(0))
         await store.cancelSignIn(to: .claudeApp)
         XCTAssertEqual(app.now.changes, [a])
         XCTAssertEqual(store.pendingSignIns, [:])
@@ -648,22 +744,22 @@ final class SeatStoreTests: XCTestCase {
         let app = FakeSeat(.claudeApp, current: a), d = AccountKey(provider: "claude", identity: "acct-d/org-d")
         let store = makeStore([app])
         await store.refresh()
-        try await store.beginSignIn(.claudeApp, b)
-        try await store.beginSignIn(.claudeApp, d)
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
+        try await store.beginSignIn(.claudeApp, d, ending: .upTo(0))
         await store.cancelSignIn(to: .claudeApp)
         XCTAssertEqual(app.now.changes, [a])
 
         // The second one doesn't start, so the first goes on.
-        try await store.beginSignIn(.claudeApp, b)
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
         app.set { $0.failure = "It did not open." }
-        try? await store.beginSignIn(.claudeApp, d)
+        try? await store.beginSignIn(.claudeApp, d, ending: .upTo(0))
         XCTAssertEqual(store.pendingSignIns[.claudeApp]?.account, b)
         app.set { $0.failure = nil }
         await store.cancelSignIn(to: .claudeApp)
         XCTAssertEqual(app.now.changes, [a, a])
 
         // Cancelling fails, so it can be tried again.
-        try await store.beginSignIn(.claudeApp, b)
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
         app.set { $0.failure = "Claude stayed open." }
         await store.cancelSignIn(to: .claudeApp)
         XCTAssertEqual(store.failures, [.claudeApp: "Claude stayed open."])
@@ -673,9 +769,9 @@ final class SeatStoreTests: XCTestCase {
         XCTAssertEqual(app.now.changes, [a, a, a])
 
         // Somebody has signed in since the last look, so there is no first one any more.
-        try await store.beginSignIn(.claudeApp, b)
+        try await store.beginSignIn(.claudeApp, b, ending: .upTo(0))
         app.set { [b] in $0.current = [b]; $0.failure = "It did not open." }
-        try? await store.beginSignIn(.claudeApp, d)
+        try? await store.beginSignIn(.claudeApp, d, ending: .upTo(0))
         XCTAssertEqual(store.pendingSignIns, [:])
     }
 
@@ -711,22 +807,26 @@ final class SeatStoreTests: XCTestCase {
         let app = FakeSeat(.claudeApp, current: a)
         let store = makeStore([app])
         var needed = await store.claudeAppNeedsSignIn(to: "acct-a/org-a")
-        XCTAssertFalse(needed)
+        XCTAssertNil(needed)
         needed = await store.claudeAppNeedsSignIn(to: "acct-b/org-b")
-        XCTAssertTrue(needed)
+        XCTAssertEqual(needed, .upTo(0))
+        app.set { $0.effect = .immediate }
+        needed = await store.claudeAppNeedsSignIn(to: "acct-b/org-b")
+        XCTAssertEqual(needed, SessionLimit.none)
+        app.set { $0.effect = .restartsApp }
         app.set { $0.saved = [AccountKey(provider: "claude", identity: "acct-b/org-b")] }
         needed = await store.claudeAppNeedsSignIn(to: "acct-b/org-b")
-        XCTAssertFalse(needed)
+        XCTAssertNil(needed)
         app.set { $0.saved = []; $0.presence = .notInstalled }
         needed = await store.claudeAppNeedsSignIn(to: "acct-b/org-b")
-        XCTAssertFalse(needed)
+        XCTAssertNil(needed)
 
-        try await store.openClaudeAppSignIn(for: "acct-b/org-b")
+        try await store.openClaudeAppSignIn(for: "acct-b/org-b", ending: .upTo(0))
         XCTAssertEqual(app.now.signIns, [b])
         XCTAssertNil(store.busy)
         app.set { $0.failure = "It did not open." }
         do {
-            try await store.openClaudeAppSignIn(for: "acct-b/org-b")
+            try await store.openClaudeAppSignIn(for: "acct-b/org-b", ending: .upTo(0))
             XCTFail("the failure must reach the sheet")
         } catch {
             XCTAssertEqual(error.localizedDescription, "It did not open.")
@@ -775,6 +875,22 @@ final class SeatStoreTests: XCTestCase {
 
         reply = await store.answer(.use(.claudeApp, b, endsSessions: true))
         XCTAssertEqual(reply.outcome, .changed)
+    }
+
+    func testUseEverywhereCountsBeforeChangingTheFirstApp() async {
+        let gate = HeldResponse()
+        let code = FakeSeat(.claudeCode, current: a, saved: [a, b], gate: gate)
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+        app.set { $0.runningSessions = 1 }
+        let store = makeStore([code, app])
+        let request = Task { await store.answer(.useEverywhere(.claude, b)) }
+        await gate.waitUntilHeld()
+        app.set { $0.runningSessions = 2 }
+        await gate.release()
+        let reply = await request.value
+        XCTAssertEqual(code.now.changes, [b])
+        XCTAssertEqual(app.now.changes, [])
+        XCTAssertTrue(reply.error?.contains("Try again") == true)
     }
 
     func testUseEverywhereSkipsAppsWithNoCopyAndGoesOnAfterARefusal() async {

@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import Foundation
 import Observation
 

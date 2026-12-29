@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarCLI
 
 final class AppBundleLocatorTests: XCTestCase {

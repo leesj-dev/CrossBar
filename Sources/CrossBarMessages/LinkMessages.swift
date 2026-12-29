@@ -40,10 +40,12 @@ public struct LinkAccount: Codable, Equatable, Sendable {
     public var fetchedAt: Int?
     public var expiresAt: Int?
     public var resources: [String: LimitResource]
+    /// What the app calls each resource, by the same names. Nil from an earlier version.
+    public var titles: [String: String]?
 
     public init(
         key: AccountKey, provider: String, providerName: String, name: String, plan: String? = nil, problem: String? = nil,
-        fetchedAt: Int? = nil, expiresAt: Int? = nil, resources: [String: LimitResource] = [:]
+        fetchedAt: Int? = nil, expiresAt: Int? = nil, resources: [String: LimitResource] = [:], titles: [String: String]? = nil
     ) {
         self.key = key
         self.provider = provider
@@ -54,10 +56,11 @@ public struct LinkAccount: Codable, Equatable, Sendable {
         self.fetchedAt = fetchedAt
         self.expiresAt = expiresAt
         self.resources = resources
+        self.titles = titles
     }
 
     private enum CodingKeys: String, CodingKey {
-        case key, provider, name, plan, problem, resources
+        case key, provider, name, plan, problem, resources, titles
         case providerName = "provider_name"
         case fetchedAt = "fetched_at"
         case expiresAt = "expires_at"
@@ -75,6 +78,7 @@ public struct LinkAccount: Codable, Equatable, Sendable {
         expiresAt = try account.decodeIfPresent(Int.self, forKey: .expiresAt)
         // A resource that only a newer CrossBar can read is left out, and the others still count.
         resources = try account.decodeIfPresent([String: Known<LimitResource>].self, forKey: .resources)?.compactMapValues(\.value) ?? [:]
+        titles = try account.decodeIfPresent([String: String].self, forKey: .titles)
     }
 }
 
@@ -225,10 +229,6 @@ public enum LinkMessage: Equatable, Sendable {
     case moveHub(to: String)
     /// This Mac is connected to the new hub.
     case followed
-    /// This Mac becomes the hub in place of `hub`, and gets its history page by page.
-    case takeOver(id: String, name: String, origin: String)
-    case takePage(Data)
-    case stopTakingOver
 }
 
 public struct LinkBusy: Codable, Equatable, Sendable {
@@ -238,101 +238,6 @@ public struct LinkBusy: Codable, Equatable, Sendable {
     public init(app: SeatApp, account: AccountKey) {
         self.app = app
         self.account = account
-    }
-}
-
-extension LinkMessage: Encodable {
-    private enum LineKeys: String, CodingKey {
-        case type, mac, accounts, apps, busy, costs, origin, id, name, hub, count
-        case canChange = "can_change"
-        case namedAt = "named_at"
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var line = encoder.container(keyedBy: LineKeys.self)
-        switch self {
-        case .hello(let hello):
-            try line.encode("hello", forKey: .type)
-            try hello.encode(to: encoder)
-        case .limits(let accounts):
-            try line.encode("limits", forKey: .type)
-            try line.encode(accounts, forKey: .accounts)
-        case .seats(let apps, let busy):
-            try line.encode("seats", forKey: .type)
-            try line.encodeIfPresent(busy, forKey: .busy)
-            try line.encode(apps, forKey: .apps)
-        case .costs(let costs):
-            try line.encode("costs", forKey: .type)
-            try line.encode(costs, forKey: .costs)
-        case .usage(let usage):
-            try line.encode("usage", forKey: .type)
-            try usage.encode(to: encoder)
-        case .sessions(let sessions):
-            try line.encode("sessions", forKey: .type)
-            try sessions.encode(to: encoder)
-        case .sessionsWanted(let count):
-            try line.encode("sessions_wanted", forKey: .type)
-            try line.encode(count, forKey: .count)
-        case .publish(let origin):
-            try line.encode("publish", forKey: .type)
-            // The only field that is null rather than missing.
-            try line.encode(origin, forKey: .origin)
-        case .pairStart(let guest):
-            try line.encode("pair_start", forKey: .type)
-            switch guest {
-            case .phone(let canChange): try line.encode(canChange, forKey: .canChange)
-            case .mac: try line.encode(true, forKey: .mac)
-            }
-        case .pairCancel:
-            try line.encode("pair_cancel", forKey: .type)
-        case .deviceRole(let id, let canChange):
-            try line.encode("device_role", forKey: .type)
-            try line.encode(id, forKey: .id)
-            try line.encode(canChange, forKey: .canChange)
-        case .deviceRemove(let id):
-            try line.encode("device_remove", forKey: .type)
-            try line.encode(id, forKey: .id)
-        case .started(let id):
-            try line.encode("started", forKey: .type)
-            try line.encode(id, forKey: .id)
-        case .result(let id, let result):
-            try line.encode("result", forKey: .type)
-            try line.encode(id, forKey: .id)
-            try result.encode(to: encoder)
-        case .change(let id, let wish):
-            try line.encode("change", forKey: .type)
-            try line.encode(id, forKey: .id)
-            try wish.encode(to: encoder)
-        case .rename(let mac, let name, let namedAt):
-            try line.encode("rename", forKey: .type)
-            try line.encode(mac, forKey: .mac)
-            try line.encode(name, forKey: .name)
-            try line.encodeIfPresent(namedAt, forKey: .namedAt)
-        case .moveHub(let mac):
-            try line.encode("move_hub", forKey: .type)
-            try line.encode(mac, forKey: .mac)
-        case .followed:
-            try line.encode("followed", forKey: .type)
-        case .takeOver(let id, let name, let origin):
-            struct Hub: Encodable { var id, name, origin: String }
-            try line.encode("take_over", forKey: .type)
-            try line.encode(Hub(id: id, name: name, origin: origin), forKey: .hub)
-        case .takePage:
-            try line.encode("take_page", forKey: .type)
-        case .stopTakingOver:
-            try line.encode("stop_taking_over", forKey: .type)
-        }
-    }
-
-    /// The message with its line end.
-    package func line() throws -> Data {
-        if case .takePage(let page) = self {
-            // Passed on as it came. JSON has line ends only between its parts.
-            return Data(#"{"type":"take_page","archive":"#.utf8) + page.map { $0 == 0x0A || $0 == 0x0D ? 0x20 : $0 } + Data("}\n".utf8)
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        return try encoder.encode(self) + [0x0A]
     }
 }
 
@@ -425,74 +330,4 @@ public enum LinkEvent: Equatable, Sendable {
     case renamed(LinkOwnName)
     /// Another Mac is the hub now, and this is how to connect to it.
     case moved(MainMac)
-    case takingOver(LinkTakingOver)
-}
-
-/// How far the server is with taking over.
-public enum LinkTakingOver: Equatable, Sendable {
-    /// The hub so far connects with this token.
-    case begun(token: String)
-    case tookPage
-}
-
-extension LinkEvent {
-    private enum CodingKeys: String, CodingKey {
-        case type, `protocol`, devices, code, ended, mac, step, token, count
-        case canChange = "can_change"
-        case expiresAt = "expires_at"
-    }
-
-    /// `event` is nil for a type or a request this version doesn't know.
-    private struct Line: Decodable {
-        var event: LinkEvent?
-
-        init(from decoder: any Decoder) throws {
-            let line = try decoder.container(keyedBy: CodingKeys.self)
-            switch try line.decode(String.self, forKey: .type) {
-            case "ready":
-                guard try line.decode(Int.self, forKey: .protocol) == LinkProtocol.version else {
-                    throw DecodingError.dataCorruptedError(forKey: .protocol, in: line, debugDescription: "another protocol")
-                }
-                event = .ready(try LinkReady(from: decoder))
-            case "devices":
-                event = .devices(try line.decode([LinkDevice].self, forKey: .devices))
-            case "pairing":
-                if let end = try line.decodeIfPresent(LinkPairing.End.self, forKey: .ended) {
-                    event = .pairing(.ended(end))
-                } else {
-                    let isForMac = try line.decodeIfPresent(Bool.self, forKey: .mac) ?? false
-                    event = .pairing(.code(
-                        try line.decode(String.self, forKey: .code),
-                        for: isForMac ? .mac : .phone(canChange: try line.decode(Bool.self, forKey: .canChange)),
-                        expiresAt: try line.decode(Int.self, forKey: .expiresAt)))
-                }
-            case "request":
-                let expiresAt = try line.decode(Int.self, forKey: .expiresAt)
-                event = try LinkWaiting(from: decoder).request(expiresAt: expiresAt).map { .request($0) }
-            case "macs":
-                event = .macs(try LinkMacs(from: decoder))
-            case "usage":
-                event = .usage(try LinkUsageNews(from: decoder))
-            case "sessions":
-                event = .sessions(try LinkDaysNews(from: decoder))
-            case "sessions_wanted":
-                event = .sessionsWanted(try line.decode(Int.self, forKey: .count))
-            case "renamed":
-                event = .renamed(try LinkOwnName(from: decoder))
-            case "moved":
-                event = .moved(try MainMac(from: decoder))
-            case "hub":
-                switch try line.decode(String.self, forKey: .step) {
-                case "begun": event = .takingOver(.begun(token: try line.decode(String.self, forKey: .token)))
-                case "taken": event = .takingOver(.tookPage)
-                default: break
-                }
-            default:
-                break
-            }
-        }
-    }
-
-    /// Nil for a message this version doesn't know.
-    package static func parse(_ line: Data) throws -> LinkEvent? { try JSONDecoder().decode(Line.self, from: line).event }
 }

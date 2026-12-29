@@ -2,6 +2,7 @@ import AppKit
 import CrossBarSeats
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 @testable import CrossBarLink
 
@@ -45,6 +46,19 @@ final class AccountsTabTests: QuietWindowTestCase {
         pressAccessibly(try XCTUnwrap(accessibleButton("Show unused apps", in: hosted.host)))
         try await waitUntil { shows("Codex", hosted) }
         XCTAssertFalse(shows("Antigravity", hosted), "an app that isn't on this Mac can't be shown")
+    }
+
+    func testAnAccountListThatCannotBeReadIsSaidUntilAnAccountIsAdded() async throws {
+        let notice = "Couldn't read your accounts. Add them again."
+        let defaults = isolatedDefaults()
+        defaults.set(Data("{}".utf8), forKey: AccountStore.storageKey)
+        let store = AccountStore.forTesting(defaults: defaults)
+        let container = AppContainer.forTesting(accounts: store, defaults: defaults)
+        let hosted = open(AccountsFixture(container: container, defaults: defaults, cardIDs: []))
+        try await waitUntil { shows(notice, hosted) }
+        XCTAssertFalse(shows("No Accounts", hosted))
+        await store.added(kind: .claude, label: "Work", credential: .oauth(.init(accessToken: "key")))
+        try await waitUntil { shows("Work", hosted) && !shows(notice, hosted) }
     }
 
     func testAnotherMacHasACardThatCanBeChangedOnlyWhileItIsOnline() async throws {
@@ -115,7 +129,7 @@ final class AccountsTabTests: QuietWindowTestCase {
         code.set { $0.refusal = "Close the session first." }
         let fixture = try await AccountsFixture.make([personal, work], seats: [code], in: self)
         let hosted = open(fixture)
-        await fixture.container.seats.change(.claudeCode, to: personal.key)
+        await fixture.container.seats.change(.claudeCode, to: personal.key, ending: .none)
         try await waitUntil { shows("Warning: Close the session first.", hosted) }
         // It takes a click well beside its small mark.
         let button = try XCTUnwrap(accessibleButton("Dismiss Claude CLI Notice", in: hosted.host))
@@ -132,7 +146,7 @@ final class AccountsTabTests: QuietWindowTestCase {
         let app = FakeSeat(.claudeApp, current: personal.key, saved: [personal.key, work.key], gate: gate)
         let fixture = try await AccountsFixture.make([personal, work], seats: [app], in: self)
         let hosted = open(fixture)
-        let change = Task { await fixture.container.seats.change(.claudeApp, to: work.key) }
+        let change = Task { await fixture.container.seats.change(.claudeApp, to: work.key, ending: .upTo(0)) }
         await gate.waitUntilHeld()
         try await waitUntil { shows("Changing Claude Desktop to Work", hosted) }
         await gate.release()
@@ -195,7 +209,7 @@ final class AccountsTabTests: QuietWindowTestCase {
         readsAccessibility()
         let (window, _) = show(
             MacSeatsCard(flow: flow).environment(\.macName, "Example Mac").environment(container).environment(container.layout)
-                .environment(container.dataStore).environment(container.popover),
+                .environment(container.limitsStore).environment(container.popover),
             size: CGSize(width: PanelMetrics.width, height: 300))
         await flow.choose(choice(work), for: .claudeApp, in: container.seats)
         // A sheet keeps the panel open when the user clicks outside it.
@@ -282,7 +296,7 @@ final class AccountsTabTests: QuietWindowTestCase {
         await flow.choose(other, for: .codex, in: seats)
         let question = try XCTUnwrap(flow.question)
         XCTAssertEqual(question.confirm, "Sign In")
-        XCTAssertEqual(question.message, "You’ll sign in using your browser. Codex will then quit and reopen, and any running tasks will stop.")
+        XCTAssertEqual(question.message, "After you sign in, Codex will quit and reopen. Tasks running in it will stop.")
         XCTAssertNil(browser.now.open)
         await flow.confirm(question, in: seats)
         try await waitUntil { browser.now.open == .codex }
@@ -327,9 +341,9 @@ final class PopoverStateTests: XCTestCase {
         XCTAssertEqual(popover.screen, .dashboard)
         XCTAssertEqual(popover.dashboardTab, .accounts)
 
-        popover.customizeProviderID = "claude@1"
+        popover.accountPageID = "claude@1"
         popover.toggleAccounts()
-        XCTAssertNil(popover.customizeProviderID, "from an account's page it goes to the list first")
+        XCTAssertNil(popover.accountPageID, "from an account's page it goes to the list first")
         XCTAssertEqual(popover.dashboardTab, .accounts)
     }
 
@@ -353,17 +367,17 @@ final class PopoverStateTests: XCTestCase {
         for (name, leave) in ways {
             let popover = PopoverState()
             popover.openAccounts("claude@1")
-            popover.isAddingAccount = true
+            popover.accountSheet = .signInAgain(cardID: "claude@1")
             leave(popover)
-            XCTAssertNil(popover.customizeProviderID, name)
-            XCTAssertFalse(popover.isAddingAccount, name)
+            XCTAssertNil(popover.accountPageID, name)
+            XCTAssertNil(popover.accountSheet, name)
         }
     }
 
     func testTheEmptyUsageTabsSheetOutlivesThePanel() {
         let popover = PopoverState()
-        popover.isAddingAccount = true
+        popover.accountSheet = .add
         popover.reset()
-        XCTAssertTrue(popover.isAddingAccount)
+        XCTAssertEqual(popover.accountSheet, .add)
     }
 }

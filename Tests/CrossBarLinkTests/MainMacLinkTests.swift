@@ -1,4 +1,3 @@
-import CrossBarSeats
 import CrossBarUsage
 import XCTest
 @testable import CrossBarLink
@@ -16,6 +15,7 @@ private final class FakeMain: MacTransport {
         var news: [String] = []
         var refusal: (status: Int, code: String)?
         var isReachable = true
+        var beforeApproval: (@MainActor @Sendable () -> Void)?
         /// How the paths other than news are answered.
         var answers: [String: (Int, String)] = [:]
     }
@@ -47,6 +47,7 @@ private final class FakeMain: MacTransport {
         guard now.isReachable else { throw URLError(.cannotConnectToHost) }
         if let refusal = now.refusal { return (refusal.status, Data(#"{"code":"\#(refusal.code)","error":"Because."}"#.utf8)) }
         guard path == "/updates" else {
+            if path.hasPrefix("/requests/") { await now.beforeApproval?() }
             let answer = now.answers[path] ?? (200, "{}")
             return (answer.0, Data(answer.1.utf8))
         }
@@ -117,6 +118,32 @@ final class MainMacLinkTests: XCTestCase {
         XCTAssertEqual(strange?.hasPrefix("CrossBar can't read"), true)
     }
 
+    func testMacBodiesWithAnEarlierHub() async throws {
+        let link = make()
+        main.state.change {
+            $0.answers["/pair"] = (200, #"{"token":"secret","mac":{"id":"m","name":"Mini"}}"#)
+            $0.answers["/invite"] = (200, #"{"code":"ABCD","expires_at":123}"#)
+        }
+        let paired = try await MainMacLink.connect(.init(origin: origin, code: "ABCD"), macID: XCTUnwrap(UUID(uuidString: id)),
+                                                   macName: "Book", namedAt: 7, transport: main)
+        XCTAssertEqual(paired, MainMac(origin: origin, id: "m", name: "Mini", token: "secret"))
+        let invitation = try await link.invite()
+        XCTAssertEqual(invitation.link, "\(origin)/#ABCD")
+        XCTAssertEqual(invitation.expiresAt, 123)
+        try await link.rename(mac: "b", "Book")
+        try await link.moveHub(to: "b")
+        try await link.handOver(origin: origin, token: "t")
+        await link.giveUp("Expired.")
+        for (line, body) in [
+            ("POST /pair", #"{"protocol":1,"code":"ABCD","mac":{"id":"4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b01","name":"Book"},"named_at":7}"#),
+            ("POST /invite", "{}"), ("PUT /name", #"{"mac":"b","name":"Book"}"#), ("PUT /hub", #"{"mac":"b"}"#),
+            ("POST /hub/hand-over", #"{"origin":"https://mini.example.ts.net:8443","token":"t"}"#),
+            ("POST /hub/give-up", #"{"message":"Expired."}"#)
+        ] {
+            XCTAssertEqual(main.last(line) as NSDictionary?, try JSONSerialization.jsonObject(with: Data(body.utf8)) as? NSDictionary, line)
+        }
+    }
+
     // MARK: Telling
 
     func testItTellsEverythingWhenAskedAndThenOnlyWhatChanged() async throws {
@@ -162,6 +189,57 @@ final class MainMacLinkTests: XCTestCase {
         var part = UsagePart(start: 1_798_383_600, harness: .codex, model: "m", session: "codex:a")
         part.amount.tokens.input = tokens
         return [part]
+    }
+
+    func testTimedOutPiecesAreSentAgain() async throws {
+        let link = make()
+        main.tell("v1", more: #","sessions":"""#)
+        main.state.change {
+            $0.answers["/usage"] = (408, "{}")
+            $0.answers["/sessions"] = (408, "{}")
+        }
+        link.start()
+        link.send(.usage(LinkUsage(days: [1: used(5)], allDays: [1])))
+        try await waitUntil { self.main.count("PUT /usage") >= 2 }
+        main.state.change { $0.answers["/usage"] = nil }
+        link.send(.sessions(LinkSessions(days: [:], allDays: [])))
+        try await waitUntil { self.main.count("PUT /sessions") >= 2 }
+        XCTAssertEqual(main.last("PUT /usage")?["all_days"] as? [Int], [1])
+        XCTAssertEqual(main.last("PUT /sessions")?["all_days"] as? [Int], [])
+        XCTAssertEqual(link.status, .connected)
+    }
+
+    func testUsageThatNeverArrivesDoesNotKeepSessionsBack() async throws {
+        let link = make()
+        main.tell("v1", more: #","sessions":"""#)
+        main.state.change { $0.answers["/usage"] = (408, "{}") }
+        link.start()
+        link.send(.usage(LinkUsage(days: [1: used(5)], allDays: [1])))
+        link.send(.sessions(LinkSessions(days: [:], allDays: [])))
+        try await waitUntil { self.main.count("PUT /sessions") == 1 && self.main.count("PUT /usage") > 2 }
+    }
+
+    func testAReportRefusedAsAnotherVersionIsSaidUntilOneIsTaken() async throws {
+        let link = make()
+        main.state.change { $0.answers["/state"] = (409, #"{"code":"other_version","error":"No."}"#) }
+        link.start()
+        link.send(.sessionsWanted(100))
+        try await waitUntil { link.status == .otherVersion }
+        main.tell("v1")
+        try await waitUntil { self.main.count("GET /updates?after=v1") > 1 }
+        XCTAssertEqual(link.status, .otherVersion)
+        main.state.change { $0.answers["/state"] = nil }
+        try await waitUntil { link.status == .connected }
+    }
+
+    func testAChangeAskedForAfterRemovalIsRefusedAtOnce() async throws {
+        let link = make()
+        link.start()
+        main.state.change { $0.refusal = (401, "not_paired") }
+        try await waitUntil { link.status == .removed }
+        link.send(.change(id: "a", LinkWish(mac: "m", app: .codex, account: account)))
+        try await waitUntil { link.macs.changes.first?.state == .failed }
+        XCTAssertEqual(link.macs.changes.first?.message, "Because.")
     }
 
     func testUsageGoesInPiecesAndIsSentAgainUntilItArrived() async throws {
@@ -239,6 +317,59 @@ final class MainMacLinkTests: XCTestCase {
     }
 
     // MARK: Requests
+
+    func testStoppingBeforeApprovalDiscardsTheRequest() async throws {
+        let link = make()
+        link.onRequest = { _ in XCTFail("The link stopped before approval") }
+        main.state.change { $0.beforeApproval = { [weak link] in link?.stop() } }
+        main.tell("v1", requests: #"{"id":"a","kind":"change","app":"codex","account":"codex:b"}"#)
+        link.start()
+        try await waitUntil { self.main.count("POST /requests/a") == 1 }
+        try await Task.sleep(for: .milliseconds(30))
+    }
+
+    func testStoppingDiscardsAQueuedChange() async throws {
+        let link = make()
+        link.send(.change(id: "a", LinkWish(mac: "m", app: .codex, account: account)))
+        link.stop()
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(main.count("PUT /changes/a"), 0)
+    }
+
+    func testBadUsageAllowsSessionsAndWaitsBeforeRetrying() async throws {
+        for status in [400, 200] {
+            let link = make(look: .seconds(30))
+            main.state.change {
+                $0.answers["/usage"] = (status, "{}")
+                $0.answers["/sessions"] = (200, #"{"revision":"s","is_all":true,"is_last":true,"days":[]}"#)
+            }
+            main.tell("v1", usage: "u", more: #","sessions":"s""#)
+            link.start()
+            try await waitUntil { self.main.count("GET /usage") > 1 || link.known.sessions.revision == "s" }
+            try await Task.sleep(for: .milliseconds(30))
+            XCTAssertEqual(link.known.sessions.revision, "s")
+            XCTAssertEqual(main.count("GET /usage"), 1)
+            XCTAssertEqual(link.status, .connected)
+            main.state.change { $0.answers["/usage"] = (200, #"{"revision":"u","is_all":true,"is_last":true,"days":[]}"#) }
+            link.look()
+            try await waitUntil { link.known.usage.revision == "u" }
+            link.stop()
+        }
+    }
+
+    func testUnsafeUsageIsDroppedWithoutLosingOtherParts() throws {
+        let good = #"[1798383600,"codex","m","codex:a",1,7,1,0,0,0.5,1,8]"#
+        let huge = good.replacingOccurrences(of: ",7,", with: ",\(Int.max),")
+        let negative = good.replacingOccurrences(of: ",7,", with: ",-1,")
+        let late = good.replacingOccurrences(of: "1798383600", with: "\(Int.max)")
+        let parts = "[\(good),\(huge),\(negative),\(late)]"
+        let news = #"{"revision":"u","is_all":true,"is_last":true,"days":[{"mac":"b","day":1,"parts":\#(parts)}]}"#
+        let received = try JSONDecoder().decode(LinkUsageNews.self, from: Data(news.utf8))
+        XCTAssertEqual(received.days.first?.parts.map(\.amount.tokens.input), [7])
+        let cached = #"{"revision":"u","macs":{"b":{"1":\#(parts)}}}"#
+        let saved = try JSONDecoder().decode(OtherMacsDays<UsagePart>.self, from: Data(cached.utf8))
+        XCTAssertEqual(saved.macs["b"]?[1]?.map(\.amount.tokens.input), [7])
+    }
 
     func testARequestRunsOnlyAfterItWasApproved() async throws {
         let link = make()
@@ -338,10 +469,12 @@ final class MainMacLinkTests: XCTestCase {
         link.start()
         try await waitUntil { link.status == .connected }
         await link.leave()
-        XCTAssertEqual(main.asked.last?.line, "DELETE ")
-        let count = main.asked.count
         try await Task.sleep(for: .milliseconds(80))
-        XCTAssertEqual(main.asked.count, count)
+        // The question that was already on its way can still arrive.
+        let after = main.asked.map(\.line).drop { $0 != "DELETE " }
+        XCTAssertEqual(after.first, "DELETE ")
+        XCTAssertLessThanOrEqual(after.count, 2)
+        XCTAssertTrue(after.dropFirst().allSatisfy { $0.hasPrefix("GET /updates") }, "\(after)")
     }
 
     // MARK: The hub

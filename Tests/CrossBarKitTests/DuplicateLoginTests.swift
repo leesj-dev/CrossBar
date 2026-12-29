@@ -1,12 +1,13 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class DuplicateLoginTests: XCTestCase {
     func testSigningInToAnAddedClaudeAccountAgainNamesTheExistingOne() async throws {
         let store = makeStore()
-        store.add(kind: .claude, label: "Work", credential: Self.claude(identity: "acct/org"))
+        await store.added(kind: .claude, label: "Work", credential: Self.claude(identity: "acct/org"))
 
         let flow = flow(store) { Self.claude(identity: "acct/org") }
         flow.choose(.claude)
@@ -19,7 +20,7 @@ final class DuplicateLoginTests: XCTestCase {
 
     func testAnotherAccountOrOrganizationOfTheSameProviderIsAdded() async throws {
         let store = makeStore()
-        store.add(kind: .claude, label: "Work", credential: Self.claude(identity: "acct/org"))
+        await store.added(kind: .claude, label: "Work", credential: Self.claude(identity: "acct/org"))
 
         let flow = flow(store) { Self.claude(identity: "acct/other-org") }
         flow.choose(.claude)
@@ -30,8 +31,8 @@ final class DuplicateLoginTests: XCTestCase {
     func testAnUnreadableStoredSignInDoesNotAllowADuplicateAccount() async throws {
         let vault = FailingVault()
         vault.loadError.value = CocoaError(.fileReadNoPermission)
-        let store = AccountStore(defaults: isolatedDefaults(), vault: vault)
-        store.add(kind: .claude, label: "Work", credential: Self.claude(identity: "acct/org"))
+        let store = AccountStore.forTesting(defaults: isolatedDefaults(), vault: vault)
+        await store.added(kind: .claude, label: "Work", credential: Self.claude(identity: "acct/org"))
 
         let flow = flow(store) { Self.claude(identity: "acct/org") }
         flow.choose(.claude)
@@ -43,7 +44,7 @@ final class DuplicateLoginTests: XCTestCase {
 
     func testASignInWithoutAnIdentityIsAlwaysAdded() async throws {
         let store = makeStore()
-        store.add(kind: .claude, label: "Old", credential: .oauth(OAuthTokens(accessToken: "a")))
+        await store.added(kind: .claude, label: "Old", credential: .oauth(OAuthTokens(accessToken: "a")))
 
         let flow = flow(store) { .oauth(OAuthTokens(accessToken: "b")) }
         flow.choose(.claude)
@@ -77,12 +78,12 @@ final class DuplicateLoginTests: XCTestCase {
 
     private func makeStore() -> AccountStore {
         let defaults = isolatedDefaults()
-        return AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        return AccountStore.forTesting(defaults: defaults)
     }
 
     func testTheSameOrganizationIsNotAddedTwice() async throws {
         let store = makeStore()
-        store.add(kind: .copilot, label: "acme", organization: "acme", credential: .apiKey("first"))
+        await store.added(kind: .copilot, label: "acme", organization: "acme", credential: .apiKey("first"))
 
         let flow = flow(store) { .apiKey("second") }
         flow.choose(.copilot)
@@ -138,7 +139,7 @@ final class DuplicateLoginTests: XCTestCase {
 
     func testTheSameAPIKeyIsNotAddedTwice() async throws {
         let store = makeStore()
-        store.add(kind: .openrouter, label: "Personal", credential: .apiKey("sk-or-1"))
+        await store.added(kind: .openrouter, label: "Personal", credential: .apiKey("sk-or-1"))
 
         let http = RoutingHTTPClient { _ in HTTPResponse(statusCode: 200, headers: [:], body: Data(OpenRouterFixtures.standardKey.utf8)) }
         let flow = AddAccountFlow(store: store, openURL: { _ in }) { kind, _, _, _ in APIKeyLogin(kind: kind, http: http) }

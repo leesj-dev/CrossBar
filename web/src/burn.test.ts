@@ -65,6 +65,23 @@ describe("burnChart", () => {
     ]);
   });
 
+  it("marks local midnights across the end of daylight saving time", () => {
+    const { days } = burnChart({
+      ...rate([]),
+      from: "2026-10-31T15:00:00-04:00",
+      to: "2026-11-03T14:00:00-05:00",
+      points: [
+        { time: "2026-11-01T00:10:00-04:00", percent: 100 },
+        { time: "2026-11-01T23:50:00-05:00", percent: 100 },
+      ],
+    });
+    expect(days).toEqual([
+      { date: "2026-11-01", x: (9 / 72) * 100 },
+      { date: "2026-11-02", x: (34 / 72) * 100 },
+      { date: "2026-11-03", x: (58 / 72) * 100 },
+    ]);
+  });
+
   it("marks midnight in the response's timezone", () => {
     expect(burnChart(rate([["22T04:30", 100]])).days).toEqual([{ date: "2026-12-22", x: 50 }]);
   });

@@ -30,7 +30,8 @@ final class SessionListStore {
     @ObservationIgnored private var others: [OtherMacSessions] = []
     /// How many sessions the other Macs have been asked for. One that told fewer has no more.
     @ObservationIgnored private var wanted = LinkSession.first
-    @ObservationIgnored private var nextCursor: SessionPageCursor?
+    /// What follows `own`.
+    @ObservationIgnored private var listing: SessionListing?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var lastLoadedAt: Date?
@@ -65,10 +66,12 @@ final class SessionListStore {
         let expectedGen = generation
         let catalog = catalog
         let targetCount = max(pageSize, own.count)
-        let page = await Task.detached { catalog.loadPage(after: nil, pageSize: targetCount) }.value
+        let read = await Task.detached {
+            var listing = catalog.listing()
+            return (listing.next(targetCount), listing)
+        }.value
         guard generation == expectedGen else { return }
-        own = page.sessions
-        nextCursor = page.hasMore ? page.nextCursor : nil
+        (own, listing) = read
         hasLoaded = true
         combine()
     }
@@ -88,28 +91,28 @@ final class SessionListStore {
     }
 
     private func loadMoreOwn() async -> Bool {
-        guard let cursor = nextCursor else { return false }
+        guard let listing else { return false }
         let expectedGen = generation
-        let catalog = catalog
         let pageSize = pageSize
-        let page = await Task.detached { catalog.loadPage(after: cursor, pageSize: pageSize) }.value
+        let read = await Task.detached {
+            var listing = listing
+            return (listing.next(pageSize), listing)
+        }.value
         guard generation == expectedGen else { return false }
-        var seen = Set(own.map(\.id))
-        let appended = page.sessions.filter { seen.insert($0.id).inserted }
-        own.append(contentsOf: appended)
-        nextCursor = page.hasMore && !appended.isEmpty ? page.nextCursor : nil
+        own += read.0
+        self.listing = read.1
         return true
     }
 
     /// Asks for more and waits a moment for it. What comes later shows up by itself.
     private func loadMoreOfOthers() async -> Bool {
-        let asked = others.filter { $0.isOnline && $0.sessions.count >= wanted }.compactMap(\.sessions.last?.device)
+        let asked = others.filter { $0.isOnline && $0.told >= wanted }.compactMap(\.sessions.last?.device)
         let before = wanted
         wanted += LinkSession.first
         onWanted(wanted)
         let end = ContinuousClock.now + patience
         while ContinuousClock.now < end, !Task.isCancelled,
-              others.contains(where: { $0.isOnline && $0.sessions.count == before && $0.sessions.last?.device.map(asked.contains) == true }) {
+              others.contains(where: { $0.isOnline && $0.told == before && $0.sessions.last?.device.map(asked.contains) == true }) {
             try? await Task.sleep(for: .milliseconds(50))
         }
         return true
@@ -118,7 +121,7 @@ final class SessionListStore {
     // MARK: The other Macs
 
     func setOtherMacs(_ macs: [OtherMacSessions]) {
-        let macs = macs.map { OtherMacSessions(isOnline: $0.isOnline, sessions: $0.sessions.sorted(by: Self.isNewer)) }
+        let macs = macs.map { OtherMacSessions(isOnline: $0.isOnline, told: $0.told, sessions: $0.sessions.sorted(by: Self.isNewer)) }
         guard macs != others else { return }
         others = macs
         // The pages in between would be missing.
@@ -130,7 +133,10 @@ final class SessionListStore {
         // Joins the first read rather than reading every file twice.
         if !hasLoaded { await reload() }
         let catalog = catalog
-        return await Task.detached(priority: .utility) { catalog.loadPage(pageSize: count).sessions }.value
+        return await Task.detached(priority: .utility) {
+            var listing = catalog.listing()
+            return listing.next(count)
+        }.value
     }
 
     private static func isNewer(_ one: SessionSummary, _ other: SessionSummary) -> Bool {
@@ -139,7 +145,7 @@ final class SessionListStore {
 
     /// The oldest loaded session of this Mac and of each other that has more.
     private var ends: (own: SessionSummary?, others: [SessionSummary]) {
-        (nextCursor == nil ? nil : own.last, others.filter { $0.sessions.count >= wanted }.compactMap(\.sessions.last))
+        (listing?.hasMore == true ? own.last : nil, others.filter { $0.told >= wanted }.compactMap(\.sessions.last))
     }
 
     private var isOwnNext: Bool {

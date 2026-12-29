@@ -1,5 +1,6 @@
 import CrossBarSeats
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class LimitsEnvelopeTests: XCTestCase {
@@ -43,36 +44,37 @@ final class LimitsEnvelopeTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    private func input(_ provider: Provider, snapshot: ProviderSnapshot, descriptors: [WidgetDescriptor]) -> LimitsEnvelope.Input {
+    private func input(_ card: AccountCard, snapshot: AccountSnapshot, descriptors: [MetricDescriptor]) -> LimitsEnvelope.Input {
         LimitsEnvelope.Input(
-            registry: WidgetRegistry(providers: [provider], descriptors: descriptors),
-            snapshots: [provider.id: snapshot],
+            registry: CardRegistry(cards: [card], descriptors: descriptors),
+            refreshInterval: 300,
+            snapshots: [card.id: snapshot],
             generatedAt: generatedAt
         )
     }
 
     private func limitResource(
         _ key: String,
-        of provider: Provider,
-        snapshot: ProviderSnapshot,
-        descriptors: [WidgetDescriptor]
+        of card: AccountCard,
+        snapshot: AccountSnapshot,
+        descriptors: [MetricDescriptor]
     ) throws -> [String: Any] {
-        let root = try json(LimitsEnvelope.encode(input(provider, snapshot: snapshot, descriptors: descriptors)))
-        let entry = try XCTUnwrap((root["providers"] as? [String: Any])?[provider.id] as? [String: Any])
+        let root = try json(LimitsEnvelope.encode(input(card, snapshot: snapshot, descriptors: descriptors)))
+        let entry = try XCTUnwrap((root["providers"] as? [String: Any])?[card.id] as? [String: Any])
         return try XCTUnwrap((entry["resources"] as? [String: Any])?[key] as? [String: Any])
     }
 
     /// Everything but the new field stays as it was, and an account whose key isn't known has no field at all.
     func testTheAccountKeyIsAddedToItsEntryOnly() throws {
-        let provider = Provider(id: "codex@1a2b3c4d", kind: .codex)
-        let snapshot = ProviderSnapshot(providerID: provider.id, displayName: "ChatGPT", lines: [], refreshedAt: fetchedAt)
-        var input = input(provider, snapshot: snapshot, descriptors: [])
+        let card = AccountCard(id: "codex@1a2b3c4d", kind: .codex)
+        let snapshot = AccountSnapshot(cardID: card.id, displayName: "ChatGPT", lines: [], refreshedAt: fetchedAt)
+        var input = input(card, snapshot: snapshot, descriptors: [])
         let without = try json(LimitsEnvelope.encode(input))
-        input.accountKeys = [provider.id: AccountKey(rawValue: "codex:0123456789abcdef"), "codex@other": AccountKey(rawValue: "codex:x")]
+        input.accountKeys = [card.id: AccountKey(rawValue: "codex:0123456789abcdef"), "codex@other": AccountKey(rawValue: "codex:x")]
         var with = try json(LimitsEnvelope.encode(input))
 
         var providers = try XCTUnwrap(with["providers"] as? [String: [String: Any]])
-        XCTAssertEqual(providers[provider.id]?.removeValue(forKey: "accountKey") as? String, "codex:0123456789abcdef")
+        XCTAssertEqual(providers[card.id]?.removeValue(forKey: "accountKey") as? String, "codex:0123456789abcdef")
         with["providers"] = providers
         XCTAssertEqual(with as NSDictionary, without as NSDictionary)
     }
@@ -80,8 +82,8 @@ final class LimitsEnvelopeTests: XCTestCase {
     @MainActor
     func testEnvelopeMatchesTheDocumentedExample() throws {
         let account = Account(kind: .codex, label: "Work")
-        let snapshot = ProviderSnapshot(
-            providerID: account.cardID,
+        let snapshot = AccountSnapshot(
+            cardID: account.cardID,
             displayName: "ChatGPT",
             plan: "Pro 200",
             lines: [
@@ -93,9 +95,16 @@ final class LimitsEnvelopeTests: XCTestCase {
             ],
             refreshedAt: fetchedAt
         )
-        let descriptors = AccountProviderRuntime.widgetDescriptors(for: account)
-        let provider = AccountProviderRuntime.provider(for: account)
-        var request = input(provider, snapshot: snapshot, descriptors: descriptors)
+        let descriptors = account.metricDescriptors
+        let card = AccountCard(account: account)
+        var request = input(card, snapshot: snapshot, descriptors: descriptors)
+        // The phone page is told the app's names for the same limits; the document above has none.
+        XCTAssertEqual(
+            LimitsEnvelope.titles(of: snapshot, descriptors: descriptors), ["session": "Session", "credits": "Extra Usage"])
+        var renamed = snapshot
+        renamed.lineTitles = ["Session": "Renamed"]
+        XCTAssertEqual(
+            LimitsEnvelope.titles(of: renamed, descriptors: descriptors), ["session": "Renamed", "credits": "Extra Usage"])
         let actual = try json(LimitsEnvelope.encode(request))
         let expected = try json(Data(
             Self.documentedExample.replacingOccurrences(of: "\"codex\": {", with: "\"\(account.cardID)\": {").utf8
@@ -103,7 +112,7 @@ final class LimitsEnvelopeTests: XCTestCase {
 
         XCTAssertEqual(actual as NSDictionary, expected as NSDictionary)
 
-        request.generatedAt = fetchedAt.addingTimeInterval(RefreshSetting.stalenessThreshold)
+        request.generatedAt = fetchedAt.addingTimeInterval(600)
         let expired = try json(LimitsEnvelope.encode(request))
         let entries = try XCTUnwrap(expired["providers"] as? [String: [String: Any]])
         XCTAssertEqual(entries[account.cardID]?["stale"] as? Bool, true)
@@ -111,7 +120,8 @@ final class LimitsEnvelopeTests: XCTestCase {
 
     func testCardWithoutSnapshotHasNoEntryAndTheEnvelopeHasOnlyFilledKeys() throws {
         let input = LimitsEnvelope.Input(
-            registry: WidgetRegistry(providers: [Provider(id: "codex@ab12cd34", kind: .codex)], descriptors: []),
+            registry: CardRegistry(cards: [AccountCard(id: "codex@ab12cd34", kind: .codex)], descriptors: []),
+            refreshInterval: 300,
             snapshots: [:],
             generatedAt: generatedAt
         )
@@ -121,17 +131,18 @@ final class LimitsEnvelopeTests: XCTestCase {
     }
 
     func testProvidersPrintInTheRequestedOrderAndOnlyThoseRequested() throws {
-        let providers = ["claude@2", "claude@1"].map { Provider(id: $0, kind: .claude) }
-        let weekly = providers.map {
-            WidgetDescriptor.percent(key: "weekly", provider: $0, title: "Weekly").exportingLimit("weekly", unit: "percent")
+        let cards = ["claude@2", "claude@1"].map { AccountCard(id: $0, kind: .claude) }
+        let weekly = cards.map {
+            MetricDescriptor.percent(key: "weekly", card: $0, title: "Weekly").exportingLimit("weekly", unit: "percent")
         }
-        func snapshot(_ id: String) -> ProviderSnapshot {
-            ProviderSnapshot(providerID: id, displayName: "Z.ai",
-                             lines: [.progress(label: "Weekly", used: 1, limit: 100, format: .percent)],
-                             refreshedAt: fetchedAt)
+        func snapshot(_ id: String) -> AccountSnapshot {
+            AccountSnapshot(cardID: id, displayName: "Z.ai",
+                            lines: [.progress(label: "Weekly", used: 1, limit: 100, format: .percent)],
+                            refreshedAt: fetchedAt)
         }
         let input = LimitsEnvelope.Input(
-            registry: WidgetRegistry(providers: providers, descriptors: weekly),
+            registry: CardRegistry(cards: cards, descriptors: weekly),
+            refreshInterval: 300,
             snapshots: ["claude@1": snapshot("claude@1"), "claude@2": snapshot("claude@2"), "claude@3": snapshot("claude@3")],
             generatedAt: generatedAt
         )
@@ -141,18 +152,18 @@ final class LimitsEnvelopeTests: XCTestCase {
     }
 
     func testFlexibleConsumptionExportsUncappedValueWithoutInventingLimit() throws {
-        let provider = Provider(id: "claude", kind: .claude)
-        let extra = WidgetDescriptor.boundedDollars(
-            key: "extra", provider: provider, title: "Extra Usage",
+        let card = AccountCard(id: "claude", kind: .claude)
+        let extra = MetricDescriptor.boundedDollars(
+            key: "extra", card: card, title: "Extra Usage",
             metricLabel: "Extra usage spent", limit: 100
         ).exportingLimit("extraUsage", unit: "usd", source: .progressOrValue(kind: .dollars))
-        let snapshot = ProviderSnapshot(
-            providerID: "claude",
+        let snapshot = AccountSnapshot(
+            cardID: "claude",
             displayName: "Claude",
             lines: [.values(label: "Extra usage spent", values: [MetricValue(number: 12.5, kind: .dollars)])],
             refreshedAt: fetchedAt
         )
-        let resource = try limitResource("extraUsage", of: provider, snapshot: snapshot, descriptors: [extra])
+        let resource = try limitResource("extraUsage", of: card, snapshot: snapshot, descriptors: [extra])
 
         XCTAssertEqual(resource["used"] as? Double, 12.5)
         XCTAssertEqual(resource["unit"] as? String, "usd")
@@ -162,14 +173,14 @@ final class LimitsEnvelopeTests: XCTestCase {
     }
 
     func testClaudeExtraUsageExportsItsBillingCurrencyAsTheUnit() throws {
-        let provider = Provider(id: "claude", kind: .claude)
-        let extra = WidgetDescriptor.boundedDollars(
-            key: "extra", provider: provider, title: "Extra Usage",
+        let card = AccountCard(id: "claude", kind: .claude)
+        let extra = MetricDescriptor.boundedDollars(
+            key: "extra", card: card, title: "Extra Usage",
             metricLabel: "Extra usage spent", limit: 100
         ).exportingLimit("extraUsage", unit: "usd", source: .progressOrValue(kind: .dollars))
         func unit(_ line: MetricLine) throws -> String? {
-            let snapshot = ProviderSnapshot(providerID: "claude", displayName: "Claude", lines: [line], refreshedAt: fetchedAt)
-            return try limitResource("extraUsage", of: provider, snapshot: snapshot, descriptors: [extra])["unit"] as? String
+            let snapshot = AccountSnapshot(cardID: "claude", displayName: "Claude", lines: [line], refreshedAt: fetchedAt)
+            return try limitResource("extraUsage", of: card, snapshot: snapshot, descriptors: [extra])["unit"] as? String
         }
 
         XCTAssertEqual(try unit(.progress(label: "Extra usage spent", used: 12.34, limit: 50, format: .currency(code: "EUR"))), "eur")
@@ -178,17 +189,17 @@ final class LimitsEnvelopeTests: XCTestCase {
     }
 
     func testProgressResourceUnitFollowsRuntimeMetricFormat() throws {
-        let provider = Provider(id: "claude", kind: .claude)
-        let total = WidgetDescriptor.percent(
-            key: "usage", provider: provider, title: "Total Usage", metricLabel: "Total usage"
+        let card = AccountCard(id: "claude", kind: .claude)
+        let total = MetricDescriptor.percent(
+            key: "usage", card: card, title: "Total Usage", metricLabel: "Total usage"
         ).exportingLimit("totalUsage", unit: "percent")
-        let snapshot = ProviderSnapshot(
-            providerID: "claude",
+        let snapshot = AccountSnapshot(
+            cardID: "claude",
             displayName: "Claude",
             lines: [.progress(label: "Total usage", used: 37, limit: 750, format: .count(suffix: "requests"))],
             refreshedAt: fetchedAt
         )
-        let resource = try limitResource("totalUsage", of: provider, snapshot: snapshot, descriptors: [total])
+        let resource = try limitResource("totalUsage", of: card, snapshot: snapshot, descriptors: [total])
 
         XCTAssertEqual(resource["unit"] as? String, "requests")
         XCTAssertEqual(resource["used"] as? Double, 37)
@@ -198,13 +209,13 @@ final class LimitsEnvelopeTests: XCTestCase {
     @MainActor
     func testAReportedZeroCodexBalanceIsExported() throws {
         let account = Account(kind: .codex, label: "ChatGPT")
-        let provider = AccountProviderRuntime.provider(for: account)
+        let card = AccountCard(account: account)
         let usage = try CodexUsageMapper.mapUsageResponse(
             HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"credits":{"balance":"0"}}"#.utf8))
         )
         let resource = try limitResource(
-            "credits", of: provider, snapshot: ProviderSnapshot(provider: provider, plan: usage.plan, lines: usage.lines),
-            descriptors: AccountProviderRuntime.widgetDescriptors(for: account)
+            "credits", of: card, snapshot: AccountSnapshot(card: card, plan: usage.plan, lines: usage.lines),
+            descriptors: account.metricDescriptors
         )
         XCTAssertEqual(resource["available"] as? Double, 0)
     }
@@ -212,11 +223,11 @@ final class LimitsEnvelopeTests: XCTestCase {
     @MainActor
     func testResetExpiriesPrintSortedAsISO8601() throws {
         let account = Account(kind: .claude, label: "Claude")
-        let descriptors = AccountProviderRuntime.widgetDescriptors(for: account)
+        let descriptors = account.metricDescriptors
         let later = CrossBarISO8601.date(from: "2026-07-20T01:39:30.000Z")!
         let sooner = CrossBarISO8601.date(from: "2026-07-14T01:39:30.000Z")!
-        let snapshot = ProviderSnapshot(
-            providerID: account.cardID,
+        let snapshot = AccountSnapshot(
+            cardID: account.cardID,
             displayName: "Claude",
             lines: [.values(label: "Rate Limit Resets",
                             values: [MetricValue(number: 2, kind: .count, label: "available")],
@@ -224,7 +235,7 @@ final class LimitsEnvelopeTests: XCTestCase {
             refreshedAt: fetchedAt
         )
         let resource = try limitResource(
-            "rateLimitResets", of: AccountProviderRuntime.provider(for: account), snapshot: snapshot, descriptors: descriptors
+            "rateLimitResets", of: AccountCard(account: account), snapshot: snapshot, descriptors: descriptors
         )
 
         XCTAssertEqual(resource["kind"] as? String, "balance")
@@ -236,7 +247,7 @@ final class LimitsEnvelopeTests: XCTestCase {
     @MainActor
     func testEveryProviderKindDeclaresTheDocumentedResourceKeys() {
         let actual = Dictionary(uniqueKeysWithValues: ProviderKind.allCases.map { kind in
-            let descriptors = AccountProviderRuntime.widgetDescriptors(for: Account(kind: kind, label: kind.displayName))
+            let descriptors = Account(kind: kind, label: kind.displayName).metricDescriptors
             return (kind.rawValue, Set(descriptors.flatMap(\.limitResources).map(\.key)))
         })
         let expected: [String: Set<String>] = [
@@ -256,7 +267,7 @@ final class LimitsEnvelopeTests: XCTestCase {
         ]
 
         XCTAssertEqual(actual, expected)
-        let organization = AccountProviderRuntime.widgetDescriptors(for: Account(kind: .copilot, label: "acme", organization: "acme"))
+        let organization = Account(kind: .copilot, label: "acme", organization: "acme").metricDescriptors
         XCTAssertEqual(Set(organization.flatMap(\.limitResources).map(\.key)), ["orgCredits", "orgSpend"])
     }
 }

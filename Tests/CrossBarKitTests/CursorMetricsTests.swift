@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -64,7 +65,7 @@ final class CursorMetricsTests: XCTestCase {
         planName: String,
         summary: String? = nil,
         requests: String? = nil
-    ) async throws -> (plan: String?, data: [String: WidgetData], paths: [String]) {
+    ) async throws -> (plan: String?, data: [String: MetricReading], paths: [String]) {
         let account = Account(kind: .cursor, label: "Cursor")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: Self.accessToken, refreshToken: "refresh")), for: account.id)
@@ -83,23 +84,23 @@ final class CursorMetricsTests: XCTestCase {
             guard let body else { return HTTPResponse(statusCode: 404, headers: [:], body: Data()) }
             return HTTPResponse(statusCode: 200, headers: [:], body: Data(body.utf8))
         }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
+        let runtime = AccountRuntime(account: account, vault: vault, http: http)
         let defaults = isolatedDefaults()
-        let store = WidgetDataStore.forTesting([runtime], defaults: defaults)
-        _ = await store.refresh(providerID: runtime.provider.id, force: true)
-        XCTAssertNil(store.errorMessage(for: runtime.provider.id))
-        var data: [String: WidgetData] = [:]
-        for descriptor in runtime.widgetDescriptors {
-            let widget = store.data(for: descriptor)
-            if widget.hasData { data[widget.title] = widget }
+        let store = LimitsStore.forTesting([runtime], defaults: defaults)
+        _ = await store.refresh(cardID: runtime.card.id, force: true)
+        XCTAssertNil(store.errorMessage(for: runtime.card.id))
+        var data: [String: MetricReading] = [:]
+        for descriptor in runtime.metricDescriptors {
+            let reading = store.data(for: descriptor)
+            if reading.hasData { data[reading.title] = reading }
         }
-        return (store.plan(for: runtime.provider.id), data, http.requests.map(\.url.path))
+        return (store.plan(for: runtime.card.id), data, http.requests.map(\.url.path))
     }
 
     func testTheCardHasEveryOriginalMetricTitle() throws {
         let account = Account(kind: .cursor, label: "Cursor")
-        let runtime = AccountProviderRuntime(account: account, vault: InMemoryCredentialVault())
-        XCTAssertEqual(runtime.widgetDescriptors.map(\.sample.title), [
+        let runtime = AccountRuntime(account: account, vault: InMemoryCredentialVault())
+        XCTAssertEqual(runtime.metricDescriptors.map(\.sample.title), [
             "Total Usage", "Build Models", "Other Models", "Extra Usage", "Grok Bot", "Requests", "Credits"
         ])
     }
@@ -208,10 +209,10 @@ final class CursorMetricsTests: XCTestCase {
             usage: Self.enterpriseUsage, planName: "Enterprise",
             summary: Self.enterpriseSummary, requests: Self.requestUsage
         )
-        let runtime = AccountProviderRuntime(account: Account(kind: .cursor, label: "Cursor"), vault: InMemoryCredentialVault())
+        let runtime = AccountRuntime(account: Account(kind: .cursor, label: "Cursor"), vault: InMemoryCredentialVault())
         XCTAssertEqual(
             Set(individual.data.keys).union(enterprise.data.keys),
-            Set(runtime.widgetDescriptors.map(\.sample.title))
+            Set(runtime.metricDescriptors.map(\.sample.title))
         )
     }
 }

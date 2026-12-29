@@ -13,6 +13,7 @@ struct DashboardView: View {
     @State private var didEstablishHeight = false
     @State private var measuredIdeal = MeasuredPanelHeights()
     @State private var isOpening = false
+    @State private var openingTask: Task<Void, Never>?
     /// Set while a dashboard tab switch settles, so the panel eases to the new tab's height instead of
     /// taking it in one step.
     @State private var isSwitchingTab = false
@@ -41,13 +42,18 @@ struct DashboardView: View {
             }
             .coordinateSpace(name: Self.reorderSpace)
             .environment(\.concealsAccountNames, container.hideFromScreenShare.isConcealing)
-            .sheet(isPresented: $popover.isAddingAccount, onDismiss: { popover.signingInAgainProviderID = nil }) {
+            // By item, so the sheet keeps its content while it closes.
+            .sheet(item: $popover.accountSheet) { sheet in
                 AddAccountSheet(flow: AddAccountFlow(
                     store: container.accounts,
+                    login: container.logins.login(for:method:organization:domain:),
                     replaceCredential: { credential, id in try await container.signInAgain(credential, for: id) },
                     claudeAppNeedsSignIn: { await container.seats.claudeAppNeedsSignIn(to: $0) },
-                    openClaudeAppSignIn: { try await container.seats.openClaudeAppSignIn(for: $0) },
-                    signingInAgainTo: popover.signingInAgainProviderID.flatMap(container.accounts.account(cardID:))
+                    openClaudeAppSignIn: { try await container.seats.openClaudeAppSignIn(for: $0, ending: $1) },
+                    signingInAgainTo: {
+                        guard case .signInAgain(let cardID) = sheet else { return nil }
+                        return container.accounts.account(cardID: cardID)
+                    }()
                 ))
             }
             .background(
@@ -69,8 +75,8 @@ struct DashboardView: View {
                 if shown {
                     setHeight(animated: false)
                     isOpening = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(300))
+                    openingTask = Task { @MainActor in
+                        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
                         isOpening = false
                     }
                 } else {
@@ -84,7 +90,7 @@ struct DashboardView: View {
                 reorderLift = nil
                 if screen == .settings { hasVisitedSettings = true }
             }
-            .onChange(of: popover.customizeProviderID) { reorderLift = nil }
+            .onChange(of: popover.accountPageID) { reorderLift = nil }
             .onChange(of: popover.dashboardTab) { _, newTab in
                 reorderLift = nil
                 DashboardTab.recordLastOpened(newTab)
@@ -146,6 +152,8 @@ struct DashboardView: View {
         reorderLift = nil
         animatedHeight = 0
         didEstablishHeight = false
+        openingTask?.cancel()
+        isOpening = false
         tabSwitchSettleTask?.cancel()
         isSwitchingTab = false
         dashboardScrollPosition.scrollTo(edge: .top)

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -52,7 +53,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
     /// neither snaps to a remembered height and then again to the measured one, nor springs past the target.
     func testATabSwitchEasesThePanelOnceToTheNewHeight() async throws {
         let hosted = try await openWithController(accounts: ["Personal", "Work", "Team"])
-        try await waitUntil(timeout: .seconds(10)) { hosted.dataStore.refreshingProviderIDs.isEmpty && self.fitsContent(hosted) }
+        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
         let from = hosted.popover.dashboardTab
         let to: DashboardTab = from == .usage ? .models : .usage
         let start = hosted.panel.frame.height

@@ -1,3 +1,4 @@
+import CrossBarLinkLines
 import CrossBarMessages
 import Foundation
 import XCTest
@@ -32,9 +33,10 @@ private final class Book: Served {
     let state: ServerState
     let now = TestServer.now
 
-    init() throws {
+    init(database: Database? = nil) throws {
         state = ServerState(
-            database: try .inMemory(), macID: book, name: LinkOwnName(name: "MacBook", namedAt: 0), port: 49300)
+            database: try database ?? .inMemory(), macID: book, name: LinkOwnName(name: "MacBook", namedAt: 0), port: 49300)
+        if database != nil { try state.knowMacs() }
         tell(encoded(["type": "publish", "origin": origin]))
     }
 
@@ -60,12 +62,12 @@ private func send(_ server: any Served, _ token: String, _ method: String, _ pat
 }
 
 /// Connects a Mac to the server and returns its token.
-private func connect(_ server: TestServer, _ id: String, _ name: String) -> String {
+private func connect(_ server: any Served, _ id: String, _ name: String) -> String {
     _ = server.sent()
     server.tell(#"{"type":"pair_start","mac":true}"#)
     let code = server.sent()[0]["code"].text
     let body = encoded(["protocol": 1, "code": code, "mac": ["id": id, "name": name]] as [String: Any])
-    return server.send("POST", "/api/v1/mac/pair", [("host", TestServer.remote)], body).body["token"].text
+    return server.send("POST", "/api/v1/mac/pair", [("host", server.state.published ?? "")], body).body["token"].text
 }
 
 @discardableResult
@@ -101,8 +103,7 @@ private func copyAll(_ from: TestServer, _ token: String, _ to: any Served, _ si
         let got = send(from, token, "GET", "/hub/archive?after=\(after)\(since)")
         XCTAssertEqual(got.status, 200)
         _ = to.sent()
-        to.tell(#"{"type":"take_page","archive":\#(String(decoding: got.reply.body, as: UTF8.self))}"#)
-        XCTAssertEqual(to.sent().first, object(["type": "hub", "step": "taken"]))
+        XCTAssertNoThrow(try to.state.takePage(got.reply.body, firstFrom: after.isEmpty ? mini : nil))
         parts += 1
         guard let next = got.body["next"] as? String else { break }
         after = next
@@ -112,10 +113,8 @@ private func copyAll(_ from: TestServer, _ token: String, _ to: any Served, _ si
 
 private func takeOver(_ to: any Served) -> String {
     _ = to.sent()
-    let hub = ["id": mini, "name": "Mac mini", "origin": "https://\(TestServer.remote)"]
-    to.tell(encoded(["type": "take_over", "hub": hub] as [String: Any]))
-    let begun = to.sent().first { $0["type"].text == "hub" }
-    return begun?["token"].text ?? ""
+    do { return try to.state.beginTakingOver(id: mini, name: "Mac mini", now: now) }
+    catch { XCTFail("\(error)"); return "" }
 }
 
 /// A hub with two Macs, of which one is off.
@@ -173,10 +172,175 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(elsewhere.refusal, "410 moved")
         XCTAssertEqual(elsewhere.body["hub"], object(["id": book, "name": "MacBook", "origin": origin]))
         for (id, token) in [(studio, studioToken), (mini, token)] {
+            XCTAssertEqual(try next.state.database.device(tokenHash: Secret.hash(token))?.came, false)
             XCTAssertEqual(updates(next, id, token).status, 200)
+            XCTAssertEqual(try next.state.database.device(tokenHash: Secret.hash(token))?.came, true)
         }
         XCTAssertEqual(send(server, studioToken, "DELETE", "").status, 200)
         XCTAssertEqual(updates(server, studio, studioToken).refusal, "401 not_paired")
+    }
+
+    func testLastCopyRemovesOnlyMacsThatNeverConnectedHere() throws {
+        for connected in [false, true] {
+            let (server, bookToken, studioToken) = try hub()
+            let next = try Book()
+            server.tell(encoded(["type": "move_hub", "mac": book]))
+            let token = takeOver(next)
+            copyAll(server, bookToken, next, "")
+            if connected { XCTAssertEqual(updates(next, studio, studioToken).status, 200) }
+            XCTAssertEqual(send(server, studioToken, "DELETE", "").status, 200)
+            send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token])
+            copyAll(server, bookToken, next, "&since=\(now)")
+            XCTAssertEqual(next.state.others[studio] != nil, connected)
+            XCTAssertEqual(updates(next, studio, studioToken).status, connected ? 200 : 401)
+            XCTAssertEqual(updates(next, mini, token).status, 200)
+        }
+    }
+
+    func testLastCopyReplacesOnlyTokensThatWereNeverUsedHere() throws {
+        for connected in [false, true] {
+            let (server, bookToken, studioToken) = try hub()
+            let next = try Book()
+            server.tell(encoded(["type": "move_hub", "mac": book]))
+            let token = takeOver(next)
+            copyAll(server, bookToken, next, "")
+            if connected { XCTAssertEqual(updates(next, studio, studioToken).status, 200) }
+            let replacement = connect(server, studio, "Office")
+            XCTAssertEqual(send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token]).status, 200)
+            copyAll(server, bookToken, next, "&since=\(now)")
+            XCTAssertEqual(updates(next, studio, studioToken).status, connected ? 200 : 401)
+            XCTAssertEqual(updates(next, studio, replacement).status, connected ? 401 : 200)
+        }
+    }
+
+    func testLastCopyDoesNotBringBackAMacThatLeftHere() throws {
+        let (server, bookToken, studioToken) = try hub()
+        let next = try Book()
+        server.tell(encoded(["type": "move_hub", "mac": book]))
+        let token = takeOver(next)
+        copyAll(server, bookToken, next, "")
+        send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token])
+        XCTAssertEqual(updates(next, studio, studioToken).status, 200)
+        XCTAssertEqual(send(next, studioToken, "DELETE", "").status, 200)
+        copyAll(server, bookToken, next, "&since=\(now)")
+        XCTAssertNil(next.state.others[studio])
+        XCTAssertEqual(updates(next, studio, studioToken).status, 401)
+    }
+
+    func testLastCopyKeepsAMacThatPairedHere() throws {
+        for isListed in [false, true] {
+            let (server, bookToken, studioToken) = try hub()
+            let next = try Book()
+            server.tell(encoded(["type": "move_hub", "mac": book]))
+            let token = takeOver(next)
+            copyAll(server, bookToken, next, "")
+            if !isListed { XCTAssertEqual(send(server, studioToken, "DELETE", "").status, 200) }
+            let paired = connect(next, studio, "Studio")
+            send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token])
+            copyAll(server, bookToken, next, "&since=\(now)")
+            XCTAssertEqual(updates(next, studio, paired).status, 200)
+        }
+    }
+
+    func testAPageThatArrivesTwiceRemovesNobody() throws {
+        let (server, bookToken, studioToken) = try hub()
+        let next = try Book()
+        server.tell(encoded(["type": "move_hub", "mac": book]))
+        let token = takeOver(next)
+        let empty = try HubArchive(phone: false).reply().body
+        copyAll(server, bookToken, next, "")
+        send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token])
+        copyAll(server, bookToken, next, "&since=\(now)")
+        XCTAssertEqual(updates(next, studio, studioToken).status, 200)
+        XCTAssertEqual(updates(next, mini, token).status, 200)
+        try next.state.takePage(empty, firstFrom: mini)
+        try next.state.takePage(empty, firstFrom: mini)
+        XCTAssertEqual(updates(next, studio, studioToken).status, 200)
+        XCTAssertEqual(updates(next, mini, token).status, 200)
+    }
+
+    func testLastCopyKeepsTheDaysReportedHere() throws {
+        let (server, bookToken, studioToken) = try hub()
+        let next = try Book()
+        server.tell(encoded(["type": "move_hub", "mac": book]))
+        let token = takeOver(next)
+        try server.state.database.write(.sessions, mac: studio, day: 1, parts: "[1]")
+        copyAll(server, bookToken, next, "")
+        send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token])
+        let body: [String: Any] = ["protocol": 1, "now": now, "name": "Studio", "is_all": true]
+        XCTAssertEqual(send(next, studioToken, "PUT", "/state", body).status, 200)
+        try next.state.database.write(.usage, mac: studio, day: 20000, parts: "[2]")
+        try next.state.database.write(.sessions, mac: studio, day: 1, parts: "[]")
+        copyAll(server, bookToken, next, "&since=\(now)")
+        XCTAssertEqual(try next.state.database.copiedDays(.usage, after: 0).days.map(\.parts), ["[2]"])
+        XCTAssertTrue(try next.state.database.copiedDays(.sessions, after: 0).days.isEmpty)
+    }
+
+    func testLastCopyKeepsReportedDaysAfterRestart() throws {
+        let (server, bookToken, studioToken) = try hub()
+        let next = try Book()
+        server.tell(encoded(["type": "move_hub", "mac": book]))
+        let token = takeOver(next)
+        try server.state.database.write(.sessions, mac: studio, day: 1, parts: "[1]")
+        copyAll(server, bookToken, next, "")
+        send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token])
+        let body: [String: Any] = ["protocol": 1, "now": now, "name": "Studio", "is_all": true]
+        XCTAssertEqual(send(next, studioToken, "PUT", "/state", body).status, 200)
+        try next.state.database.write(.usage, mac: studio, day: 20000, parts: "[2]")
+        try next.state.database.write(.sessions, mac: studio, day: 1, parts: "[]")
+        try server.state.database.write(.sessions, mac: studio, day: 2, parts: "[3]")
+        try server.state.database.write(.usage, mac: studio, day: 20001, parts: "[4]")
+        let restarted = try Book(database: next.state.database)
+        copyAll(server, bookToken, restarted, "&since=\(now)")
+        XCTAssertEqual(try restarted.state.database.copiedDays(.usage, after: 0).days.map(\.parts), ["[2]", "[4]"])
+        XCTAssertEqual(try restarted.state.database.copiedDays(.sessions, after: 0).days.map(\.parts), ["[3]"])
+    }
+
+    func testLastCopyRemovesRevokedMacAfterRestart() throws {
+        let (server, bookToken, studioToken) = try hub()
+        let next = try Book()
+        server.tell(encoded(["type": "move_hub", "mac": book]))
+        let token = takeOver(next)
+        copyAll(server, bookToken, next, "")
+        XCTAssertEqual(send(server, studioToken, "DELETE", "").status, 200)
+        send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": token])
+        let restarted = try Book(database: next.state.database)
+        copyAll(server, bookToken, restarted, "&since=\(now)")
+        XCTAssertEqual(updates(restarted, studio, studioToken).status, 401)
+        XCTAssertEqual(updates(restarted, mini, token).status, 200)
+    }
+
+    func testLastListRollsBackAndRetries() throws {
+        let (server, bookToken, studioToken) = try hub()
+        let next = try Book()
+        server.tell(encoded(["type": "move_hub", "mac": book]))
+        _ = takeOver(next)
+        copyAll(server, bookToken, next, "")
+        XCTAssertEqual(send(server, studioToken, "DELETE", "").status, 200)
+        let db = next.state.database.connection
+        let page = try HubArchive(phone: false, usage: [.init(mac: mini, day: 1, parts: "[1]")]).reply().body
+        try db.script("CREATE TRIGGER fail BEFORE INSERT ON usage WHEN NEW.day = 1 BEGIN SELECT RAISE(ABORT, 'full'); END")
+        XCTAssertThrowsError(try next.state.takePage(page, firstFrom: mini))
+        XCTAssertEqual(try count(next, "device"), 2)
+        XCTAssertNotNil(next.state.others[studio])
+        XCTAssertEqual(try next.state.database.copiedDays(.usage, after: 0).days.map(\.mac), [studio])
+        try db.script("DROP TRIGGER fail")
+        for _ in 0..<2 { try next.state.takePage(page, firstFrom: mini) }
+        XCTAssertEqual(updates(next, studio, studioToken).status, 401)
+        XCTAssertEqual(try count(next, "usage"), 2)
+    }
+
+    func testLastCopyKeepsPairingAfterRestart() throws {
+        let (server, bookToken, studioToken) = try hub()
+        let next = try Book()
+        server.tell(encoded(["type": "move_hub", "mac": book]))
+        _ = takeOver(next)
+        copyAll(server, bookToken, next, "")
+        let paired = connect(next, studio, "Office")
+        let restarted = try Book(database: next.state.database)
+        copyAll(server, bookToken, restarted, "&since=\(now)")
+        XCTAssertEqual(updates(restarted, studio, studioToken).status, 401)
+        XCTAssertEqual(updates(restarted, studio, paired).status, 200)
     }
 
     func testNobodyElseGetsTheHistory() throws {
@@ -190,7 +354,7 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(send(server, studioToken, "POST", "/hub/hand-over", offer).refusal, "409 not_moving")
         let plain = ["origin": "http://a", "token": "x"]
         XCTAssertEqual(send(server, bookToken, "POST", "/hub/hand-over", plain).status, 400)
-        XCTAssertNil(server.state.moved)
+        XCTAssertNil(server.state.hubPhase.destination)
     }
 
     func testAMoveThatFailsLeavesTheHubWhereItIs() throws {
@@ -218,7 +382,7 @@ final class HubTests: XCTestCase {
         let next = try Book()
         _ = takeOver(next)
         XCTAssertEqual(try count(next, "device"), 1)
-        next.tell(#"{"type":"stop_taking_over"}"#)
+        try next.state.stopTakingOver()
         XCTAssertEqual(try count(next, "device"), 0)
     }
 
@@ -227,7 +391,7 @@ final class HubTests: XCTestCase {
         server.tell(encoded(["type": "move_hub", "mac": book]))
         send(server, bookToken, "POST", "/hub/hand-over", ["origin": origin, "token": "secret"])
         func tells(_ forwards: Bool) throws -> Bool {
-            server.state.moved = nil
+            server.state.hubPhase = .here
             _ = server.sent()
             try server.state.findMoved(forwards: forwards, now: now)
             return server.sent().contains { $0["type"].text == "moved" }
@@ -237,14 +401,14 @@ final class HubTests: XCTestCase {
         XCTAssertTrue(try tells(true))
         server.tell(#"{"type":"followed"}"#)
         XCTAssertFalse(try tells(true))
-        XCTAssertNotNil(server.state.moved)
+        XCTAssertNotNil(server.state.hubPhase.destination)
         XCTAssertEqual(try count(server, "device"), 2)
         try server.state.findMoved(forwards: true, now: now + forwardFor)
         XCTAssertEqual(try count(server, "device"), 0)
         // It is a hub of its own again.
-        server.state.moved = nil
+        server.state.hubPhase = .here
         try server.state.findMoved(forwards: false, now: now)
-        XCTAssertNil(server.state.moved)
+        XCTAssertNil(server.state.hubPhase.destination)
         XCTAssertEqual(try count(server, "moved"), 0)
     }
 
@@ -270,6 +434,35 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(updates(server, studio, studioToken).body["macs"][0]["name"].text, "Hub")
         XCTAssertEqual(name(studio, " \n"), 400)
         XCTAssertEqual(name("x", "X"), 404)
+    }
+
+    func testMacBodiesFromAnEarlierClient() throws {
+        let server = try TestServer()
+        server.tell(#"{"type":"pair_start","mac":true}"#)
+        let code = try XCTUnwrap(server.sent().first { $0["type"].text == "pairing" })["code"].text
+        let pair = #"{"protocol":1,"code":"\#(code)","mac":{"id":"\#(book)","name":"Book"},"named_at":7}"#
+        let paired = server.send("POST", "/api/v1/mac/pair", [("host", TestServer.remote)], pair).body
+        let token = paired["token"].text
+        XCTAssertEqual(paired, json(#"{"token":"\#(token)","mac":{"id":"\#(mini)","name":"Test Mac"}}"#))
+        let headers = [("host", TestServer.remote), ("authorization", "Bearer \(token)")]
+        let invitation = server.send("POST", "/api/v1/mac/invite", headers, "{}").body
+        XCTAssertEqual(invitation, json(#"{"code":"\#(invitation["code"].text)","expires_at":\#(now + 600)}"#))
+        report(server, token, "Book", 7, true)
+        updates(server, book, token)
+        for (method, path, body) in [
+            ("PUT", "/name", #"{"mac":"\#(book)","name":"Desk"}"#),
+            ("PUT", "/hub", #"{"mac":"\#(book)"}"#),
+            ("POST", "/hub/give-up", #"{"message":"Expired."}"#),
+            ("PUT", "/hub", #"{"mac":"\#(book)"}"#),
+            ("POST", "/hub/hand-over", #"{"origin":"https://book.example.ts.net:8443","token":"t"}"#)
+        ] {
+            let answer = server.send(method, "/api/v1/mac" + path, headers, body)
+            XCTAssertEqual(answer.status, 200)
+            XCTAssertEqual(answer.body, json("{}"))
+        }
+        let moved = updates(server, book, token)
+        let hub = #"{"id":"\#(book)","name":"Desk","origin":"https://book.example.ts.net:8443"}"#
+        XCTAssertEqual(moved.body, json(#"{"code":"moved","error":"The hub is another Mac now.","hub":\#(hub)}"#))
     }
 
     func testAnyMacCanInviteAnother() throws {
@@ -351,11 +544,11 @@ final class HubArchiveTests: XCTestCase {
         archive.macs = try from.database.copiedMacs()
         archive.samples = first.samples + second.samples
         let page = try archive.reply().body
-        for _ in 0..<2 { try to.takePage(page) }
+        for _ in 0..<2 { try to.takePage(page, firstFrom: mini) }
         XCTAssertEqual(try to.database.devices().map(\.mac), [studio])
         XCTAssertEqual(try to.database.device(tokenHash: token)?.namedAt, Int.max)
         XCTAssertEqual(try to.database.connection.first("SELECT count(*) FROM sample") { try $0.int(0) }, Database.samplesAtOnce + 1)
-        XCTAssertEqual(to.events.filter { $0 == .takingOver(.tookPage) }.count, 2)
+        XCTAssertTrue(to.events.isEmpty)
         // Times from another Mac may be anything.
         let device = try XCTUnwrap(to.database.devices().first)
         XCTAssertTrue(try to.database.saw(device, now: now))
@@ -363,14 +556,14 @@ final class HubArchiveTests: XCTestCase {
         XCTAssertEqual(to.others[studio]?.name, LinkOwnName(name: "Desk", namedAt: Int.max))
 
         to.events = []
-        try to.takePage(Data("{}".utf8))
+        XCTAssertThrowsError(try to.takePage(Data("{}".utf8), firstFrom: nil))
         XCTAssertTrue(to.events.isEmpty)
     }
 
     func testDaysOfUsageAreCopiedInPieces() throws {
         let from = try state(mini)
-        let long = #"[""# + String(repeating: "x", count: Database.longestCopiedUsage / 2) + #""]"#
-        for (revision, parts) in [long, "not JSON", long, "[]", "[1]"].enumerated() {
+        let long = #"[""# + String(repeating: "x", count: StoredSharedNews.longest / 2) + #""]"#
+        for (revision, parts) in [long, "not JSON", long, "[]", "[1]", "{}"].enumerated() {
             try from.database.connection.run(
                 "INSERT INTO usage(mac, day, parts, revision) VALUES ('m', ?1, ?2, ?1)", [revision + 1, parts])
         }
@@ -379,7 +572,7 @@ final class HubArchiveTests: XCTestCase {
         XCTAssertEqual(first.days[1].parts, "[]")
         XCTAssertEqual(first.next, 3)
         let rest = try from.database.copiedDays(.usage, after: 3)
-        XCTAssertEqual(rest.days.map(\.parts), ["[1]"])
+        XCTAssertEqual(rest.days.map(\.parts), ["[1]", "{}"])
         XCTAssertNil(rest.next)
     }
 
@@ -389,17 +582,17 @@ final class HubArchiveTests: XCTestCase {
         other.askedAt = now
         server.others[book] = other
         server.moveHubFromHere(to: book, now: now)
-        XCTAssertEqual(server.hubMove?.shown.problem, Failure.oldVersion.text)
+        XCTAssertEqual(server.hubPhase.shown?.problem, Failure.oldVersion.text)
         server.others[book]?.canMove = true
         try server.moveHub(to: book, now: now)
-        let id = server.hubMove?.shown.id
+        let id = server.hubPhase.shown?.id
         XCTAssertTrue(server.isNextHub(book))
         server.moveHubFromHere(to: book, now: now)
-        XCTAssertEqual(server.hubMove?.shown.id, id, "already moving")
+        XCTAssertEqual(server.hubPhase.shown?.id, id, "already moving")
         server.settleMove(now: now + moveWithin - 1)
         XCTAssertTrue(server.isNextHub(book))
         server.settleMove(now: now + moveWithin)
         XCTAssertFalse(server.isNextHub(book))
-        XCTAssertNotNil(server.hubMove?.shown.problem)
+        XCTAssertNotNil(server.hubPhase.shown?.problem)
     }
 }

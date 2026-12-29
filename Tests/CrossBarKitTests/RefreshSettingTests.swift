@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -15,7 +16,7 @@ final class RefreshSettingTests: XCTestCase {
         XCTAssertEqual(runtime.refreshCount, 0, "a snapshot under 5 minutes old is fresh at launch")
         XCTAssertEqual(store.snapshots["test"]?.line(label: "Session"),
                        .progress(label: "Session", used: 20, limit: 100, format: .percent))
-        XCTAssertEqual(store.data(for: runtime.widgetDescriptors[0]).valueText, "80%")
+        XCTAssertEqual(store.data(for: runtime.metricDescriptors[0]).valueText, "80%")
     }
 
     func testRelaunchRefetchesASnapshotOlderThanTheInterval() async {
@@ -32,7 +33,7 @@ final class RefreshSettingTests: XCTestCase {
         XCTAssertEqual(runtime.refreshCount, 1)
         XCTAssertEqual(store.snapshots["test"]?.line(label: "Session"),
                        .progress(label: "Session", used: 80, limit: 100, format: .percent))
-        XCTAssertEqual(store.data(for: runtime.widgetDescriptors[0]).valueText, "20%")
+        XCTAssertEqual(store.data(for: runtime.metricDescriptors[0]).valueText, "20%")
     }
 
     func testASnapshotFromTheFutureIsRefetched() async {
@@ -48,8 +49,8 @@ final class RefreshSettingTests: XCTestCase {
     private func storeSnapshot(
         used: Double, age: TimeInterval, into suite: UserDefaults, now: Date
     ) {
-        ProviderSnapshotCache(userDefaults: suite, storageKey: "snapshots").save(["test": ProviderSnapshot(
-            providerID: "test",
+        AccountSnapshotCache(userDefaults: suite, storageKey: "snapshots").save(["test": AccountSnapshot(
+            cardID: "test",
             displayName: "Test",
             lines: [.progress(label: "Session", used: used, limit: 100, format: .percent)],
             refreshedAt: now.addingTimeInterval(-age)
@@ -57,18 +58,18 @@ final class RefreshSettingTests: XCTestCase {
     }
 
     private func makeRuntime(used: Double) -> StubRuntime {
-        let provider = Provider(id: "test", kind: .codex)
-        let descriptor = WidgetDescriptor(
-            provider: provider,
+        let card = AccountCard(id: "test", kind: .codex)
+        let descriptor = MetricDescriptor(
+            card: card,
             key: "session",
             metricLabel: "Session",
-            sample: WidgetData(title: "Session", kind: .percent, used: used, limit: 100)
+            sample: MetricReading(title: "Session", kind: .percent, used: used, limit: 100)
         )
         return StubRuntime(
-            provider: provider,
+            card: card,
             descriptors: [descriptor],
-            snapshot: ProviderSnapshot(
-                providerID: "test",
+            snapshot: AccountSnapshot(
+                cardID: "test",
                 displayName: "Test",
                 lines: [.progress(label: "Session", used: used, limit: 100, format: .percent)],
                 refreshedAt: Date(timeIntervalSince1970: 1_800_000_000)
@@ -76,7 +77,7 @@ final class RefreshSettingTests: XCTestCase {
         )
     }
 
-    private func makeStore(runtime: StubRuntime, suite: UserDefaults, now: Date) -> WidgetDataStore {
-        WidgetDataStore.forTesting([runtime], defaults: suite, now: { now })
+    private func makeStore(runtime: StubRuntime, suite: UserDefaults, now: Date) -> LimitsStore {
+        LimitsStore.forTesting([runtime], defaults: suite, now: { now })
     }
 }

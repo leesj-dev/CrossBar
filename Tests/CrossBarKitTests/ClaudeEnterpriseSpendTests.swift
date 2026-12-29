@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// #1260: an Enterprise organization is billed by what it spends, so its Extra Usage row reads Spend.
@@ -24,10 +25,10 @@ final class ClaudeEnterpriseSpendTests: XCTestCase {
         let account = Account(kind: .claude, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "token", refreshToken: "refresh")), for: account.id)
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.now })
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
+        let runtime = AccountRuntime(account: account, vault: vault, http: http, now: { clock.now })
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
         func title() -> String? {
-            store.accounts(in: [ProviderMetrics(provider: runtime.provider, metrics: runtime.widgetDescriptors)])
+            store.accounts(in: [CardMetrics(card: runtime.card, metrics: runtime.metricDescriptors)])
                 .flatMap(\.lines).first { $0.descriptor.key == "extra" }?.data.title
         }
 

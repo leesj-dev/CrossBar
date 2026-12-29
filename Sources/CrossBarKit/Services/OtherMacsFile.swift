@@ -1,5 +1,5 @@
-import CrossBarFiles
 import CrossBarLink
+import CrossBarSystem
 import Foundation
 
 /// Keeps what the other Macs told, so the totals and the sessions of a connected Mac stay complete while it can't

@@ -58,9 +58,6 @@ ENGINE_BINARY="$APP_HELPERS/crossbar-engine"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 SIGN_ENTITLEMENTS="$ROOT_DIR/script/CrossBar.local.entitlements.plist"
 
-# Stop only the dev builds staged here, never an installed CrossBar with the same executable name.
-pkill -f "^$APP_BINARY" >/dev/null 2>&1 || true
-
 BUILD_ARGS=(-c "$CONFIG")
 if [ -n "$RELEASE_VERSION" ]; then
   # One app for Apple silicon and Intel Macs.
@@ -90,6 +87,9 @@ if [ ! -x "$BUILD_CLI_BINARY" ]; then
 fi
 
 echo "==> staging $APP_BUNDLE"
+# Stop only the dev builds staged here, never an installed CrossBar with the same executable name. Only now, so
+# that a failed build leaves the running app alone.
+pkill -f "^$APP_BINARY" >/dev/null 2>&1 || true
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_HELPERS" "$APP_RESOURCES" "$APP_FRAMEWORKS"
 cp "$BUILD_BINARY" "$APP_BINARY"
@@ -98,6 +98,8 @@ chmod +x "$APP_BINARY"
 chmod +x "$CLI_BINARY"
 cp "$BUILT_ENGINE" "$ENGINE_BINARY"
 cp -R "$BUILT_PAGE" "$APP_RESOURCES/Page"
+# The licenses ask that their texts come with the copies handed out.
+cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_RESOURCES/"
 # Sparkle is linked by the app only; ditto keeps the framework's symlinks.
 ditto "$BUILD_DIR/Sparkle.framework" "$APP_FRAMEWORKS/Sparkle.framework"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_BINARY"

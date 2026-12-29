@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import SwiftUI
 
 struct AddAccountSheet: View {
@@ -51,19 +52,12 @@ private struct ProviderChoiceStep: View {
     var body: some View {
         SheetHeader(provider: nil, title: "Add Account", message: "Choose a provider to sign in to.")
         ChoiceList(
-            items: AddAccountChoice.all,
+            items: ProviderKind.allCases,
             selection: $flow.selection,
-            choose: { choice in
-                switch choice {
-                case .provider(let kind): flow.choose(kind)
-                }
-            }
-        ) { choice in
-            switch choice {
-            case .provider(let provider):
-                ProviderIcon(id: provider.rawValue, side: 20, inset: 0.06)
-                Text(provider.displayName)
-            }
+            choose: { flow.choose($0) }
+        ) { provider in
+            ProviderIcon(id: provider.rawValue, side: 20, inset: 0.06)
+            Text(provider.displayName)
         }
         CancelRow(cancel: cancel)
     }
@@ -197,8 +191,7 @@ private struct BrowserSignInStep: View {
                 ErrorText(errorMessage, alignment: .center)
             } else {
                 if flow.isWorking {
-                    ProgressView()
-                        .controlSize(.small)
+                    MotionAwareProgressView()
                 }
                 Text(statusText)
                     .foregroundStyle(.secondary)
@@ -235,8 +228,8 @@ private struct BrowserSignInStep: View {
             return SheetAction(title: "Change Domain") { flow.changeDomain() }
         }
         return switch flow.prompt {
-        case .browser(let url, _): SheetAction(title: "Copy Link") { copy(url.absoluteString) }
-        case .deviceCode(let userCode, _): SheetAction(title: "Copy Code") { copy(userCode) }
+        case .browser(let url, _): SheetAction(title: "Copy Link") { Pasteboard.copy(url.absoluteString) }
+        case .deviceCode(let userCode, _): SheetAction(title: "Copy Code") { Pasteboard.copy(userCode) }
         case nil: SheetAction(title: "Copy Link", isDisabled: true) {}
         }
     }
@@ -258,13 +251,14 @@ private struct ClaudeAppStep: View {
     let accountName: String
 
     var body: some View {
+        let sessions = flow.claudeAppSessions
+        let warning = sessions == 1 ? "1 Code session in it will stop. " : "\(sessions) Code sessions in it will stop. "
         SheetHeader(
             provider: .claude,
             title: "Sign In to Claude Desktop Too?",
             message: """
-            To use this account in Claude Desktop later, sign in to it there once. It reopens on its sign-in screen, \
-            and Code sessions running in it stop. CrossBar keeps the sign-in of the account it’s on now, \
-            so you can go back to it.
+            Sign in there once so you can switch to this account later. Claude Desktop will reopen. \
+            \(sessions > 0 ? warning : "")Its current account stays saved.
             """
         )
         LabeledContent("Account") {
@@ -401,14 +395,13 @@ private struct OrganizationTokenStep: View {
 
 struct SheetHeader: View {
     let provider: ProviderKind?
-    var icon: String?
     let title: String
     let message: String
     var link: Link<Text>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let icon = icon ?? provider?.rawValue {
+            if let icon = provider?.rawValue {
                 ProviderIcon(id: icon, side: 32, inset: 0.04)
                     .padding(.bottom, 8)
             }
@@ -510,11 +503,4 @@ struct ErrorText: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: alignment)
     }
-}
-
-@MainActor
-private func copy(_ string: String) {
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    pasteboard.setString(string, forType: .string)
 }

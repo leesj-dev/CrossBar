@@ -1,10 +1,28 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class DisplaySettingsTests: QuietWindowTestCase {
+    func testDisablingTheLastAlertHidesTheDeniedNotice() async throws {
+        let defaults = isolatedDefaults()
+        let (_, window, host) = showSettings(.alerts, defaults: defaults, notifications: AppNotifications(authorizationStatus: { .denied }))
+        defer { window.close() }
+        func showsNotice() -> Bool {
+            nodes(in: host).contains { node in
+                (node.value(forKey: "accessibilityLabel") as? String)?.contains("Notifications are off") == true
+            }
+        }
+        let key = PaceMilestone.warning.settingKey
+        try await waitUntil { self.nodes(in: host).contains { $0.value(forKey: "accessibilityLabel") as? String == "Notify About Warning" } }
+        defaults.set(true, forKey: key)
+        try await waitUntil { showsNotice() }
+        defaults.set(false, forKey: key)
+        try await waitUntil { !showsNotice() }
+    }
+
     override func setUp() {
         super.setUp()
         MainActor.assumeIsolated { NSApplication.shared.setValue(true, forKey: "accessibilityEnhancedUserInterface") }
@@ -23,9 +41,9 @@ final class DisplaySettingsTests: QuietWindowTestCase {
 
     func testMenuBarIconsListsEveryAccountInDashboardOrderWithACheckboxThatIsSaved() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let personal = accounts.add(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key")))
-        _ = accounts.add(kind: .codex, label: "ChatGPT Work", credential: .oauth(.init(accessToken: "key")))
+        let accounts = AccountStore.forTesting(defaults: defaults)
+        let personal = await accounts.added(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key")))
+        _ = await accounts.added(kind: .codex, label: "ChatGPT Work", credential: .oauth(.init(accessToken: "key")))
         let (container, window, host) = showSettings(.display, defaults: defaults, accounts: accounts)
         defer { window.close() }
         func checkboxes() -> [(label: String, isOn: Bool, node: NSObject)] {
@@ -39,13 +57,13 @@ final class DisplaySettingsTests: QuietWindowTestCase {
             }
         }
         try await waitUntil { checkboxes().count == 2 }
-        XCTAssertEqual(checkboxes().map(\.label), container.layout.orderedProviders().map(\.accountName))
+        XCTAssertEqual(checkboxes().map(\.label), container.layout.orderedCards().map(\.accountName))
         XCTAssertEqual(checkboxes().map(\.isOn), [true, true], "every account starts checked")
 
-        let index = try XCTUnwrap(container.layout.orderedProviders().firstIndex { $0.id == personal.cardID })
+        let index = try XCTUnwrap(container.layout.orderedCards().firstIndex { $0.id == personal.cardID })
         checkboxes()[index].node.perform(NSSelectorFromString("accessibilityPerformPress"))
-        try await waitUntil { !container.dataStore.showsInMenuBar(personal.cardID) }
-        XCTAssertFalse(WidgetDataStore.forTesting([], defaults: defaults).showsInMenuBar(personal.cardID), "the choice is saved")
+        try await waitUntil { !container.display.showsInMenuBar(personal.cardID) }
+        XCTAssertFalse(DisplaySettings(defaults: defaults).showsInMenuBar(personal.cardID), "the choice is saved")
     }
 
     func testEachAlertsNotifySwitchDrivesItsOwnSavedSetting() async throws {
@@ -111,7 +129,7 @@ final class DisplaySettingsTests: QuietWindowTestCase {
         _ tab: SettingsTab, defaults: UserDefaults? = nil, accounts: AccountStore? = nil, notifications: AppNotifications = .shared
     ) -> (AppContainer, NSWindow, NSView) {
         let defaults = defaults ?? isolatedDefaults()
-        let accounts = accounts ?? AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = accounts ?? AccountStore.forTesting(defaults: defaults)
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults)
         container.popover.screen = .settings
         container.popover.settingsTab = tab
@@ -120,7 +138,7 @@ final class DisplaySettingsTests: QuietWindowTestCase {
             .environment(container)
             .environment(container.layout)
             .environment(container.popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
         let (window, host) = show(settings, size: CGSize(width: PanelMetrics.width, height: 900))
         return (container, window, host)
     }

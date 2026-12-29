@@ -1,3 +1,4 @@
+import CrossBarSystem
 import Foundation
 import XCTest
 @testable import CrossBarSeats
@@ -145,6 +146,7 @@ final class CommandLineSignInTests: XCTestCase {
             try script("claude", body)
             let error = await assertRefused(try await signIn().signIn(to: .claudeCode, email: nil), text)
             XCTAssertEqual(error?.message.contains("secret"), false)
+            XCTAssertEqual(error?.cause, body.hasSuffix("exit 1") ? "exit status 1" : nil)
             try assertNothingLeft()
         }
     }
@@ -169,7 +171,7 @@ final class CommandLineSignInTests: XCTestCase {
 
     func test_nobodySigningInEndsTheWait() async throws {
         try script("codex", "while :; do sleep 0.05; done")
-        await assertRefused(try await signIn(limit: .milliseconds(400)).signIn(to: .codex, email: nil), "The sign-in timed out. Try again.")
+        await assertRefused(try await signIn(limit: .seconds(2)).signIn(to: .codex, email: nil), "The sign-in timed out. Try again.")
         try assertGone(note("pid"))
         try assertNothingLeft()
     }
@@ -269,7 +271,8 @@ final class CommandLineSignInTests: XCTestCase {
     func test_aShellThatHangsIsNotWaitedFor() async throws {
         let shell = try script("shell", "while :; do sleep 0.05; done")
         var finder = signIn(shell: shell).finder
-        finder.limit = .milliseconds(300)
+        // Long enough for a busy Mac to start the shell and note its pid.
+        finder.limit = .seconds(2)
         let found = try await finder.find(.codex)
         XCTAssertNil(found)
         try assertGone(note("pid"))

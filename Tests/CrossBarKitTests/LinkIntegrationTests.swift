@@ -1,9 +1,10 @@
 import CrossBarSeats
-import CrossBarServer
 import CrossBarUsage
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 @testable import CrossBarLink
+@testable import CrossBarServer
 
 /// The app's side with the real server. The accounts and the apps are made up, the folders are temporary, and nothing
 /// is published.
@@ -60,8 +61,8 @@ final class LinkIntegrationTests: XCTestCase {
         return folder
     }
 
-    private func server(_ folder: URL, page: URL) -> LinkServer {
-        LinkServer(make: { LocalServer(dataFolder: folder, page: page, log: { _ in }) })
+    private func server(_ folder: URL, page: URL, timing: ServerTiming = ServerTiming()) -> LinkServer {
+        LinkServer(make: { LocalServer(dataFolder: folder, page: page, usesPlaceholders: false, timing: timing, log: { _ in }) })
     }
 
     func testAPhoneReadsLimitsAndChangesAnAccount() async throws {
@@ -175,16 +176,16 @@ final class LinkIntegrationTests: XCTestCase {
     /// One request in each session, all at the same time.
     private struct SessionsCollector: UsageCollecting {
         let sessions: [String: Int]
-        func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
+        func collect(timeZone: TimeZone, parts _: Bool) async throws -> UsageCollection {
             let day = [20_814: sessions.sorted { $0.key < $1.key }.map { session, tokens in
                 var part = UsagePart(start: 1_798_383_600, harness: .codex, model: "gpt-5.4", session: session)
                 part.amount.requests = 1
                 part.amount.tokens.input = tokens
                 return part
             }]
-            var report = UsageReport(rows: [], events: [], skipped: 0, timeZone: timeZone.identifier, updatedAt: Date()).adding([day])
-            report.parts = day
-            return report
+            let report = UsageReport(rows: [], events: [], skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
+                .adding([day], ownParts: [:])
+            return UsageCollection(report: report, local: LocalUsage(parts: day))
         }
     }
 
@@ -224,11 +225,12 @@ final class LinkIntegrationTests: XCTestCase {
         let work = AccountsFixture.Entry(kind: .claude, label: "Work", used: (42, 31))
         var containers: [String: AppContainer] = [:], links: [String: LinkStore] = [:], ids: [String: String] = [:]
         var defaults: [String: UserDefaults] = [:], storages: [String: MainMacStorage] = [:]
+        let timing = ServerTiming(newsWithin: .milliseconds(250), macOnlineFor: 3, watchEvery: .milliseconds(250))
         func store(_ name: String, _ defaults: UserDefaults) -> LinkStore {
             let storage = storages[name] ?? MainMacStorage.memory(defaults)
             storages[name] = storage
             return LinkStore(
-                defaults: defaults, server: server(root.appendingPathComponent(name), page: page),
+                defaults: defaults, server: server(root.appendingPathComponent(name), page: page, timing: timing),
                 publisher: PhonePublisher(commands: tailscales["\(name).example.ts.net"]!), storage: storage,
                 transport: Net(macs: tailscales), computerName: name)
         }
@@ -284,14 +286,14 @@ final class LinkIntegrationTests: XCTestCase {
 
         // One is off while the hub moves.
         studio.stop()
-        try await waitUntil(timeout: .seconds(60)) { mini.otherMacs.first { $0.id == ids["studio"] }?.isOnline == false }
+        try await waitUntil(timeout: .seconds(10)) { mini.otherMacs.first { $0.id == ids["studio"] }?.isOnline == false }
         mini.moveHub(to: ids["studio"]!)
         try await waitUntil { mini.hubMove?.problem != nil }
         // Without Tailscale nothing changes.
         let bookTailscale = tailscales["book.example.ts.net"]!
         bookTailscale.set(status: #"{"BackendState":"Stopped"}"#)
         mini.moveHub(to: ids["book"]!)
-        try await waitUntil(timeout: .seconds(20)) { book.hubMove?.problem == "Turn on Tailscale on that Mac." && book.takingOver == nil }
+        try await waitUntil(timeout: .seconds(20)) { book.hubMove?.problem == "Turn on Tailscale on that Mac." && book.takeover.phase == .idle }
         XCTAssertEqual(book.hubID, ids["mini"])
         XCTAssertFalse(book.servesMacs)
         XCTAssertEqual(book.mainMacStatus, .connected)
@@ -302,7 +304,7 @@ final class LinkIntegrationTests: XCTestCase {
         XCTAssertFalse(mini.servesMacs || mini.servesPhone)
         XCTAssertTrue(mini.forwards)
         XCTAssertEqual(mini.mainMacName, "Travel")
-        try await waitUntil(timeout: .seconds(20)) { book.takingOver == nil && book.otherMacs.contains { $0.name == "Server" && $0.isOnline } }
+        try await waitUntil(timeout: .seconds(20)) { book.takeover.phase == .idle && book.otherMacs.contains { $0.name == "Server" && $0.isOnline } }
         let old = "SELECT count(*), sum(used) FROM sample JOIN series ON id = series WHERE account = 'claude:old'"
         XCTAssertEqual(try sql(old, in: bookData), try sql(old, in: miniData))
         XCTAssertEqual(try sql("SELECT count(*) FROM device WHERE mac IS NOT NULL", in: bookData), "2")
@@ -387,6 +389,7 @@ final class LinkIntegrationTests: XCTestCase {
         XCTAssertEqual(mini.usageHistory.otherMacs.map(\.id), [bookID])
         XCTAssertFalse(mini.usageHistory.otherMacs[0].name.isEmpty)
         mini.usageHistory.scope = .mac(bookID)
+        await mini.usageHistory.combined()
         XCTAssertEqual(tokens(mini), [101])
 
         // Sessions: the newest at first, and more when someone gets that far.

@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import CrossBarSessions
 
@@ -15,7 +16,7 @@ final class SessionScannerTests: XCTestCase {
         XCTAssertEqual(rec.lastActivityAt, 5)
         XCTAssertTrue(rec.isArchived)
         XCTAssertEqual(rec.mtimeMs, 2_000_000)
-        XCTAssertEqual(rec.size, try rec.loadBytes().count)
+        XCTAssertEqual(Int(rec.signature.size), try rec.loadBytes().count)
         XCTAssertEqual(scan.fileCount, 2)
         XCTAssertEqual(scan.validCount, 2)
     }
@@ -99,6 +100,13 @@ final class SessionScannerTests: XCTestCase {
         XCTAssertEqual(folders[1].hint, ArchiveHint(exists: true, known: false, ids: []))
     }
 
+    func test_hintWithMoreInItIsNotKnown() throws {
+        let f = try F()
+        try f.writeRecord(F.keyA, F.sid(1))
+        try f.write(Data(#"{"v":1,"archived":[],"pinned":["x"]}"#.utf8), to: try f.folder(F.keyA), name: SessionScanner.hintFile)
+        XCTAssertEqual(try SessionScanner.scan(root: f.root).folders[0].hint, ArchiveHint(exists: true, known: false, ids: []))
+    }
+
     func test_reportsNoHintWhenAbsent() throws {
         let f = try F()
         try f.writeRecord(F.keyA, F.sid(1))
@@ -118,7 +126,7 @@ final class SessionScannerTests: XCTestCase {
         try f.writeRecord(F.keyA, F.sid(1), lastActivityAt: 12345)
         let scan = try SessionScanner.scan(root: f.root)
         let rec = try XCTUnwrap(scan.folders.first?.records[F.sid(1)])
-        XCTAssertEqual(rec.size, try rec.loadBytes().count)
+        XCTAssertEqual(Int(rec.signature.size), try rec.loadBytes().count)
     }
 
     func test_cachedScanReusesUnchangedRecordsAndRereadsRewrittenOnes() throws {
@@ -164,5 +172,20 @@ final class SessionScannerTests: XCTestCase {
         for name in names {
             XCTAssertEqual(SessionScanner.recordID(name), SessionScanner.firstGroup(SessionScanner.recordName, name), name)
         }
+    }
+}
+
+extension SessionRecord {
+    fileprivate static func digest(of bytes: Data) -> Data { Data(SHA256.hash(data: bytes)) }
+}
+
+extension SessionScanner {
+    // swiftlint:disable:next force_try
+    fileprivate static let recordName = try! NSRegularExpression(pattern: "^(local_\(uuid))\\.json$", options: .caseInsensitive)
+
+    fileprivate static func firstGroup(_ re: NSRegularExpression, _ s: String) -> String? {
+        let range = NSRange(s.startIndex..., in: s)
+        guard let m = re.firstMatch(in: s, range: range), let r = Range(m.range(at: 1), in: s) else { return nil }
+        return String(s[r])
     }
 }

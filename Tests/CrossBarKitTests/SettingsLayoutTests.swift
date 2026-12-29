@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -13,7 +14,7 @@ final class SettingsLayoutTests: QuietWindowTestCase {
 
     private func assertNoHorizontalScroll(tab: SettingsTab, line: UInt = #line) async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = AccountStore.forTesting(defaults: defaults)
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults)
         container.popover.screen = .settings
         container.popover.settingsTab = tab
@@ -22,7 +23,7 @@ final class SettingsLayoutTests: QuietWindowTestCase {
             .environment(container)
             .environment(container.layout)
             .environment(container.popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
         let (window, host) = show(settings, size: CGSize(width: PanelMetrics.width, height: 600))
         defer { window.close() }
 

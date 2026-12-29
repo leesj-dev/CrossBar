@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class OAuthFoundationTests: XCTestCase {
@@ -110,6 +111,19 @@ final class OAuthFoundationTests: XCTestCase {
             XCTAssertTrue(reply.hasPrefix("HTTP/1.1 200 "), reply)
             XCTAssertEqual(reply.components(separatedBy: "HTTP/1.1 ").count, 2, "one reply per connection")
         }
+    }
+
+    func testLoopbackCallbackIgnoresAConnectionThatSendsNothing() async throws {
+        let server = try await LoopbackCallbackServer.start(state: "expected")
+        let callback = Task { try await server.waitForCode() }
+        let probe = try await CallbackClient(server)
+        try await probe.send("", closing: true)
+        let reply = await probe.reply()
+        guard reply.isEmpty else { return XCTFail("nothing was asked, yet it answered: \(reply)") }
+        let browser = try await CallbackClient(server)
+        try await browser.send("GET /callback?code=demo&state=expected HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        let code = try await callback.value
+        XCTAssertEqual(code, "demo")
     }
 
     func testLoopbackCallbackRefusesAHeaderCutOffOrPast16KiB() async throws {

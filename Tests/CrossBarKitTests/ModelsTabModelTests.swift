@@ -2,6 +2,7 @@ import AppKit
 import CrossBarUsage
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class ModelsTabModelTests: XCTestCase {
@@ -56,6 +57,19 @@ final class ModelsTabModelTests: XCTestCase {
         XCTAssertEqual(m.models[0].unpricedRequests, 3)
         XCTAssertEqual(m.models[0].value, 0)
         XCTAssertEqual(make([row("not-a-model", "2026-11-11", input: 100, requests: 3)]).models[0].unpricedRequests, 0)
+    }
+
+    func test_oldHiddenIDsHideTheMergedModels() {
+        let defaults = UserDefaults(suiteName: "ModelsTabModelTests.\(UUID().uuidString)")!
+        let old = ["claude-haiku-4.5-20251001", "anthropic/claude-sonnet-4.5"]
+        defaults.set(old, forKey: ModelsSetting.hiddenKey)
+        let rows = ["claude-haiku-4-5-20251001", "claude-haiku-4.5", "claude-sonnet-4-5"].map {
+            row($0, "2026-11-11", input: 10)
+        }
+        let model = make(rows, hidden: ModelsSetting.hidden(defaults))
+        XCTAssertEqual(model.models.count, 2)
+        XCTAssertEqual(model.total, 0)
+        XCTAssertEqual(defaults.stringArray(forKey: ModelsSetting.hiddenKey), old)
     }
 
     func test_hiddenModelsStayListedButLeaveTotals() {

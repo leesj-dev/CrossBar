@@ -1,43 +1,44 @@
 import Foundation
 import os
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class RefreshTimeoutTests: XCTestCase {
     func testHungProviderRefreshFailsAndStopsTheSpinner() async throws {
-        let (provider, descriptor) = makeProvider()
-        let runtime = HangingProviderRuntime(provider: provider, descriptors: [descriptor])
+        let (card, descriptor) = makeProvider()
+        let runtime = HangingProviderRuntime(card: card, descriptors: [descriptor])
         let store = makeStore(runtime: runtime, timeout: 0.05)
 
-        let outcome = await store.refresh(providerID: provider.id, force: true)
+        let outcome = await store.refresh(cardID: card.id, force: true)
 
         XCTAssertEqual(outcome, .failed)
         try await waitUntil { runtime.wasCancelled }
         XCTAssertTrue(runtime.wasCancelled, "a refresh the store gave up on must be cancelled, or the hung work runs forever")
-        XCTAssertTrue(store.refreshingProviderIDs.isEmpty, "the spinner must stop when the deadline wins")
-        XCTAssertEqual(store.errorMessage(for: provider.id)?.hasPrefix("Refresh timed out after"), true)
-        let next = await store.refresh(providerID: provider.id)
+        XCTAssertTrue(store.refreshingCardIDs.isEmpty, "the spinner must stop when the deadline wins")
+        XCTAssertEqual(store.errorMessage(for: card.id)?.hasPrefix("Refresh timed out after"), true)
+        let next = await store.refresh(cardID: card.id)
         XCTAssertEqual(next, .backedOff)
     }
 
     func testRefreshInsideTheDeadlineStillSucceeds() async {
-        let (provider, descriptor) = makeProvider()
+        let (card, descriptor) = makeProvider()
         let runtime = StubRuntime(
-            provider: provider,
+            card: card,
             descriptors: [descriptor],
-            snapshot: ProviderSnapshot(
-                providerID: provider.id,
-                displayName: provider.displayName,
+            snapshot: AccountSnapshot(
+                cardID: card.id,
+                displayName: card.displayName,
                 lines: [.progress(label: "Session", used: 42, limit: 100, format: .percent)]
             )
         )
         let store = makeStore(runtime: runtime, timeout: 0.05)
 
-        let outcome = await store.refresh(providerID: provider.id, force: true)
+        let outcome = await store.refresh(cardID: card.id, force: true)
 
         XCTAssertEqual(outcome, .refreshed)
-        XCTAssertNil(store.errorMessage(for: provider.id))
+        XCTAssertNil(store.errorMessage(for: card.id))
         XCTAssertEqual(store.data(for: descriptor).used, 42)
     }
 
@@ -45,15 +46,15 @@ final class RefreshTimeoutTests: XCTestCase {
         let clock = TestClock(Date())
         let vault = StallingVault()
         let claude = try makeClaudeRuntime(vault, now: { clock.now })
-        let (provider, descriptor) = makeProvider()
+        let (card, descriptor) = makeProvider()
         let other = StubRuntime(
-            provider: provider,
+            card: card,
             descriptors: [descriptor],
-            snapshot: ProviderSnapshot(providerID: provider.id, displayName: provider.displayName, lines: [], refreshedAt: clock.now)
+            snapshot: AccountSnapshot(cardID: card.id, displayName: card.displayName, lines: [], refreshedAt: clock.now)
         )
-        let store = WidgetDataStore.forTesting([claude, other], defaults: isolatedDefaults(), now: { clock.now }, providerRefreshTimeout: 0.05)
+        let store = LimitsStore.forTesting([claude, other], defaults: isolatedDefaults(), now: { clock.now }, refreshTimeout: 0.05)
         await store.refreshAll()
-        XCTAssertNotNil(store.snapshots[claude.provider.id])
+        XCTAssertNotNil(store.snapshots[claude.card.id])
         XCTAssertEqual(other.refreshCount, 1)
 
         vault.stall()
@@ -93,7 +94,7 @@ final class RefreshTimeoutTests: XCTestCase {
         vault.stall()
         let first = Task { await runtime.refresh() }
         try await waitUntil { vault.loads > 0 }
-        try await runtime.replaceCredential(.oauth(OAuthTokens(accessToken: "renewed", refreshToken: "refresh")))
+        try await runtime.signIn.replaceCredential(.oauth(OAuthTokens(accessToken: "renewed", refreshToken: "refresh")))
         let second = Task { await runtime.refresh() }
         let third = Task { await runtime.refresh() }
         try await Task.sleep(for: .milliseconds(100))
@@ -104,29 +105,29 @@ final class RefreshTimeoutTests: XCTestCase {
         XCTAssertEqual(vault.loads, 2, "the passes after the write share one read made after it")
     }
 
-    private func makeClaudeRuntime(_ vault: StallingVault, now: @escaping () -> Date = Date.init) throws -> AccountProviderRuntime {
+    private func makeClaudeRuntime(_ vault: StallingVault, now: @escaping () -> Date = Date.init) throws -> AccountRuntime {
         let account = Account(kind: .claude, label: "Work")
         try vault.save(.oauth(OAuthTokens(accessToken: "token", refreshToken: "refresh")), for: account.id)
         let http = RoutingHTTPClient { _ in
             HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"five_hour":{"utilization":42,"resets_at":"2099-01-01T00:00:00.000Z"}}"#.utf8))
         }
-        return AccountProviderRuntime(account: account, vault: vault, http: http, now: now)
+        return AccountRuntime(account: account, vault: vault, http: http, now: now)
     }
 
-    private func makeProvider() -> (Provider, WidgetDescriptor) {
-        let provider = Provider(id: "test", kind: .codex)
-        let descriptor = WidgetDescriptor(
-            provider: provider,
+    private func makeProvider() -> (AccountCard, MetricDescriptor) {
+        let card = AccountCard(id: "test", kind: .codex)
+        let descriptor = MetricDescriptor(
+            card: card,
             key: "session",
             metricLabel: "Session",
-            sample: WidgetData(title: "Session", kind: .percent, used: 0, limit: 100)
+            sample: MetricReading(title: "Session", kind: .percent, used: 0, limit: 100)
         )
-        return (provider, descriptor)
+        return (card, descriptor)
     }
 
-    private func makeStore(runtime: ProviderRuntime, timeout: TimeInterval) -> WidgetDataStore {
+    private func makeStore(runtime: any DescribedRuntime, timeout: TimeInterval) -> LimitsStore {
         let defaults = isolatedDefaults()
-        return WidgetDataStore.forTesting([runtime], defaults: defaults, providerRefreshTimeout: timeout)
+        return LimitsStore.forTesting([runtime], defaults: defaults, refreshTimeout: timeout)
     }
 }
 

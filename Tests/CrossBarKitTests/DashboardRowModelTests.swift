@@ -1,13 +1,14 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class DashboardRowModelTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let week: TimeInterval = 7 * 24 * 3600
 
-    private func paced(used: Double, elapsed: Double = 0.5, period: TimeInterval? = nil, title: String = "Weekly") -> WidgetData {
+    private func paced(used: Double, elapsed: Double = 0.5, period: TimeInterval? = nil, title: String = "Weekly") -> MetricReading {
         let period = period ?? week
-        var data = WidgetData(title: title, kind: .percent, used: used, limit: 100)
+        var data = MetricReading(title: title, kind: .percent, used: used, limit: 100)
         data.displayMode = .remaining
         data.resetsAt = now.addingTimeInterval(period * (1 - elapsed))
         data.periodDurationMs = Int(period * 1000)
@@ -15,11 +16,11 @@ final class DashboardRowModelTests: XCTestCase {
     }
 
     func testTheResetsFigureWarnsInTheColourOfTheResetThatExpiresNext() {
-        var resets = WidgetData(title: "Limit Resets", kind: .count, used: 2, limit: nil)
+        var resets = MetricReading(title: "Limit Resets", kind: .count, used: 2, limit: nil)
         resets.values = [MetricValue(number: 2, kind: .count, label: "available")]
         resets.showsResetExpiries = true
         let day: TimeInterval = 24 * 3600
-        let cases: [(expiries: [TimeInterval], severity: WidgetData.MeterSeverity)] = [
+        let cases: [(expiries: [TimeInterval], severity: MetricReading.MeterSeverity)] = [
             ([], .normal),
             ([7 * day + 3600], .normal),
             ([7 * day, 20 * day], .warning),
@@ -37,7 +38,7 @@ final class DashboardRowModelTests: XCTestCase {
         var badge = paced(used: 30)
         badge.valueTextOverride = "Disabled"
         XCTAssertFalse(badge.hasMeterStyleToggle)
-        var credits = WidgetData(title: "Credits", kind: .count, used: 452, limit: nil)
+        var credits = MetricReading(title: "Credits", kind: .count, used: 452, limit: nil)
         credits.values = [MetricValue(number: 452, kind: .count, label: "credits")]
         XCTAssertFalse(credits.hasMeterStyleToggle)
         var empty = paced(used: 30)
@@ -59,8 +60,8 @@ final class DashboardRowModelTests: XCTestCase {
     }
 
     func testDollarLimitShowsCentsOnBothSidesOfTheMeter() {
-        var data = WidgetData(title: "Key Limit", kind: .dollars, used: 9.6, limit: 10)
-        for (mode, expected) in [(WidgetDisplayMode.remaining, "$0.40"), (.used, "$9.60")] {
+        var data = MetricReading(title: "Key Limit", kind: .dollars, used: 9.6, limit: 10)
+        for (mode, expected) in [(MeterStyle.remaining, "$0.40"), (.used, "$9.60")] {
             data.displayMode = mode
             guard case .bar(_, _, let amount, _, _) = data.dashboardRow(now: now).mark else {
                 return XCTFail("Expected a bounded dollar row")
@@ -70,7 +71,7 @@ final class DashboardRowModelTests: XCTestCase {
     }
 
     func testAValueRowsSecondFigureIsItsDetail() {
-        var today = WidgetData(title: "Today", kind: .dollars, used: 0, limit: nil)
+        var today = MetricReading(title: "Today", kind: .dollars, used: 0, limit: nil)
         today.values = [MetricValue(number: 12.5, kind: .dollars), MetricValue(number: 3_000, kind: .count, label: "tokens")]
         XCTAssertEqual(today.dashboardRow(now: now).mark, .value("$12.50", detail: "3.0K tokens"))
         XCTAssertEqual(today.unboundedDetail, "$12.50 · 3.0K tokens")
@@ -83,10 +84,10 @@ final class DashboardRowModelTests: XCTestCase {
         fresh.sessionStartSignal = .zeroUsage
         XCTAssertEqual(fresh.dashboardRow(now: now).mark, .bar(fill: 1, severity: .normal, value: "100%", reset: nil))
 
-        let dollars = WidgetData(title: "On-demand", kind: .dollars, used: 12, limit: 20)
+        let dollars = MetricReading(title: "On-demand", kind: .dollars, used: 12, limit: 20)
         XCTAssertEqual(dollars.dashboardRow(now: now).mark, .bar(fill: 0.6, severity: .normal, value: "$12", reset: nil))
 
-        var badge = WidgetData(title: "Status", kind: .count, used: 0, limit: nil)
+        var badge = MetricReading(title: "Status", kind: .count, used: 0, limit: nil)
         badge.valueTextOverride = "Disabled"
         XCTAssertEqual(badge.dashboardRow(now: now).mark, .value("Disabled"))
     }
@@ -99,7 +100,7 @@ final class DashboardRowModelTests: XCTestCase {
         XCTAssertEqual(paced(used: 50.2).paceTooltip(now: now), "~1% over limit at reset")
         XCTAssertEqual(paced(used: 100).paceTooltip(now: now), "Limit reached")
         XCTAssertNil(paced(used: 4, elapsed: 0.02).paceTooltip(now: now), "a 4% reading early in the window is a level band, not a blow-out")
-        XCTAssertNil(WidgetData(title: "Credits", kind: .dollars, used: 80, limit: 100).paceTooltip(now: now), "no window, no projection")
+        XCTAssertNil(MetricReading(title: "Credits", kind: .dollars, used: 80, limit: 100).paceTooltip(now: now), "no window, no projection")
         var empty = paced(used: 30)
         empty.hasData = false
         XCTAssertNil(empty.paceTooltip(now: now))
@@ -113,7 +114,7 @@ final class DashboardRowModelTests: XCTestCase {
         var badge = paced(used: 30)
         badge.valueTextOverride = "Disabled"
         XCTAssertNil(badge.meterStyleTooltip)
-        var credits = WidgetData(title: "Credits", kind: .count, used: 452, limit: nil)
+        var credits = MetricReading(title: "Credits", kind: .count, used: 452, limit: nil)
         credits.values = [MetricValue(number: 452, kind: .count, label: "credits")]
         XCTAssertNil(credits.meterStyleTooltip)
 

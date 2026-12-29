@@ -203,6 +203,20 @@ public struct OtherMacsDays<Part: LinkShareable>: Codable, Equatable, Sendable {
 
     public init() {}
 
+    private enum CodingKeys: String, CodingKey { case revision, macs }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try values.decode(String.self, forKey: .revision)
+        if Part.self == UsagePart.self {
+            // Older caches may contain out-of-range usage alongside valid parts.
+            let saved = try values.decode([String: [Int: [Known<Part>]]].self, forKey: .macs)
+            macs = saved.mapValues { $0.mapValues { $0.compactMap(\.value) } }
+        } else {
+            macs = try values.decode([String: [Int: [Part]]].self, forKey: .macs)
+        }
+    }
+
     public mutating func take(_ news: LinkDaysNews<Part>) {
         if news.isAll { macs = [:] }
         for day in news.days {

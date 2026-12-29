@@ -76,7 +76,7 @@ struct CodexProcesses: Equatable, Sendable {
                 ? "A Codex session is running. Close it, then try again." : "\(sessions + tasks) Codex sessions are running. Close them, then try again."
         }
         if tasks > 0 {
-            return "Codex is running a task in the background (codex exec). Wait for it to finish, then try again."
+            return "A codex exec or review is running. Wait for it to finish, then try again."
         }
         if servers > 0 {
             return "An editor or another app is using Codex. Quit it, then try again."

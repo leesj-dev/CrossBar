@@ -26,7 +26,7 @@ enum SessionFolderNamer {
     static let noProjectLabel = "No Project"
 
     static func shortNames(for paths: [String?]) -> [String: String] {
-        let unique = Set(paths.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        let unique = Set(paths.compactMap { $0?.trimmed }.filter { !$0.isEmpty })
         var byLast: [String: [String]] = [:]
         for path in unique {
             let last = lastComponent(of: path)
@@ -75,6 +75,11 @@ struct SessionGroupNode: Identifiable, Equatable {
 
     var totalCount: Int {
         sessions.count + children.reduce(0) { $0 + $1.totalCount }
+    }
+
+    /// The rows on screen, its own header included: nothing inside a folded group.
+    func shownCount(collapsed: Set<String>) -> Int {
+        1 + (collapsed.contains(id) ? 0 : sessions.count + children.reduce(0) { $0 + $1.shownCount(collapsed: collapsed) })
     }
 }
 

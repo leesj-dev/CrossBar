@@ -1,19 +1,20 @@
 import CrossBarSeats
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class SeatRowsTests: XCTestCase {
     private let a = AccountKey(provider: "claude", identity: "a"), b = AccountKey(provider: "claude", identity: "b")
     private let c = AccountKey(provider: "claude", identity: "c"), x = AccountKey(provider: "codex", identity: "x")
-    private let providerA = Provider(id: "claude@a", kind: .claude, accountLabel: "a@example.com")
-    private let providerB = Provider(id: "claude@b", kind: .claude, accountLabel: "Work")
+    private let providerA = AccountCard(id: "claude@a", kind: .claude, accountLabel: "a@example.com")
+    private let providerB = AccountCard(id: "claude@b", kind: .claude, accountLabel: "Work")
 
     private func rows(
-        _ states: [SeatState], plans: [SeatApp: [AccountKey: ChangePlan]] = [:], providers: [Provider]? = nil,
+        _ states: [SeatState], plans: [SeatApp: [AccountKey: ChangePlan]] = [:], cards: [AccountCard]? = nil,
         keys: [String: AccountKey]? = nil, addresses: [AccountKey: String] = [:], conceals: Bool = false
     ) -> SeatRows {
-        SeatRows(states: states, plans: plans, providers: providers ?? [providerA, providerB],
+        SeatRows(states: states, plans: plans, cards: cards ?? [providerA, providerB],
                  keys: keys ?? ["claude@a": a, "claude@b": b], addresses: addresses, limits: { $0.id == "claude@a" ? "Session 42% left" : nil },
                  concealsNames: conceals)
     }
@@ -50,7 +51,7 @@ final class SeatRowsTests: XCTestCase {
     func testAnEndedCurrentAccountIsOfferedAsASignIn() throws {
         var ended = state(current: [a], problem: "It has ended.")
         ended.ready = []
-        let row = try XCTUnwrap(rows([ended], providers: [providerA]).rows.first)
+        let row = try XCTUnwrap(rows([ended], cards: [providerA]).rows.first)
         XCTAssertEqual(row.currentText, "a@example.com")
         XCTAssertEqual(row.choices.map(\.action), [.signIn])
         XCTAssertTrue(row.hasMenu)
@@ -58,45 +59,45 @@ final class SeatRowsTests: XCTestCase {
     }
 
     func testTheOnlyAccountStillHasAMenu() throws {
-        let row = try XCTUnwrap(rows([state(current: [a])], providers: [providerA]).rows.first)
+        let row = try XCTUnwrap(rows([state(current: [a])], cards: [providerA]).rows.first)
         XCTAssertTrue(row.hasMenu)
         XCTAssertEqual(row.currentText, "a@example.com")
-        XCTAssertFalse(try XCTUnwrap(rows([state()], providers: []).rows.first).hasMenu, "there is no account at all")
+        XCTAssertFalse(try XCTUnwrap(rows([state()], cards: []).rows.first).hasMenu, "there is no account at all")
         // The same account added twice is still one.
-        let twin = Provider(id: "claude@twin", kind: .claude, accountLabel: "Twin")
-        let twice = try XCTUnwrap(rows([state(current: [a])], providers: [providerA, twin], keys: ["claude@a": a, "claude@twin": a]).rows.first)
+        let twin = AccountCard(id: "claude@twin", kind: .claude, accountLabel: "Twin")
+        let twice = try XCTUnwrap(rows([state(current: [a])], cards: [providerA, twin], keys: ["claude@a": a, "claude@twin": a]).rows.first)
         XCTAssertEqual(twice.choices.count, 1)
     }
 
     func testAnAccountThatIsOnlyInTheAppIsNamedByItsKeyAndLeadsToAddingIt() throws {
-        let row = try XCTUnwrap(rows([state(current: [c], ready: [a])], providers: [providerA]).rows.first)
+        let row = try XCTUnwrap(rows([state(current: [c], ready: [a])], cards: [providerA]).rows.first)
         XCTAssertEqual(row.currentText, "Account \(c.shortName)")
         XCTAssertTrue(row.offersAdding)
         XCTAssertEqual(row.choices.last?.detail, "Add it to CrossBar to see its limits")
-        let alone = try XCTUnwrap(rows([state(current: [c])], providers: []).rows.first)
+        let alone = try XCTUnwrap(rows([state(current: [c])], cards: []).rows.first)
         XCTAssertTrue(alone.hasMenu, "the menu is where adding it is offered")
     }
 
     func testAnAccountThatIsOnlyInTheAppIsNamedByItsAddressWhenKnown() throws {
         let states = [state(current: [c], ready: [a, b])]
-        let row = try XCTUnwrap(rows(states, providers: [providerA], addresses: [c: "c@example.com"]).rows.first)
+        let row = try XCTUnwrap(rows(states, cards: [providerA], addresses: [c: "c@example.com"]).rows.first)
         XCTAssertEqual(row.currentText, "c@example.com")
         let others = [b, c].sorted { $0.rawValue < $1.rawValue }.map { $0 == c ? "c@example.com" : "Account \(b.shortName)" }
         XCTAssertEqual(row.choices.map(\.title), ["a@example.com"] + others)
         XCTAssertTrue(row.offersAdding)
         // The row blurs it; a menu and a sentence can't.
-        let concealed = rows(states, providers: [providerA], addresses: [c: "c@example.com"], conceals: true)
+        let concealed = rows(states, cards: [providerA], addresses: [c: "c@example.com"], conceals: true)
         XCTAssertEqual(concealed.rows.first?.current.map(\.isPrivate), [true])
         XCTAssertFalse(concealed.rows[0].choices.contains { $0.title.contains("@") })
         XCTAssertEqual(concealed.title(for: c), "Account \(c.shortName)")
-        let unknown = try XCTUnwrap(rows([state(current: [c])], providers: [providerA], conceals: true).rows.first)
+        let unknown = try XCTUnwrap(rows([state(current: [c])], cards: [providerA], conceals: true).rows.first)
         XCTAssertEqual(unknown.current.map(\.isPrivate), [false])
     }
 
     func testALongNameFitsOnALineOfASentence() {
-        let long = Provider(id: "claude@a", kind: .claude, accountLabel: "a.very.long.mailbox.name.for.testing@subsidiary.example.com")
-        let named = Provider(id: "claude@b", kind: .claude, accountLabel: "Department of Extremely Long Account Names")
-        let content = rows([], providers: [long, named])
+        let long = AccountCard(id: "claude@a", kind: .claude, accountLabel: "a.very.long.mailbox.name.for.testing@subsidiary.example.com")
+        let named = AccountCard(id: "claude@b", kind: .claude, accountLabel: "Department of Extremely Long Account Names")
+        let content = rows([], cards: [long, named])
         XCTAssertEqual(content.shortTitle(for: a), "a.very.long.m…\u{2060}ry.example.com")
         XCTAssertEqual(content.shortTitle(for: b), "Department of Extremely Long…")
         XCTAssertEqual(rows([]).shortTitle(for: a), "a@example.com")
@@ -112,8 +113,8 @@ final class SeatRowsTests: XCTestCase {
         var ended = state(.codex, current: [x])
         let y = AccountKey(provider: "codex", identity: "y")
         ended.ended = [y]
-        let provider = Provider(id: "codex@y", kind: .codex, accountLabel: "y@example.com")
-        let row = try XCTUnwrap(rows([ended], providers: [provider], keys: ["codex@y": y]).rows.first)
+        let card = AccountCard(id: "codex@y", kind: .codex, accountLabel: "y@example.com")
+        let row = try XCTUnwrap(rows([ended], cards: [card], keys: ["codex@y": y]).rows.first)
         XCTAssertEqual(row.choices.last?.detail, "Sign-in expired · Limits not available yet")
     }
 
@@ -142,6 +143,25 @@ final class SeatRowsTests: XCTestCase {
         XCTAssertEqual(rows([state(problem: "It can't be read.")]).rows.first?.currentText, "Unknown")
     }
 
+    func testRemoteConfirmationHidesBothNames() {
+        let key = AccountKey(provider: "claude", identity: "synthetic")
+        let card = AccountCard(id: "claude@1", kind: .claude, accountLabel: "Work")
+        var rows = SeatRows(states: [], cards: [card], keys: [card.id: key], concealsNames: true)
+        let question = OtherMacChange.Question(title: "Change Claude to Work?", message: "Tasks will stop.", confirm: "Quit", sessions: 2)
+        func shown() -> OtherMacChange.Question {
+            OtherMacCard.confirmation(question, app: .claudeApp, account: key, macName: "Alice", rows: rows)
+        }
+        XCTAssertFalse(shown().title.contains("Work"))
+        XCTAssertTrue(shown().title.contains("Account 1"))
+        XCTAssertFalse(shown().message.contains("Alice"))
+        XCTAssertEqual(shown().message, "On your other Mac: Tasks will stop.")
+        XCTAssertEqual(shown().sessions, 2)
+        XCTAssertEqual(shown().confirm, question.confirm)
+        rows.concealsNames = false
+        XCTAssertEqual(shown().title, question.title)
+        XCTAssertEqual(shown().message, "On Alice: Tasks will stop.")
+    }
+
     func testPrivacyModeKeepsNamesOutOfMenusAndMessages() throws {
         let content = rows([state(current: [a], ready: [b], problem: "a@example.com is stuck.")], conceals: true)
         let row = try XCTUnwrap(content.rows.first)
@@ -157,25 +177,25 @@ final class SeatRowsTests: XCTestCase {
     }
 
     func testAppNamesShowOnceAProviderHasSeveralAccounts() {
-        let codex = Provider(id: "codex@1", kind: .codex)
+        let codex = AccountCard(id: "codex@1", kind: .codex)
         XCTAssertFalse(SeatRows.namesApps(for: [providerA, codex]))
         XCTAssertTrue(SeatRows.namesApps(for: [providerA, providerB, codex]))
-        let copilots = (1...2).map { Provider(id: "copilot@\($0)", kind: .copilot) }
+        let copilots = (1...2).map { AccountCard(id: "copilot@\($0)", kind: .copilot) }
         XCTAssertFalse(SeatRows.namesApps(for: [providerA] + copilots), "no app here uses a Copilot account")
     }
 
     func testLongReasonsWrapIntoMenuLines() {
-        let text = "Codex is running a task in the background (codex exec). Wait for it to finish, then try again."
+        let text = "A codex exec or review is running. Wait for it to finish, then try again."
         let lines = text.wrapped(at: 56)
         XCTAssertTrue(lines.allSatisfy { $0.count <= 56 }, "\(lines)")
         XCTAssertEqual(lines.joined(separator: " "), text)
     }
 
     func testLimitsAreAlwaysWhatIsLeft() {
-        let descriptors = ["session", "weekly"].map { WidgetDescriptor.percent(key: $0, provider: providerA, title: $0.capitalized) }
+        let descriptors = ["session", "weekly"].map { MetricDescriptor.percent(key: $0, card: providerA, title: $0.capitalized) }
         func summary(_ used: [String: Double]) -> String? {
             LimitSummary.text(for: providerA, descriptors: { _ in descriptors }) { descriptor in
-                var data = WidgetData(title: descriptor.title, kind: .percent, used: used[descriptor.key] ?? 0, limit: 100)
+                var data = MetricReading(title: descriptor.title, kind: .percent, used: used[descriptor.key] ?? 0, limit: 100)
                 data.hasData = used[descriptor.key] != nil
                 data.displayMode = .used
                 return data

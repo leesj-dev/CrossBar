@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -22,7 +23,7 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
                 HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
+        let runtime = AccountRuntime(account: account, vault: vault, http: http)
 
         _ = try await runtime.refresh().get()
 
@@ -57,7 +58,7 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
                 HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { now })
+        let runtime = AccountRuntime(account: account, vault: vault, http: http, now: { now })
 
         _ = try await runtime.refresh().get()
 
@@ -96,7 +97,7 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
                 try vault.save(stored, for: account.id)
                 let http = RoutingHTTPClient { _ in try answer() }
 
-                let failure = await AccountProviderRuntime(account: account, vault: vault, http: http).refresh().failure
+                let failure = await AccountRuntime(account: account, vault: vault, http: http).refresh().failure
 
                 XCTAssertEqual(http.requests.map(\.url), [tokenURL], "case \(index) \(kind)")
                 XCTAssertEqual(try vault.load(account.id), stored, "case \(index) \(kind)")
@@ -116,11 +117,11 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
             await renewal.hold()
             return .json(#"{"access_token":"new-access","refresh_token":"rotated-refresh","expires_in":3600}"#)
         }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
+        let runtime = AccountRuntime(account: account, vault: vault, http: http)
 
-        let first = Task { try await runtime.freshTokens(expired, grant: ClaudeLogin.refresh) }
+        let first = Task { try await runtime.signIn.freshTokens(expired, grant: ClaudeLogin.refresh) }
         await renewal.waitUntilHeld()
-        let second = Task { try await runtime.freshTokens(expired, grant: ClaudeLogin.refresh) }
+        let second = Task { try await runtime.signIn.freshTokens(expired, grant: ClaudeLogin.refresh) }
         await Task.yield()
         await renewal.release()
 
@@ -135,13 +136,13 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
         let old = AccountCredential.oauth(OAuthTokens(accessToken: "old-access", refreshToken: "old-refresh"))
         try vault.save(old, for: account.id)
         let http = RoutingHTTPClient { _ in .json(#"{"access_token":"new-access","refresh_token":"rotated-refresh","expires_in":3600}"#) }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
+        let runtime = AccountRuntime(account: account, vault: vault, http: http)
         let read: (OAuthTokens) async throws -> HTTPResponse = { tokens in
             .json("{}", status: tokens.accessToken == "old-access" ? 401 : 200)
         }
 
-        _ = try await runtime.authorizedRead(old, grant: ClaudeLogin.refresh, read: read)
-        let late = try await runtime.authorizedRead(old, grant: ClaudeLogin.refresh, read: read)
+        _ = try await runtime.signIn.authorizedRead(old, grant: ClaudeLogin.refresh, read: read)
+        let late = try await runtime.signIn.authorizedRead(old, grant: ClaudeLogin.refresh, read: read)
 
         XCTAssertEqual(late.response.statusCode, 200)
         XCTAssertEqual(late.tokens.accessToken, "new-access")
@@ -158,10 +159,10 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
             await profile.hold()
             return .json(#"{"account":{"uuid":"acct"},"organization":{"uuid":"org"}}"#)
         }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
+        let runtime = AccountRuntime(account: account, vault: vault, http: http)
         let renewed = OAuthTokens(accessToken: "new-access", refreshToken: "rotated-refresh")
 
-        let hourly = Task { await runtime.refreshHourlyReads(of: ProviderSnapshot(providerID: account.cardID, displayName: "Claude", lines: [])) }
+        let hourly = Task { await runtime.refreshHourlyReads(of: AccountSnapshot(cardID: account.cardID, displayName: "Claude", lines: [])) }
         await profile.waitUntilHeld()
         try vault.save(.oauth(renewed), for: account.id)
         await profile.release()
@@ -172,10 +173,34 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
         XCTAssertEqual(try vault.load(account.id), .oauth(identified))
     }
 
+    func testTheIdentityIsNotWrittenOverANewerSignInOrOnceRenewalsStop() async throws {
+        let account = Account(kind: .claude, label: "Claude")
+        let read = OAuthTokens(accessToken: "old-access", refreshToken: "old-refresh")
+        let renewed = OAuthTokens(accessToken: "new-access", refreshToken: "rotated-refresh")
+        for stops in [false, true] {
+            let vault = HeldVault()
+            try vault.save(.oauth(read), for: account.id)
+            let signIn = AccountRuntime(account: account, vault: vault, http: RoutingHTTPClient.signedOut).signIn
+            vault.held.value = [.update]
+            let save = Task { try await signIn.replaceCredential(.oauth(stops ? read : renewed)) }
+            try await waitUntil { vault.waiting.value }
+            // It reads the old sign-in, then waits behind the other write.
+            let identity = Task { try await signIn.addIdentity("acct/org") }
+            try await Task.sleep(for: .milliseconds(50))
+            let stopping = Task { if stops { try await signIn.stopRenewals() } }
+            for _ in 0..<200 where stops && !signIn.renewalsStopped { await Task.yield() }
+            vault.release()
+            try await save.value
+            try await identity.value
+            try await stopping.value
+            XCTAssertEqual(try vault.peek(account.id), .oauth(stops ? read : renewed), "stops = \(stops)")
+        }
+    }
+
     func testARenewalTheKeychainRefusesIsUsedAndSavedOnTheNextLoad() async throws {
-        let renewals: [(ProviderKind, @MainActor (AccountProviderRuntime, OAuthTokens) async throws -> OAuthTokens)] = [
-            (.claude, { try await $0.freshTokens(.oauth($1), grant: ClaudeLogin.refresh) }),
-            (.codex, { try await $0.freshTokens(.oauth($1), grant: CodexLogin.refresh) })
+        let renewals: [(ProviderKind, @MainActor (AccountRuntime, OAuthTokens) async throws -> OAuthTokens)] = [
+            (.claude, { try await $0.signIn.freshTokens(.oauth($1), grant: ClaudeLogin.refresh) }),
+            (.codex, { try await $0.signIn.freshTokens(.oauth($1), grant: CodexLogin.refresh) })
         ]
         for (kind, renew) in renewals {
             let account = Account(kind: kind, label: "Personal")
@@ -183,12 +208,12 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
             let old = OAuthTokens(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: .distantPast)
             try vault.save(.oauth(old), for: account.id)
             let http = RoutingHTTPClient { _ in .json(#"{"access_token":"new-access","refresh_token":"rotated-refresh","expires_in":3600}"#) }
-            let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
+            let runtime = AccountRuntime(account: account, vault: vault, http: http)
 
             vault.updateError.value = KeychainVaultError.status(errSecInteractionNotAllowed)
             let renewed = try await renew(runtime, old)
             vault.updateError.value = nil
-            let next = try await runtime.loadCredential()
+            let next = try await runtime.signIn.loadCredential()
 
             XCTAssertEqual(renewed.accessToken, "new-access", "\(kind)")
             XCTAssertEqual(next, .oauth(renewed), "\(kind): the next pass uses the renewed sign-in, not the spent refresh token")
@@ -197,9 +222,9 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
     }
 
     func testAnEarlyRenewalTheProviderRateLimitsWaitsOutItsRetryAfter() async throws {
-        let renewals: [(ProviderKind, TimeInterval, @MainActor (AccountProviderRuntime, OAuthTokens) async throws -> OAuthTokens)] = [
-            (.claude, 120, { try await $0.freshTokens(.oauth($1), grant: ClaudeLogin.refresh) }),
-            (.codex, 120, { try await $0.freshTokens(.oauth($1), grant: CodexLogin.refresh) })
+        let renewals: [(ProviderKind, TimeInterval, @MainActor (AccountRuntime, OAuthTokens) async throws -> OAuthTokens)] = [
+            (.claude, 120, { try await $0.signIn.freshTokens(.oauth($1), grant: ClaudeLogin.refresh) }),
+            (.codex, 120, { try await $0.signIn.freshTokens(.oauth($1), grant: CodexLogin.refresh) })
         ]
         for (kind, expiresIn, renew) in renewals {
             let start = Date()
@@ -209,7 +234,7 @@ final class OAuthRefreshPersistenceTests: XCTestCase {
             let current = OAuthTokens(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: start.addingTimeInterval(expiresIn))
             try vault.save(.oauth(current), for: account.id)
             let http = RoutingHTTPClient { _ in HTTPResponse(statusCode: 429, headers: ["retry-after": "60"], body: Data()) }
-            let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.value })
+            let runtime = AccountRuntime(account: account, vault: vault, http: http, now: { clock.value })
 
             _ = try await renew(runtime, current)
             _ = try await renew(runtime, current)

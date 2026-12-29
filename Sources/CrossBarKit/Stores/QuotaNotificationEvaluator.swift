@@ -1,7 +1,10 @@
+import CrossBarAccounts
 import Foundation
 
 @MainActor
 final class QuotaNotificationEvaluator {
+    private var evaluating = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
     private var notificationState: [String: NotificationState] = [:]
     private let post: @MainActor (String, String, String, String) async -> Bool
 
@@ -14,12 +17,20 @@ final class QuotaNotificationEvaluator {
     }
 
     func evaluate(
-        _ descriptors: [WidgetDescriptor],
-        data: (WidgetDescriptor) -> WidgetData,
+        _ descriptors: [MetricDescriptor],
+        data: (MetricDescriptor) -> MetricReading,
         isOn: (PaceMilestone) -> Bool,
         now: Date,
-        providerName: @MainActor (String) -> String
+        cardName: @MainActor (String) -> String
     ) async {
+        // A delivery can suspend before the milestone is committed. Pass ownership to one caller at a time.
+        if evaluating {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        evaluating = true
+        defer {
+            if waiting.isEmpty { evaluating = false } else { waiting.removeFirst().resume() }
+        }
         let metrics = descriptors.map { ($0, data($0)) }.filter { $0.1.isBounded }
         var nextState: [String: NotificationState] = [:]
         for (descriptor, data) in metrics {
@@ -44,7 +55,7 @@ final class QuotaNotificationEvaluator {
                     continue
                 }
                 let delivered = isOn(milestone)
-                    ? await deliver(milestone, data: data, providerID: descriptor.providerID, providerName: providerName)
+                    ? await deliver(milestone, data: data, cardID: descriptor.cardID, cardName: cardName)
                     : false
                 if delivered {
                     if milestone.isPace { paceDelivered = true }
@@ -72,11 +83,11 @@ final class QuotaNotificationEvaluator {
 
     private func deliver(
         _ milestone: PaceMilestone,
-        data: WidgetData,
-        providerID: String,
-        providerName: @MainActor (String) -> String
+        data: MetricReading,
+        cardID: String,
+        cardName: @MainActor (String) -> String
     ) async -> Bool {
-        let subtitle = "\(providerName(providerID)) \(data.title)"
-        return await post("\(providerID).\(milestone.rawValue)", milestone.notificationTitle, subtitle, milestone.body(data.priorityLimits))
+        let subtitle = "\(cardName(cardID)) \(data.title)"
+        return await post("\(cardID).\(milestone.rawValue)", milestone.notificationTitle, subtitle, milestone.body(data.priorityLimits))
     }
 }

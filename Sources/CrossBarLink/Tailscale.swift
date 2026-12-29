@@ -1,4 +1,4 @@
-import CrossBarSeats
+import CrossBarSystem
 import Foundation
 
 /// The Tailscale commands CrossBar uses. It only ever adds one entry of its own, for as long as it runs, and never
@@ -46,17 +46,10 @@ public struct Tailscale: TailscaleCommands {
     ]
 
     private func read<Answer: Decodable>(_ program: URL, _ arguments: [String]) async -> Answer? {
-        // A file rather than a pipe, which nothing would empty while the command runs.
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("crossbar-\(UUID().uuidString)")
-        guard FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]),
-              let output = try? FileHandle(forWritingTo: file) else { return nil }
-        defer {
-            try? output.close()
-            try? FileManager.default.removeItem(at: file)
+        let data = try? await programOutput(program, arguments, environment: Self.environment, limit: .seconds(5)) { file, status in
+            status == 0 ? try? Data(contentsOf: file) : nil
         }
-        let status = try? await runProgram(
-            program, arguments, environment: Self.environment, output: output, limit: .seconds(5), grace: .milliseconds(200))
-        guard status == 0, let data = try? Data(contentsOf: file) else { return nil }
+        guard let data else { return nil }
         return try? JSONDecoder().decode(Answer.self, from: data)
     }
 

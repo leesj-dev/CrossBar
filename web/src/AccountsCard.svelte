@@ -51,7 +51,7 @@
   </span>
 {/snippet}
 
-<section class="card" class:offline={!mac.online} aria-label={mac.name}>
+<section class="card surface" class:offline={!mac.online} aria-label={mac.name}>
   <div class="head">
     <Icon name="laptop" size={20} stroke={1.8} />
     <h2>{mac.name}</h2>
@@ -118,17 +118,6 @@
 </section>
 
 <style>
-  .card {
-    position: relative;
-    overflow: hidden;
-    border-radius: 28px;
-    padding: 16px 18px 8px;
-    background: var(--am-surface);
-    box-shadow: var(--am-card-shadow);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
-  }
-
   .head {
     display: flex;
     align-items: center;
@@ -276,11 +265,6 @@
     color: var(--am-muted);
   }
 
-  .num {
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
-  }
-
   .unused {
     width: 100%;
     min-height: 44px;
@@ -290,30 +274,9 @@
     color: var(--am-muted);
   }
 
-  .spin {
-    display: flex;
-    animation: am-spin 0.9s linear infinite;
-  }
-
-  @keyframes am-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation: none;
-    }
-
     .chevron {
       transition: none;
-    }
-  }
-
-  @media (min-width: 1280px) {
-    .card {
-      padding: 16px 20px 8px;
     }
   }
 </style>

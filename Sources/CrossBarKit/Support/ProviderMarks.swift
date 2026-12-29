@@ -37,17 +37,6 @@ struct AccountBadge: View {
     }
 }
 
-/// An account's provider mark.
-struct AccountIcon: View {
-    let provider: Provider
-    let side: CGFloat
-    var inset: CGFloat = 0.14
-
-    var body: some View {
-        ProviderIcon(id: provider.icon, side: side, inset: inset)
-    }
-}
-
 struct ProviderMark {
     let rep: NSImageRep
     let bounds: CGRect
@@ -67,7 +56,7 @@ struct ProviderMark {
         NSGraphicsContext.current = context
         rep.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
         NSGraphicsContext.restoreGraphicsState()
-        guard let cgImage = raster.cgImage, let box = MenuBarStripRenderer.visibleBounds(of: cgImage) else { return nil }
+        guard let cgImage = raster.cgImage, let box = cgImage.visibleBounds() else { return nil }
         let unit = CGSize(width: rep.size.width / CGFloat(pixels), height: rep.size.height / CGFloat(pixels))
         self.rep = rep
         bounds = CGRect(

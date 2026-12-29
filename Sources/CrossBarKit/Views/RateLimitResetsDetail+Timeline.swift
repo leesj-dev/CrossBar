@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import Foundation
 
 extension RateLimitResetsDetail {
@@ -41,7 +42,7 @@ extension RateLimitResetsDetail {
         let number: Int
         let date: Date
         let key: Key
-        let severity: WidgetData.MeterSeverity
+        let severity: MetricReading.MeterSeverity
         /// The date and time it expires.
         let expiry: String
         /// The time left; nil for a reset about to lapse, which reads "Expiring".
@@ -80,7 +81,7 @@ extension RateLimitResetsDetail {
                 number: index + 1,
                 date: row.date,
                 key: Entry.Key(claim: row.item?.claim, date: row.date, ordinal: ordinal),
-                severity: WidgetData.expirySeverity(secondsRemaining: row.date.timeIntervalSince(now)),
+                severity: MetricReading.expirySeverity(secondsRemaining: row.date.timeIntervalSince(now)),
                 expiry: Formatters.dateAndTime(row.date),
                 countdown: relative == Formatters.imminent ? nil : relative,
                 item: row.item

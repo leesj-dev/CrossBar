@@ -40,6 +40,7 @@ final class FakeApp: ManagedApp {
         var opened: [URL?] = []
         var quits: [Int32] = []
         var staysOpen = false
+        var stubborn: Int32?
         var onQuit: (@Sendable () -> Void)?
         var onOpen: (@Sendable () -> Void)?
     }
@@ -62,7 +63,7 @@ final class FakeApp: ManagedApp {
     func requestQuit(_ instance: AppInstance) async {
         let hook = state.withLock { state -> (@Sendable () -> Void)? in
             state.quits.append(instance.pid)
-            guard !state.staysOpen else { return nil }
+            guard !state.staysOpen, state.stubborn != instance.pid else { return nil }
             state.instances.removeAll { $0 == instance }
             return state.onQuit
         }
@@ -78,7 +79,15 @@ final class FakeApp: ManagedApp {
         hook?()
     }
 
+    func startCopy() { state.withLock { $0.instances.append(AppInstance(pid: 999, bundle: nil)) } }
     func stayOpen() { state.withLock { $0.staysOpen = true } }
+    /// Opens a second copy that never quits.
+    func openStubbornCopy() {
+        state.withLock {
+            $0.instances.append(AppInstance(pid: 999, bundle: nil))
+            $0.stubborn = 999
+        }
+    }
     /// Runs as the app quits, for what a real one writes on its way out.
     func onQuit(_ body: @escaping @Sendable () -> Void) { state.withLock { $0.onQuit = body } }
     func onOpen(_ body: @escaping @Sendable () -> Void) { state.withLock { $0.onOpen = body } }

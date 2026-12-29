@@ -2,10 +2,8 @@ import CrossBarMessages
 import Foundation
 
 /// A little longer than a request is valid, so that "expired" is never said about one that still starts.
-private let startWithin = Requests.validFor + 2
-private let refreshWithin = 150
+private let startWithin = MacTiming.request + 2
 private let refreshAgainAfter = 30
-private let changeWithin = 180
 private let keepFor = 600
 
 /// A change as whoever asked for it sees it. It encodes for the phone: id, mac, app, account_id, state, and sessions, title,
@@ -73,7 +71,7 @@ struct Refresh {
         macs.values.contains { reading in
             switch reading {
             case .waiting: now < sentAt + startWithin
-            case .started: now < sentAt + refreshWithin
+            case .started: now < sentAt + MacTiming.refresh
             case .ended: false
             }
         }
@@ -91,9 +89,6 @@ struct Refresh {
 
 /// What phones and Macs ask CrossBar to do.
 struct Requests {
-    /// CrossBar runs nothing at or after this many seconds.
-    static let validFor = 30
-
     var refresh: Refresh?
     private var changes: [String: Change] = [:]
     private let log: @Sendable (String) -> Void
@@ -106,8 +101,8 @@ struct Requests {
             switch change.state {
             case .waiting where now >= change.since + startWithin:
                 enter(id, .expired, since: change.since + startWithin)
-            case .running where now >= change.since + changeWithin:
-                enter(id, .unknown, since: change.since + changeWithin)
+            case .running where now >= change.since + MacTiming.change:
+                enter(id, .unknown, since: change.since + MacTiming.change)
             default:
                 break
             }

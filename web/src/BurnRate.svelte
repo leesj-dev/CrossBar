@@ -8,7 +8,7 @@
   import type { LimitBurnRate } from "./api.js";
   import { m } from "./strings.js";
   import { LOW_PERCENT, burnChart, nearestPoint, timeLabel } from "./burn.js";
-  import { bucketRange } from "./format.js";
+  import { dayLabel } from "./format.js";
 
   let { rate }: { rate: LimitBurnRate } = $props();
 
@@ -89,7 +89,7 @@
   </div>
   <div class="x num" aria-hidden="true">
     {#each chart.days as day (day.date)}
-      <span style:left={`${day.x}%`}>{bucketRange(day.date, undefined, "day")}</span>
+      <span style:left={`${day.x}%`}>{dayLabel(day.date)}</span>
     {/each}
   </div>
 </div>
@@ -107,11 +107,6 @@
   .title {
     font-size: 13px;
     color: var(--am-muted);
-  }
-
-  .num {
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
   }
 
   .number {

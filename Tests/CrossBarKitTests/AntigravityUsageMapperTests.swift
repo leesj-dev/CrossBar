@@ -1,5 +1,6 @@
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class AntigravityUsageMapperTests: XCTestCase {
@@ -36,7 +37,7 @@ final class AntigravityUsageMapperTests: XCTestCase {
             .percent("Claude", 50, resetsAt: reset, periodMs: MetricPeriod.sessionMs),
             .percent("Claude Weekly", 75, periodMs: MetricPeriod.weekMs)
         ])
-        let descriptors = AccountProviderRuntime.widgetDescriptors(for: Account(kind: .antigravity, label: "Work"))
+        let descriptors = Account(kind: .antigravity, label: "Work").metricDescriptors
         XCTAssertEqual(descriptors.map(\.key), ["geminiPro", "geminiWeekly", "argonWeekly", "claude", "claudeWeekly"])
         XCTAssertEqual(descriptors.flatMap(\.limitResources).map(\.key), [
             "geminiSession", "geminiWeekly", "argonWeekly", "nonGeminiSession", "nonGeminiWeekly"
@@ -47,7 +48,7 @@ final class AntigravityUsageMapperTests: XCTestCase {
 
     @MainActor
     func testWeeklyWindowIsReadableInTheDashboardColumn() throws {
-        let descriptors = AccountProviderRuntime.widgetDescriptors(for: Account(kind: .antigravity, label: "Work"))
+        let descriptors = Account(kind: .antigravity, label: "Work").metricDescriptors
         let metric = try XCTUnwrap(descriptors.first { $0.key == "claudeWeekly" })
         let row = DashboardMetricRow(model: metric.sample.dashboardRow(now: Date()))
             .frame(width: PanelMetrics.width).padding().background(.white).environment(\.colorScheme, .light)

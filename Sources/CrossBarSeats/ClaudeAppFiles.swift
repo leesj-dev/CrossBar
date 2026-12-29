@@ -1,4 +1,4 @@
-import CrossBarFiles
+import CrossBarSystem
 import Foundation
 import SQLite3
 
@@ -226,9 +226,8 @@ enum ClaudeAppFiles {
         var config = try readConfig(paths.config)
         for key in ClaudeAppLogin.configKeys { config[key] = entries[key] }
         let data = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes])
-        let mode = (try? FileManager.default.attributesOfItem(atPath: paths.config.path))?[.posixPermissions] as? Int ?? 0o600
         do {
-            try replaceAtomically(data, at: paths.config, mode: mode)
+            try replaceAppFile(data, at: paths.config)
         } catch {
             throw SeatError("Claude Desktop's settings file couldn't be replaced.")
         }

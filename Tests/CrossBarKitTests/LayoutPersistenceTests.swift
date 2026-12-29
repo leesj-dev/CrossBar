@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -16,7 +17,7 @@ final class LayoutPersistenceTests: XCTestCase {
 
         let store = LayoutStore(registry: .mock, defaults: defaults)
 
-        XCTAssertEqual(store.orderedProviders().map(\.id), ["codex", "claude", "claude2"], "the provider order survives")
+        XCTAssertEqual(store.orderedCards().map(\.id), ["codex", "claude", "claude2"], "the provider order survives")
         XCTAssertEqual(store.orderedSupportedMetrics(for: "claude").prefix(2).map(\.id), ["claude.today", "claude.session"], "the metric order survives")
         XCTAssertEqual(Set(MockData.descriptors.map(\.id)).subtracting(store.visibleDescriptors.map(\.id)), ["claude.weekly", "claude.extra"],
                        "a metric saved as hidden stays hidden")
@@ -33,7 +34,7 @@ final class LayoutPersistenceTests: XCTestCase {
 
         let store = LayoutStore(registry: .mock, defaults: defaults)
 
-        XCTAssertEqual(store.orderedProviders().map(\.id), ["codex", "claude", "claude2"])
+        XCTAssertEqual(store.orderedCards().map(\.id), ["codex", "claude", "claude2"])
         XCTAssertEqual(store.orderedSupportedMetrics(for: "claude").prefix(2).map(\.id), ["claude.today", "claude.session"])
         XCTAssertEqual(Set(store.visibleDescriptors.map(\.id)), Set(MockData.descriptors.map(\.id)))
     }

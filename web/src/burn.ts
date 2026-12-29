@@ -2,7 +2,7 @@
 // the same recorded cost, as a curve in percent of what is typical.
 
 import type { LimitBurnRate } from "./api.js";
-import { addDays, bucketRange } from "./format.js";
+import { addDays, dayLabel } from "./format.js";
 
 /** Below this percent the limit drains notably faster than usual. */
 export const LOW_PERCENT = 90;
@@ -39,7 +39,7 @@ export interface BurnChart {
 
 /** "Dec 22, 15:05" */
 export function timeLabel(time: string): string {
-  return `${bucketRange(time, undefined, "day")}, ${time.slice(11, 16)}`;
+  return `${dayLabel(time)}, ${time.slice(11, 16)}`;
 }
 
 /** Index of the point nearest to x, in percent of the chart. */
@@ -99,8 +99,14 @@ export function burnChart(rate: LimitBurnRate): BurnChart {
 
   const days: BurnChart["days"] = [];
   const offset = rate.from.slice(19);
+  const offsetChanges = offset !== rate.to.slice(19);
   for (let date = addDays(rate.from.slice(0, 10), 1); ; date = addDays(date, 1)) {
-    const midnight = Date.parse(`${date}T00:00:00${offset}`);
+    let midnight = Date.parse(`${date}T00:00:00${offset}`);
+    if (offsetChanges && points.length > 0) {
+      const nearest = points[nearestPoint(points, x(midnight))]!;
+      const local = Date.parse(`${date}T00:00:00${nearest.time.slice(19)}`);
+      if (Number.isFinite(local)) midnight = local;
+    }
     if (midnight >= to) break;
     days.push({ date, x: x(midnight) });
   }

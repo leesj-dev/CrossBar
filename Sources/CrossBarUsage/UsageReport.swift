@@ -146,14 +146,15 @@ public struct SessionUsage: Codable, Hashable, Sendable {
             lastModel = model
         }
     }
+}
 
-    init(_ events: [UsageEvent]) {
-        self.init()
-        var latest: Date?
-        for event in events {
-            add(tokens: event.tokens, cost: event.cost, model: event.model, timestamp: event.timestamp, latest: &latest)
-        }
-    }
+/// The `UsageReport.costKey`s that a burn rate is made from. Macs send them to each other.
+public enum CostKey: String, CaseIterable, Sendable {
+    case claude
+    case codex
+    case antigravity
+    /// Antigravity's models that aren't Gemini.
+    case antigravityOther
 }
 
 public struct UsageReport: Codable, Sendable {
@@ -162,39 +163,56 @@ public struct UsageReport: Codable, Sendable {
     public var events: [UsageEvent]
     /// Usage by session, keyed `claude:<session id>` or `codex:<session id>` (lowercased).
     public var sessions: [String: SessionUsage]
-    /// USD of the priced requests by `costKey`, keyed by the start of a 10-minute step in epoch seconds. The last 31
-    /// days only, and not part of what `crossbar usage --json` prints.
-    public var tenMinuteCosts: [String: [Int: Double]] = [:]
-    /// When each tool was last used. Not printed either.
-    public var lastUse: [Harness: Date] = [:]
-    /// The same usage by UTC day for the other Macs. Not printed either.
-    public var parts: [Int: [UsagePart]] = [:]
     public var skipped: Int
     public var timeZone: String
     public var updatedAt: Date
 
-    private enum CodingKeys: String, CodingKey { case rows, events, sessions, skipped, timeZone, updatedAt }
-
-    public init(rows: [UsageRow], events: [UsageEvent], sessions: [String: SessionUsage] = [:],
-                tenMinuteCosts: [String: [Int: Double]] = [:], lastUse: [Harness: Date] = [:],
-                parts: [Int: [UsagePart]] = [:], skipped: Int,
+    public init(rows: [UsageRow], events: [UsageEvent], sessions: [String: SessionUsage] = [:], skipped: Int,
                 timeZone: String, updatedAt: Date) {
         self.rows = rows
         self.events = events
         self.sessions = sessions
-        self.tenMinuteCosts = tenMinuteCosts
-        self.lastUse = lastUse
-        self.parts = parts
         self.skipped = skipped
         self.timeZone = timeZone
         self.updatedAt = updatedAt
     }
 
+    /// How long a step of `tenMinuteCosts` is, in seconds.
+    public static let costStep = 600
+
     /// The limits that a request fills: the tool's, but Antigravity limits Gemini and the models of others apart.
     static func costKey(_ harness: Harness, model: String) -> String {
-        harness == .antigravity && !model.lowercased().hasPrefix("gemini") ? "antigravityOther" : harness.rawValue
+        harness == .antigravity && !model.lowercased().hasPrefix("gemini") ? CostKey.antigravityOther.rawValue : harness.rawValue
     }
 
     public static let empty = UsageReport(
         rows: [], events: [], skipped: 0, timeZone: "UTC", updatedAt: .distantPast)
+}
+
+/// What only this Mac's own history tells. It is no part of a report that is shown, joined or printed.
+public struct LocalUsage: Sendable {
+    /// USD of the priced requests by `UsageReport.costKey`, keyed by the start of a `costStep` in epoch seconds.
+    /// The last 31 days only.
+    public var tenMinuteCosts: [String: [Int: Double]]
+    /// When each tool was last used.
+    public var lastUse: [Harness: Date]
+    /// The same usage by UTC day for the other Macs. Nil when it wasn't asked for.
+    public var parts: [Int: [UsagePart]]?
+
+    public init(tenMinuteCosts: [String: [Int: Double]] = [:], lastUse: [Harness: Date] = [:], parts: [Int: [UsagePart]]? = nil) {
+        self.tenMinuteCosts = tenMinuteCosts
+        self.lastUse = lastUse
+        self.parts = parts
+    }
+}
+
+/// What one collection of the history found.
+public struct UsageCollection: Sendable {
+    public var report: UsageReport
+    public var local: LocalUsage
+
+    public init(report: UsageReport, local: LocalUsage = LocalUsage()) {
+        self.report = report
+        self.local = local
+    }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class PopoverKeyTests: XCTestCase {

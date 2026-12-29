@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import Foundation
 
 enum PaceMilestone: String, CaseIterable, Hashable, Sendable {
@@ -48,7 +49,7 @@ struct NotificationState: Equatable, Sendable {
     var resetsAt: Date?
     var firedMilestones: Set<PaceMilestone> = []
     var previousBucket: PaceBucket = .untracked
-    var previousSeverity: WidgetData.MeterSeverity = .normal
+    var previousSeverity: MetricReading.MeterSeverity = .normal
     var primed: Bool = false
 }
 
@@ -58,7 +59,7 @@ enum PaceNotificationLogic {
         var newState: NotificationState
     }
 
-    static func bucket(for state: WidgetData.MeterState) -> PaceBucket {
+    static func bucket(for state: MetricReading.MeterState) -> PaceBucket {
         switch state {
         case .noData, .unpaced: .untracked
         case .healthy: .healthy
@@ -68,8 +69,8 @@ enum PaceNotificationLogic {
     }
 
     static func transitions(
-        state: WidgetData.MeterState,
-        severity: WidgetData.MeterSeverity,
+        state: MetricReading.MeterState,
+        severity: MetricReading.MeterSeverity,
         resetsAt: Date?,
         unusedNearReset: Bool,
         previous: NotificationState,
@@ -129,7 +130,7 @@ enum PaceNotificationLogic {
 
     /// Only for windows longer than a day, from the provider's own reset and what's left. A session never qualifies,
     /// and neither does a dollar limit: those are spending caps, where nothing is lost at the reset.
-    static func isUnusedNearReset(_ data: WidgetData, now: Date) -> Bool {
+    static func isUnusedNearReset(_ data: MetricReading, now: Date) -> Bool {
         guard data.hasData, data.kind != .dollars, let resetsAt = data.resetsAt,
               let periodDurationMs = data.periodDurationMs, periodDurationMs > MetricPeriod.dayMs else { return false }
         let untilReset = resetsAt.timeIntervalSince(now)

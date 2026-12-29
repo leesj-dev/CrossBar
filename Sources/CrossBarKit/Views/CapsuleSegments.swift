@@ -6,7 +6,6 @@ struct CapsuleSegments<Value: Hashable>: View {
     @Binding var selection: Value
     var height: CGFloat = 28
     var fontSize: CGFloat = 13
-    var segmentWidth: CGFloat?
     /// Picks a segment as the mouse goes down, like a native tab.
     var selectsOnPress = false
     /// Whether the thumb slides to a new selection; off where the selection is set rather than picked.
@@ -33,8 +32,7 @@ struct CapsuleSegments<Value: Hashable>: View {
             Text(label)
                 .font(.system(size: fontSize, weight: isSelected ? .medium : .regular))
                 .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .frame(width: segmentWidth)
-                .frame(maxWidth: segmentWidth == nil ? .infinity : nil, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     if isSelected {
                         Capsule()

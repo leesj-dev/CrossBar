@@ -1,4 +1,3 @@
-import CrossBarFiles
 import Foundation
 
 /// Where Claude Code keeps its sign-in, named as its own source names them (2.1.x): the Keychain item
@@ -46,6 +45,12 @@ struct ClaudeCodeLogin {
             guard let own = nonEmpty(oauth[name]), let other = nonEmpty(account?[name]) else { return true }
             return own.lowercased() == other.lowercased()
         }
+    }
+
+    static func validated(_ payload: Data, identity: String) throws -> ClaudeCodeLogin {
+        guard let login = parts(of: payload), login.identity == identity,
+              login.namesOneAccount, login.refreshToken != nil else { throw SeatError.damagedCopy }
+        return login
     }
 
     static let twoAccounts = SeatError("Claude Code's sign-in doesn't match its settings. Run /login in Claude Code.")
@@ -178,7 +183,7 @@ struct ClaudeCodeSeat: SeatAdapter {
         let configured = ClaudeCodeLogin(oauth: [:], account: found.configAccount).identity.map(app.key)
         guard let login = found.login else {
             // Signed out for a sign-in, with only the settings left to do.
-            if change.target == nil, configured != nil, configured == change.previous { try finish(nil) }
+            if change.target == nil, configured != nil, configured == change.previous { try finish(nil, replacing: found.configAccount) }
             return
         }
         // A new sign-in of the account in use: both halves name it, whichever sign-in each is from.
@@ -196,6 +201,7 @@ struct ClaudeCodeSeat: SeatAdapter {
         }
         guard let owner else { throw app.unsettled() }
         if configured == owner { return }
+        if let configured, !sides.contains(configured) { throw app.unsettled() }
         let copy = try store.load(app, owner).flatMap { ClaudeCodeLogin.parts(of: $0.payload) }
         let account = copy?.account
         if account == nil {
@@ -205,27 +211,26 @@ struct ClaudeCodeSeat: SeatAdapter {
             guard copy != nil, let configured, sides.contains(configured) else { throw app.unsettled() }
         }
         guard ClaudeCodeLogin(oauth: login.oauth, account: account).namesOneAccount else { throw app.unsettled() }
-        try finish(account)
+        try finish(account, replacing: found.configAccount)
     }
 
     /// Writes the half of a change that was cut short that is still missing.
-    private func finish(_ account: [String: Any]?) throws {
+    private func finish(_ account: [String: Any]?, replacing previous: [String: Any]?) throws {
         guard refusal() == nil else {
             throw SeatError.unfinished("close all Claude Code sessions")
         }
-        try writeConfigAccount(account)
+        try writeConfigAccount(account, replacing: previous)
         guard try Self.equal(stored().configAccount, account) else { throw app.unsettled() }
     }
 
-    func change(to account: AccountKey) async throws -> SeatState {
+    func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
         let previous = try stored()
         if let identity = previous.login?.identity, app.key(identity) == account {
             try await capture()
             return await inspect()
         }
         guard let copy = try store.load(app, account) else { throw SeatError.noCopy }
-        guard let target = ClaudeCodeLogin.parts(of: copy.payload), target.identity == copy.identity,
-              target.namesOneAccount, target.refreshToken != nil else { throw SeatError.damagedCopy }
+        let target = try ClaudeCodeLogin.validated(copy.payload, identity: copy.identity)
         try replaceSignIn(previous, to: account, with: target)
         store.markUsed(copy, app, now: now())
         return await inspect()
@@ -256,8 +261,7 @@ struct ClaudeCodeSeat: SeatAdapter {
 
     /// Claude Code keeps nothing open that would have to quit.
     func adopt(_ signIn: NewSignIn, mayQuit: Bool) async throws -> SeatState {
-        guard let target = ClaudeCodeLogin.parts(of: signIn.payload), target.identity == signIn.identity,
-              target.namesOneAccount, target.refreshToken != nil else { throw SeatError.damagedCopy }
+        let target = try ClaudeCodeLogin.validated(signIn.payload, identity: signIn.identity)
         let isCurrent = (try? stored())?.login?.identity.map(app.key) == signIn.account
         try await store.adopt(signIn, isCurrent: isCurrent, now: now()) {
             try replaceSignIn(stored(), to: signIn.account, with: target)
@@ -289,7 +293,7 @@ struct ClaudeCodeSeat: SeatAdapter {
             try item.write(JSONSerialization.data(withJSONObject: entries))
             // A copy can have no settings, when it was saved between Claude Code's own two writes. The previous
             // account's go all the same, or the two halves would name different accounts.
-            if target.account != nil || previous.configAccount != nil { try writeConfigAccount(target.account) }
+            if target.account != nil || previous.configAccount != nil { try writeConfigAccount(target.account, replacing: previous.configAccount) }
             let written = try stored()
             guard written.login?.identity == target.identity, written.login?.refreshToken == target.refreshToken else {
                 throw SeatError("Claude Code's sign-in couldn't be updated.")
@@ -301,7 +305,9 @@ struct ClaudeCodeSeat: SeatAdapter {
 
     private func restore(_ previous: Stored, insteadOf target: ClaudeCodeLogin) -> Bool {
         do {
-            let found = try? stored()
+            // An item that can't be read may hold newer tokens than the ones it would be replaced by.
+            let bytes = try item.read()
+            let found = try? stored(bytes)
             // The daemon can have written the old account's renewed tokens back. Those are newer than the
             // ones CrossBar holds and must not be replaced by them.
             if let login = found?.login, let identity = previous.login?.identity, login.identity == identity,
@@ -309,11 +315,11 @@ struct ClaudeCodeSeat: SeatAdapter {
                 // The config can name the new account by now.
                 let renewed = ClaudeCodeLogin(oauth: login.oauth, account: previous.configAccount)
                 try? store.save(app, identity: identity, payload: renewed.payload(), now: now())
-            } else if found == nil || found?.itemBytes != previous.itemBytes {
+            } else if bytes != previous.itemBytes {
                 if let bytes = previous.itemBytes { try item.write(bytes) } else { try item.delete() }
             }
             if !Self.equal(try stored().configAccount, previous.configAccount) {
-                try writeConfigAccount(previous.configAccount)
+                try writeConfigAccount(previous.configAccount, replacing: target.account)
             }
             let restored = try stored()
             return restored.login?.identity == previous.login?.identity
@@ -329,9 +335,11 @@ struct ClaudeCodeSeat: SeatAdapter {
 
     // MARK: Files
 
-    private func stored() throws -> Stored {
-        let account = try readConfig()?["oauthAccount"] as? [String: Any]
-        guard let bytes = try item.read() else { return Stored(itemBytes: nil, item: [:], configAccount: account) }
+    private func stored() throws -> Stored { try stored(item.read()) }
+
+    private func stored(_ bytes: Data?) throws -> Stored {
+        let account = try readConfig()?.config["oauthAccount"] as? [String: Any]
+        guard let bytes else { return Stored(itemBytes: nil, item: [:], configAccount: account) }
         guard let entries = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else {
             throw SeatError("Claude Code's Keychain item is in an unsupported format.")
         }
@@ -339,24 +347,35 @@ struct ClaudeCodeSeat: SeatAdapter {
         return Stored(itemBytes: bytes, item: entries, configAccount: account, login: login)
     }
 
-    private func readConfig() throws -> [String: Any]? {
-        guard FileManager.default.fileExists(atPath: paths.config.path) else { return nil }
-        guard let config = (try? JSONSerialization.jsonObject(with: Data(contentsOf: paths.config))) as? [String: Any] else {
+    private func readConfig() throws -> (config: [String: Any], bytes: Data)? {
+        do {
+            let bytes = try Data(contentsOf: paths.config)
+            guard let config = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return (config, bytes)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
             throw SeatError("Claude Code's config (\(paths.config.lastPathComponent)) couldn't be read.")
         }
-        return config
     }
 
     /// Replaces only `oauthAccount`, keeping the file's permissions.
-    private func writeConfigAccount(_ account: [String: Any]?) throws {
-        var config = try readConfig() ?? [:]
+    private func writeConfigAccount(_ account: [String: Any]?, replacing previous: [String: Any]?) throws {
+        let original = try readConfig()
+        var config = original?.config ?? [:]
+        guard Self.equal(config["oauthAccount"] as? [String: Any], previous) else { throw Self.changedMeanwhile }
         config["oauthAccount"] = account
         let data = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes])
-        let mode = (try? FileManager.default.attributesOfItem(atPath: paths.config.path))?[.posixPermissions] as? Int ?? 0o600
         do {
-            try replaceAtomically(data, at: paths.config, mode: mode)
+            try replaceAppFile(data, at: paths.config) {
+                guard try readConfig()?.bytes == original?.bytes else { throw Self.changedMeanwhile }
+            }
+        } catch let error as SeatError {
+            throw error
         } catch {
-            throw SeatError("Claude Code's config couldn't be updated.")
+            throw SeatError("Claude Code's config couldn't be updated. Try again.")
         }
     }
 }

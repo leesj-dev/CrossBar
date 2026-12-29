@@ -1,20 +1,13 @@
 import AppKit
+import CrossBarAccounts
+import CrossBarSeats
 import Foundation
 import Observation
-
-/// A row of the provider list: a provider to sign in to.
-enum AddAccountChoice: Hashable {
-    case provider(ProviderKind)
-
-    static var all: [AddAccountChoice] {
-        ProviderKind.allCases.map(AddAccountChoice.provider)
-    }
-}
 
 @MainActor
 @Observable
 final class AddAccountFlow {
-    var selection: AddAccountChoice?
+    var selection: ProviderKind?
     var apiKey = ""
     var accountName = ""
     var pastedCode = ""
@@ -33,14 +26,19 @@ final class AddAccountFlow {
     private(set) var isFinished = false
     /// The Claude account just added, while the sheet offers to sign the Claude app in to it too.
     private(set) var claudeAppAccountName: String?
+    private var claudeAppLimit = SessionLimit.none
+    var claudeAppSessions: Int {
+        if case .upTo(let count) = claudeAppLimit { return count }
+        return 0
+    }
     private var claudeAppIdentity: String?
 
     private let store: AccountStore
     private let openURL: (URL) -> Void
     private let login: (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin
     private let replaceCredential: @MainActor (AccountCredential, String) async throws -> Void
-    private let claudeAppNeedsSignIn: @MainActor (_ identity: String) async -> Bool
-    private let openClaudeAppSignIn: @MainActor (_ identity: String) async throws -> Void
+    private let claudeAppNeedsSignIn: @MainActor (_ identity: String) async -> SessionLimit?
+    private let openClaudeAppSignIn: @MainActor (_ identity: String, _ limit: SessionLimit) async throws -> Void
     private let accountSignedInAgain: Account?
     private var task: Task<Void, Never>?
     private var codeInput: AsyncStream<String>.Continuation?
@@ -50,11 +48,10 @@ final class AddAccountFlow {
     init(
         store: AccountStore,
         openURL: @escaping (URL) -> Void = { _ = NSWorkspace.shared.open($0) },
-        login: @escaping (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin
-            = ProviderLoginCatalog.login(for:method:organization:domain:),
+        login: @escaping (ProviderKind, ProviderAuthMethod, String, GitHubDomain) -> any ProviderLogin,
         replaceCredential: @escaping @MainActor (AccountCredential, String) async throws -> Void = { _, _ in },
-        claudeAppNeedsSignIn: @escaping @MainActor (_ identity: String) async -> Bool = { _ in false },
-        openClaudeAppSignIn: @escaping @MainActor (_ identity: String) async throws -> Void = { _ in },
+        claudeAppNeedsSignIn: @escaping @MainActor (_ identity: String) async -> SessionLimit? = { _ in nil },
+        openClaudeAppSignIn: @escaping @MainActor (_ identity: String, _ limit: SessionLimit) async throws -> Void = { _, _ in },
         signingInAgainTo account: Account? = nil
     ) {
         self.store = store
@@ -65,7 +62,7 @@ final class AddAccountFlow {
         self.openClaudeAppSignIn = openClaudeAppSignIn
         accountSignedInAgain = account
         if let account {
-            selection = .provider(account.kind)
+            selection = account.kind
             provider = account.kind
             method = account.authMethod
             gitHubDomain = GitHubDomain(saved: account.domain)
@@ -79,11 +76,11 @@ final class AddAccountFlow {
     var canSubmitCode: Bool { hasPastedCode && codeInput != nil }
     var isCodeSubmitted: Bool { isWorking && prompt != nil && codeInput == nil }
     /// Copilot's own sign-in first asks for the domain: blank for github.com, or a GHE.com address.
-    var isEnteringDomain: Bool { provider == .copilot && method == .oauth && gitHubDomain == nil }
+    var isEnteringDomain: Bool { provider == .copilot && method == .oauth && gitHubDomain == nil && !isSigningInAgain }
     var canChangeDomain: Bool { provider == .copilot && method == .oauth && !isSigningInAgain }
 
     func choose(_ kind: ProviderKind) {
-        selection = .provider(kind)
+        selection = kind
         provider = kind
         if kind.authMethods.count == 1 { choose(kind.authMethods[0]) }
     }
@@ -118,6 +115,10 @@ final class AddAccountFlow {
 
     func signIn() {
         guard let provider, let method else { return }
+        if isSigningInAgain, provider == .copilot, method == .oauth, gitHubDomain == nil {
+            AppLog.error(LogTag.auth("copilot"), "the account's saved domain is not a GHE.com address; not signing in there")
+            return fail(GitHubDomain.invalidSavedMessage)
+        }
         let (input, continuation) = AsyncStream.makeStream(of: String.self)
         codeInput = continuation
         pastedCode = ""
@@ -183,7 +184,7 @@ final class AddAccountFlow {
                     prompt: { prompt in await self.show(prompt) },
                     pastedCode: input
                 )
-                defer { store.finishSignIn(result.credential, cli: (login as? AntigravityLogin)?.cli) }
+                defer { store.finishSignIn(result.credential) }
                 guard !Task.isCancelled else { return }
                 if let accountSignedInAgain {
                     try await replaceCredential(result.credential, accountSignedInAgain.cardID)
@@ -208,20 +209,22 @@ final class AddAccountFlow {
     private func save(
         _ result: (label: String, credential: AccountCredential), for kind: ProviderKind, organization: String?, domain: String?
     ) async throws {
-        try store.checkForDuplicate(result.credential, kind: kind, organization: organization)
         let name = accountName.trimmed
-        let account = store.add(
+        let account = try await store.add(
             kind: kind, label: name.isEmpty ? result.label : name, organization: organization, domain: domain,
             credential: result.credential
         )
-        guard store.accounts.contains(where: { $0.id == account.id }) else {
-            return fail(store.lastError ?? "The account could not be saved.")
-        }
         // The browser's sign-in leaves no session in the Claude app, which has to sign in once itself.
-        if kind == .claude, let identity = result.credential.signInIdentity, await claudeAppNeedsSignIn(identity) {
+        let identity = kind == .claude ? result.credential.signInIdentity : nil
+        var limit: SessionLimit?
+        if let identity { limit = await claudeAppNeedsSignIn(identity) }
+        // Going back starts another sign-in, which this one must not end.
+        guard !Task.isCancelled else { return }
+        if let identity, let limit {
             codeInput?.finish()
             codeInput = nil
             isWorking = false
+            claudeAppLimit = limit
             claudeAppIdentity = identity
             claudeAppAccountName = account.label
         } else {
@@ -235,9 +238,12 @@ final class AddAccountFlow {
         isWorking = true
         task = Task {
             do {
-                try await openClaudeAppSignIn(claudeAppIdentity)
+                try await openClaudeAppSignIn(claudeAppIdentity, claudeAppLimit)
                 finish()
             } catch {
+                let limit = await claudeAppNeedsSignIn(claudeAppIdentity) ?? .none
+                guard !Task.isCancelled else { return }
+                claudeAppLimit = limit
                 isWorking = false
                 errorMessage = error.localizedDescription
             }
@@ -261,8 +267,4 @@ final class AddAccountFlow {
         isWorking = false
         errorMessage = message
     }
-}
-
-extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }

@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// A unified Cursor account (Cursor, X and Grok merged) has one weekly included pool, pays additional usage
@@ -61,7 +62,7 @@ final class CursorUnifiedAccountTests: XCTestCase {
         plan: String = mergedPlan,
         usageStatus: String? = uncappedStatus,
         complat: String? = complatBalance
-    ) async throws -> (data: [String: WidgetData], paths: [String]) {
+    ) async throws -> (data: [String: MetricReading], paths: [String]) {
         let account = Account(kind: .cursor, label: "Cursor")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: Self.accessToken, refreshToken: "refresh")), for: account.id)
@@ -80,14 +81,14 @@ final class CursorUnifiedAccountTests: XCTestCase {
             guard let body else { return HTTPResponse(statusCode: 404, headers: [:], body: Data()) }
             return HTTPResponse(statusCode: 200, headers: [:], body: Data(body.utf8))
         }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http)
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults())
-        _ = await store.refresh(providerID: runtime.provider.id, force: true)
-        XCTAssertNil(store.errorMessage(for: runtime.provider.id))
-        var data: [String: WidgetData] = [:]
-        for descriptor in runtime.widgetDescriptors {
-            let widget = store.data(for: descriptor)
-            if widget.hasData { data[widget.title] = widget }
+        let runtime = AccountRuntime(account: account, vault: vault, http: http)
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults())
+        _ = await store.refresh(cardID: runtime.card.id, force: true)
+        XCTAssertNil(store.errorMessage(for: runtime.card.id))
+        var data: [String: MetricReading] = [:]
+        for descriptor in runtime.metricDescriptors {
+            let reading = store.data(for: descriptor)
+            if reading.hasData { data[reading.title] = reading }
         }
         return (data, http.requests.map(\.url.path))
     }

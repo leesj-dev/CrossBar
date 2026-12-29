@@ -1,4 +1,4 @@
-import CrossBarKit
+import CrossBarAccounts
 import Foundation
 
 struct AppBundleLocator: Sendable {

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// A refresh never asks for more than the sign-in did: Claude's refresh sends the sign-in's own scope

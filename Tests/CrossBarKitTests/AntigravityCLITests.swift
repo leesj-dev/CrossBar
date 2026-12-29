@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class AntigravityCLITests: XCTestCase {
@@ -29,6 +30,44 @@ final class AntigravityCLITests: XCTestCase {
         AsyncStream {
             $0.yield(value)
             $0.finish()
+        }
+    }
+
+    func testFindsExecutableMiseInstallInsteadOfShim() throws {
+        let fm = FileManager.default
+        let systemRoot = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        let home = systemRoot.appending(path: "Users/test")
+        let mise = home.appending(path: ".local/share/mise")
+        let installs = mise.appending(path: "installs/antigravity-cli")
+        let version = installs.appending(path: "1.5.25")
+        try fm.createDirectory(at: version, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: systemRoot) }
+        try fm.createDirectory(at: mise.appending(path: "shims"), withIntermediateDirectories: true)
+        let shim = mise.appending(path: "shims/agy")
+        try Data().write(to: shim)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shim.path)
+
+        let binary = version.appending(path: "antigravity")
+        try Data().write(to: binary)
+        try fm.createSymbolicLink(atPath: version.appending(path: "agy").path, withDestinationPath: "antigravity")
+        let latest = installs.appending(path: "latest")
+        try fm.createSymbolicLink(atPath: latest.path, withDestinationPath: "./1.5.25")
+        XCTAssertNil(AntigravityCLI.findExecutable(home: home, systemRoot: systemRoot))
+
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        XCTAssertEqual(AntigravityCLI.findExecutable(home: home, systemRoot: systemRoot), latest.appending(path: "agy"))
+        let global = installs.appending(path: "global")
+        try fm.createSymbolicLink(atPath: global.path, withDestinationPath: "./1.5.25")
+        XCTAssertEqual(AntigravityCLI.findExecutable(home: home, systemRoot: systemRoot), global.appending(path: "agy"))
+
+        for executable in [
+            systemRoot.appending(path: "usr/local/bin/agy"),
+            systemRoot.appending(path: "opt/homebrew/bin/agy"),
+            home.appending(path: ".local/bin/agy")
+        ] {
+            try fm.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: binary, to: executable)
+            XCTAssertEqual(AntigravityCLI.findExecutable(home: home, systemRoot: systemRoot), executable)
         }
     }
 
@@ -251,11 +290,11 @@ final class AntigravityCLITests: XCTestCase {
     func testLaunchRemovesOnlyAnInterruptedSignIn() async throws {
         let cli = try fixture("echo '\(Self.authorization)'; read code; echo 'Logged in.'")
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: cli.remove(profile:))
+        let store = AccountStore.forTesting(defaults: defaults, removeProfile: cli.remove(profile:))
         let saved = UUID()
         try cli.create(profile: saved)
         try cli.markPending(saved)
-        store.add(kind: .antigravity, label: "Saved", credential: .antigravity(.init(id: saved, email: nil)))
+        await store.added(kind: .antigravity, label: "Saved", credential: .antigravity(.init(id: saved, email: nil)))
         let unrelated = UUID()
         let fm = FileManager.default
         try fm.createDirectory(at: cli.root.appending(path: unrelated.uuidString), withIntermediateDirectories: false)
@@ -263,12 +302,12 @@ final class AntigravityCLITests: XCTestCase {
         var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: AccountStore.storageKey))) as? [Any])
         stored.append(["antigravityProfile": ["id": "invalid"]])
         defaults.set(Data("corrupt".utf8), forKey: AccountStore.storageKey)
-        cli.recoverInterruptedSignIns(defaults: defaults)
+        cli.recoverInterruptedSignIns(keeping: AccountStore.storedProfileIDs(in: defaults))
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: cli.root.path).count, 3)
         defaults.set(try JSONSerialization.data(withJSONObject: stored), forKey: AccountStore.storageKey)
-        cli.recoverInterruptedSignIns(defaults: defaults)
+        cli.recoverInterruptedSignIns(keeping: AccountStore.storedProfileIDs(in: defaults))
         defaults.removeObject(forKey: AccountStore.storageKey)
-        cli.recoverInterruptedSignIns(defaults: defaults)
+        cli.recoverInterruptedSignIns(keeping: AccountStore.storedProfileIDs(in: defaults))
         XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: cli.root.path)), [saved.uuidString, unrelated.uuidString])
     }
 

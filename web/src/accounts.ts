@@ -1,7 +1,7 @@
 // Pure view logic for the Accounts tab.
 
 import type { AppAccount, LimitsAccount, Mac, MacApp } from "./api.js";
-import { consumptionPercent, resourceLabel, viewPercent } from "./limits.js";
+import { consumptionPercent, limitName, viewPercent } from "./limits.js";
 import { m } from "./strings.js";
 
 /** "Claude", "Claude Desktop and Claude CLI", "Claude Desktop, Claude CLI and Codex" */
@@ -39,13 +39,21 @@ export function ago(time: string, now: number): string {
 
 /** "Session 58% left · Weekly 69% left" by account id, for accounts that report either. */
 export function accountsLeft(accounts: LimitsAccount[]): Map<string, string> {
+  const keys = [
+    "session",
+    "weekly",
+    "geminiSession",
+    "geminiWeekly",
+    "nonGeminiSession",
+    "nonGeminiWeekly",
+  ];
   const left = new Map<string, string>();
-  for (const { account_id, resources } of accounts) {
-    const parts = ["session", "weekly"].flatMap((key) => {
+  for (const { account_id, resources, titles } of accounts) {
+    const parts = keys.flatMap((key) => {
       const used = resources[key] && consumptionPercent(resources[key]);
       if (used === undefined) return [];
       return m.limit_left({
-        limit: resourceLabel(key),
+        limit: limitName(titles, key),
         percent: Math.round(viewPercent(used, "left")),
       });
     });

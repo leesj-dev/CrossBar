@@ -15,9 +15,9 @@ struct AccountsTabView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if let id = popover.customizeProviderID {
+            if let id = popover.accountPageID {
                 AccountDetailView(
-                    providerID: id,
+                    cardID: id,
                     reorderSpaceName: reorderSpaceName,
                     reorderLift: $reorderLift,
                     frameStore: frameStore

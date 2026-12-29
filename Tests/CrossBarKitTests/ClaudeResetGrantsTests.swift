@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// The Claude "Rate Limit Resets" row, read from the reset-grants response's `cedar_ember` block

@@ -38,6 +38,14 @@ enum SettingsTab: Hashable, Sendable, CaseIterable {
     }
 }
 
+enum AccountSheet: Hashable, Identifiable, Sendable {
+    case add
+    /// Signs the account of this card in again, in place of adding a new one.
+    case signInAgain(cardID: String)
+
+    var id: Self { self }
+}
+
 @MainActor
 @Observable
 final class PopoverState {
@@ -55,10 +63,8 @@ final class PopoverState {
     private(set) var screenSlideFrom = PopoverScreen.dashboard
     private(set) var screenSlideID = 0
     /// The account whose page the Accounts tab shows in place of its list.
-    var customizeProviderID: String?
-    var isAddingAccount = false
-    /// The account the Add Account sheet signs in again, in place of adding a new one.
-    var signingInAgainProviderID: String?
+    var accountPageID: String?
+    var accountSheet: AccountSheet?
     var dashboardTab = DashboardTab.usage {
         didSet {
             guard dashboardTab != oldValue else { return }
@@ -69,7 +75,7 @@ final class PopoverState {
     /// Where Return goes back to from the Accounts tab.
     private var tabBeforeAccounts = DashboardTab.usage
     /// The account page on screen: the top bar shows its name in place of the tabs.
-    var openAccountPage: String? { screen == .dashboard && dashboardTab == .accounts ? customizeProviderID : nil }
+    var openAccountPage: String? { screen == .dashboard && dashboardTab == .accounts ? accountPageID : nil }
     /// False while `show(dashboardTab:)` snaps the segment thumb on panel reopen so it doesn't visibly slide from the old tab.
     var animatesTabChange = true
     var settingsTab = SettingsTab.general
@@ -90,7 +96,7 @@ final class PopoverState {
             return true
         }
         if openAccountPage != nil {
-            withAnimation(Motion.navigation) { customizeProviderID = nil }
+            withAnimation(Motion.navigation) { accountPageID = nil }
             return true
         }
         guard screen != .dashboard else { return false }
@@ -102,10 +108,10 @@ final class PopoverState {
         withAnimation(Motion.modeSwitch) { screen = screen == target ? .dashboard : target }
     }
 
-    func openAccounts(_ providerID: String?) {
+    func openAccounts(_ cardID: String?) {
         dashboardTab = .accounts
         withAnimation(Motion.modeSwitch) { screen = .dashboard }
-        customizeProviderID = providerID
+        accountPageID = cardID
     }
 
     /// Return: opens the Accounts tab from anywhere. There it steps back from an account's page, then to the
@@ -144,7 +150,7 @@ final class PopoverState {
 
     /// The page and the sheet belong to the Accounts tab, so neither may be there still when it is opened again.
     private func leaveAccountPage() {
-        customizeProviderID = nil
-        isAddingAccount = false
+        accountPageID = nil
+        accountSheet = nil
     }
 }

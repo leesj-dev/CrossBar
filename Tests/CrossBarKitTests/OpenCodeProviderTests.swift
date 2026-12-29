@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -16,12 +17,12 @@ final class OpenCodeProviderTests: XCTestCase {
         _ credential: AccountCredential,
         now: @escaping () -> Date = Date.init,
         handler: @escaping @Sendable (HTTPRequest) async throws -> HTTPResponse
-    ) throws -> (AccountProviderRuntime, RoutingHTTPClient) {
+    ) throws -> (AccountRuntime, RoutingHTTPClient) {
         let account = Account(kind: .opencodeGo, label: "OpenCode")
         let vault = InMemoryCredentialVault()
         try vault.save(credential, for: account.id)
         let http = RoutingHTTPClient(handler: handler)
-        return (AccountProviderRuntime(account: account, vault: vault, http: http, now: now), http)
+        return (AccountRuntime(account: account, vault: vault, http: http, now: now), http)
     }
 
     func testAccountSavedUnderTheOldRawValueStillLoads() throws {
@@ -29,7 +30,7 @@ final class OpenCodeProviderTests: XCTestCase {
         let saved = #"[{"id":"8AD3B217-0000-4000-8000-000000000000","kind":"opencode","label":"Work","addedAt":0}]"#
         defaults.set(Data(saved.utf8), forKey: AccountStore.storageKey)
 
-        let account = try XCTUnwrap(AccountStore(defaults: defaults, vault: InMemoryCredentialVault()).accounts.first)
+        let account = try XCTUnwrap(AccountStore.forTesting(defaults: defaults).accounts.first)
 
         XCTAssertEqual(account.kind, .opencodeGo)
         XCTAssertEqual(account.label, "Work")
@@ -45,7 +46,7 @@ final class OpenCodeProviderTests: XCTestCase {
         XCTAssertEqual(snapshot.displayName, "OpenCode")
         XCTAssertNil(snapshot.plan)
         XCTAssertEqual(snapshot.lines.map(\.label), ["Session", "Weekly", "Monthly"])
-        XCTAssertEqual(runtime.widgetDescriptors.map(\.id).first, "\(runtime.account.cardID).session")
+        XCTAssertEqual(runtime.metricDescriptors.map(\.id).first, "\(runtime.account.cardID).session")
         XCTAssertEqual(http.requests.map(\.url), [OpenCodeUsageClient.usageURL])
     }
 
@@ -64,7 +65,7 @@ final class OpenCodeProviderTests: XCTestCase {
         XCTAssertEqual(http.requests.first { $0.url == OpenCodeUsageClient.goStatusURL }?.headers["x-org-id"], "wrk_01")
     }
 
-    func testAFailedPlanReadKeepsTheUsageAndDropsThePlan() async throws {
+    func testAFailedPlanReadKeepsTheUsageAndTheLastPlan() async throws {
         let clock = Clock()
         let (runtime, _) = try runtime(Self.signIn, now: { clock.now }) { request in
             guard request.url == OpenCodeUsageClient.goStatusURL else { return Self.json(Self.usage) }
@@ -77,16 +78,16 @@ final class OpenCodeProviderTests: XCTestCase {
         clock.now += RefreshSetting.secondaryReadInterval
         let snapshot = try await runtime.refresh().get()
 
-        XCTAssertNil(snapshot.plan)
+        XCTAssertEqual(snapshot.plan, "Go")
         XCTAssertEqual(snapshot.lines.map(\.label), ["Session", "Weekly", "Monthly"])
     }
 
     func testAnAPIKeyAccountSignsInAgainAsTheSameAccount() async throws {
         let defaults = isolatedDefaults()
         let vault = InMemoryCredentialVault()
-        let accounts = AccountStore(defaults: defaults, vault: vault)
-        let account = accounts.add(kind: .opencodeGo, label: "Work", credential: .apiKey("key"))
-        _ = accounts.add(kind: .opencodeGo, label: "Personal", credential: .apiKey("other-key"))
+        let accounts = AccountStore.forTesting(defaults: defaults, vault: vault)
+        let account = await accounts.added(kind: .opencodeGo, label: "Work", credential: .apiKey("key"))
+        _ = await accounts.added(kind: .opencodeGo, label: "Personal", credential: .apiKey("other-key"))
         let http = RoutingHTTPClient { request in
             request.url == OpenCodeUsageClient.goStatusURL ? Self.json(#"{"product":"go"}"#) : Self.json(Self.usage)
         }
@@ -99,7 +100,7 @@ final class OpenCodeProviderTests: XCTestCase {
         let signIn = AccountCredential.oauth(.init(
             accessToken: "console", extras: [OAuthTokens.identityKey: "opencode:usr_01:wrk_01", OpenCodeLogin.orgKey: "wrk_01"]))
 
-        try await container.replaceCredential(signIn, for: account.cardID)
+        try await container.signInReplacement.replace(with: signIn, for: account.cardID)
 
         XCTAssertEqual(try vault.load(account.id), signIn)
         XCTAssertEqual(accounts.accounts.map(\.id), order)

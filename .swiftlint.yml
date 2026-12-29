@@ -46,7 +46,7 @@ type_body_length:
   error: 1200
 
 function_body_length:
-  warning: 150
+  warning: 140
   error: 300
 
 function_parameter_count:

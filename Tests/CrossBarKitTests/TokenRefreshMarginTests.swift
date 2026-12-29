@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -30,7 +31,7 @@ final class TokenRefreshMarginTests: XCTestCase {
                 HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
-        _ = try await AccountProviderRuntime(account: account, vault: vault, http: http, now: { [now] in now }).refresh().get()
+        _ = try await AccountRuntime(account: account, vault: vault, http: http, now: { [now] in now }).refresh().get()
         guard case .oauth(let saved)? = try vault.load(account.id) else { throw XCTSkip("no credential") }
         return (http, saved)
     }

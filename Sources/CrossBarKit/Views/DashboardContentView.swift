@@ -4,7 +4,7 @@ struct DashboardContentView: View {
     @Environment(LayoutStore.self) private var layout
     @Environment(PopoverState.self) private var popover
     @Environment(UsageHistoryStore.self) private var history: UsageHistoryStore?
-    @AppStorage(CostSetting.visibleKey) private var showsCost = true
+    @AppStorage(CostSetting.visibleKey) private var showsCost = CostSetting.visibleByDefault
     let reorderSpaceName: String
 
     @Binding var reorderLift: ReorderLift?
@@ -16,7 +16,7 @@ struct DashboardContentView: View {
     var body: some View {
         PopoverScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                widgetContent
+                dashboardContent
             }
             .padding(.horizontal, PanelMetrics.margin)
             .padding(.vertical, Self.barGap)
@@ -30,7 +30,7 @@ struct DashboardContentView: View {
     /// The Models and Sessions tabs and the Cost card read only local history, so they show without any
     /// account; the account empty state stands in for the limit cards only.
     @ViewBuilder
-    private var widgetContent: some View {
+    private var dashboardContent: some View {
         switch popover.dashboardTab {
         case .usage:
             VStack(alignment: .leading, spacing: DashboardGrid.sectionSpacing) {
@@ -50,8 +50,8 @@ struct DashboardContentView: View {
 
     @ViewBuilder
     private var accountContent: some View {
-        if layout.registry.providers.isEmpty {
-            EmptyDashboardView { popover.isAddingAccount = true }
+        if layout.registry.cards.isEmpty {
+            EmptyDashboardView { popover.accountSheet = .add }
         } else if layout.displayGroups.isEmpty {
             Text("Every metric is hidden. Turn them back on in Accounts.")
                 .font(.system(size: 12))
@@ -59,7 +59,7 @@ struct DashboardContentView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 22)
         } else {
-            WidgetGroupedListView(
+            DashboardList(
                 reorderSpaceName: reorderSpaceName,
                 reorderLift: $reorderLift
             )

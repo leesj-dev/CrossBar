@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -23,7 +24,7 @@ final class MuseProviderTests: XCTestCase {
     }
 
     private struct Harness {
-        let runtime: AccountProviderRuntime
+        let runtime: AccountRuntime
         let vault: InMemoryCredentialVault
         let http: RoutingHTTPClient
         let clock: TestClock
@@ -37,7 +38,7 @@ final class MuseProviderTests: XCTestCase {
         let answer = TestSwitch(first)
         let http = RoutingHTTPClient { _ in answer.value }
         let clock = TestClock(Self.start)
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.now })
+        let runtime = AccountRuntime(account: account, vault: vault, http: http, now: { clock.now })
         return Harness(runtime: runtime, vault: vault, http: http, clock: clock, answer: answer)
     }
 
@@ -58,7 +59,7 @@ final class MuseProviderTests: XCTestCase {
         XCTAssertEqual(request.headers["Authorization"], "Bearer dca:token")
         XCTAssertEqual(request.headers["x-api-version"], "1.0.0")
         XCTAssertEqual(request.body.map { String(decoding: $0, as: UTF8.self) }, #"{"onboard":false}"#)
-        XCTAssertEqual(harness.runtime.widgetDescriptors.map(\.key), ["session", "weekly"])
+        XCTAssertEqual(harness.runtime.metricDescriptors.map(\.key), ["session", "weekly"])
     }
 
     func testAWindowMuseLeavesOutKeepsItsLastKnownValue() async throws {
@@ -70,7 +71,7 @@ final class MuseProviderTests: XCTestCase {
         XCTAssertEqual(idle, reported, "an idle window is not 0%")
 
         let relaunched = try self.harness(Self.response(200, Self.body()))
-        relaunched.runtime.restore(ProviderSnapshot(provider: relaunched.runtime.provider, plan: "Power Usage", lines: reported))
+        relaunched.runtime.restore(AccountSnapshot(card: relaunched.runtime.card, plan: "Power Usage", lines: reported))
         let restored = try await relaunched.runtime.refresh().get().lines
         XCTAssertEqual(restored, reported, "the saved values carry over a relaunch")
 

@@ -1,5 +1,5 @@
 @_exported import CrossBarMessages
-import CryptoKit
+import CrossBarSystem
 import Foundation
 
 extension AccountKey {
@@ -9,10 +9,6 @@ extension AccountKey {
     public init(provider: String, identity: String) {
         self.init(rawValue: "\(provider):\(sha256Hex(Data(identity.lowercased().utf8)).prefix(16))")
     }
-}
-
-func sha256Hex(_ data: Data) -> String {
-    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 
 extension SeatApp {
@@ -66,9 +62,24 @@ public struct SeatError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? { message }
 }
 
-/// More sessions are running in the app than the user agreed to end. Nothing was changed.
-public struct SessionsRunning: Error, Equatable {
+public enum SessionLimit: Equatable, Sendable {
+    /// No permission to quit, even with zero sessions.
+    case none
+    case upTo(Int)
+
+    func check(_ plan: ChangePlan) throws {
+        guard plan.effect == .restartsApp else { return }
+        guard case .upTo(let count) = self, plan.runningSessions <= count else { throw SessionsRunning(plan: plan) }
+    }
+}
+
+/// Quitting the app or ending this many sessions was not confirmed.
+public struct SessionsRunning: LocalizedError, Equatable {
     public let plan: ChangePlan
+    public var errorDescription: String? {
+        if plan.runningSessions == 0 { return "\(plan.app.displayName) was opened in the meantime. Try again." }
+        return "More Code sessions are running in \(plan.app.displayName). Try again."
+    }
 }
 
 /// Reads and changes the account of one app. `SeatController` is the only caller: it holds the change lock
@@ -84,7 +95,7 @@ public protocol SeatAdapter: Sendable {
     func recover(_ change: UnfinishedChange) async throws
     /// What a change would do, and why it can't be done now. Only reads.
     func plan(_ account: AccountKey) async -> ChangePlan
-    func change(to account: AccountKey) async throws -> SeatState
+    func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState
     /// The address of an account the app has or CrossBar has a copy for, when its sign-in names one. For the
     /// screen only: it must not reach a report, the settings or a log. Only reads.
     func address(of account: AccountKey) async -> String?
@@ -92,7 +103,7 @@ public protocol SeatAdapter: Sendable {
     /// Apps that sign in on a screen of their own
     /// Opens the app signed out, with its sign-in saved first: the app's own Log Out would end that one on the
     /// server, and its copy with it.
-    func beginSignIn(_ account: AccountKey) async throws
+    func beginSignIn(_ account: AccountKey, ending limit: SessionLimit) async throws
 
     /// Apps that sign in through the browser
     /// Refuses what `adopt` would refuse, before anybody goes to the browser, and saves the current sign-in.
@@ -104,7 +115,7 @@ public protocol SeatAdapter: Sendable {
 
 extension SeatAdapter {
     public func address(of account: AccountKey) async -> String? { nil }
-    public func beginSignIn(_ account: AccountKey) async throws { throw app.otherSignIn }
+    public func beginSignIn(_ account: AccountKey, ending limit: SessionLimit) async throws { throw app.otherSignIn }
     public func prepareSignIn(_ account: AccountKey) async throws { throw app.otherSignIn }
     public func adopt(_ signIn: NewSignIn, mayQuit: Bool) async throws -> SeatState { throw app.otherSignIn }
 }
@@ -126,6 +137,7 @@ extension SeatApp {
 
 /// Shown under the app's row, so these don't name the app.
 extension SeatError {
+    public static let otherChange = SeatError("Another account is being changed. Wait a moment, then try again.")
     static let damagedCopy = SeatError("The saved sign-in is damaged. Sign in again.")
     static let noCopy = SeatError("You haven't signed in to this account.")
     /// A sign-in the server no longer accepts. Its copy is kept, but only signing in again helps.

@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import Foundation
 
 extension Bundle {

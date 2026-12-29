@@ -2,8 +2,22 @@
 
 import { m } from "./strings.js";
 
-/** A limit or balance as the provider reported it; every member may be missing. */
-export type Resource = Record<string, unknown>;
+/** A limit or balance as CrossBar on the Mac sends it. */
+export interface LimitResource {
+  /** "consumption" or "balance"; a later version may send others. */
+  kind: string;
+  unit: string;
+  used?: number;
+  available?: number;
+  limit?: number;
+  remaining?: number;
+  /** Used as a share of the limit, 0 to 1. */
+  utilization?: number;
+  resetsAt?: string;
+  windowSeconds?: number;
+  expiresAt?: string[];
+  today_delta?: number;
+}
 
 export interface LimitsAccount {
   account_id: string;
@@ -16,7 +30,9 @@ export interface LimitsAccount {
   stale: boolean;
   /** Why there are no new readings, as a sentence. */
   problem?: string;
-  resources: Record<string, Resource>;
+  resources: Record<string, LimitResource>;
+  /** The app's names for the resources, by the same keys. A Mac on an earlier version sends none. */
+  titles?: Record<string, string>;
 }
 
 export interface Limits {
@@ -112,14 +128,19 @@ export interface ChangeRequest {
   confirmed_sessions?: number;
 }
 
-export interface Change extends ChangeRequest {
-  id: string;
-  state: "waiting" | "running" | "done" | "needs_confirmation" | "failed" | "expired" | "unknown";
-  message?: string;
-  sessions?: number;
-  title?: string;
-  confirm?: string;
-}
+export type Change = ChangeRequest & { id: string } & (
+    | {
+        state: "needs_confirmation";
+        sessions: number;
+        title: string;
+        message: string;
+        confirm: string;
+      }
+    | {
+        state: "waiting" | "running" | "done" | "failed" | "expired" | "unknown";
+        message?: string;
+      }
+  );
 
 /** The code of an error that didn't come from CrossBar's server: no answer at all. */
 export const NO_ANSWER = "no_answer";

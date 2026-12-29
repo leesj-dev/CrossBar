@@ -1,6 +1,7 @@
 import CrossBarLink
 import CrossBarSessions
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -8,7 +9,7 @@ final class SessionListStoreTests: XCTestCase {
     private let mini = SessionDevice(id: "m2", name: "Mac mini")
 
     private func other(_ ids: [(String, Int)], isOnline: Bool = true, isRunning: Bool = false) -> OtherMacSessions {
-        OtherMacSessions(isOnline: isOnline, sessions: ids.compactMap { id, time in
+        OtherMacSessions(isOnline: isOnline, told: ids.count, sessions: ids.compactMap { id, time in
             LinkSession(tool: "codex", id: id, title: id, folder: nil, lastActivity: time, isRunning: isRunning)
                 .summary(on: mini, isOnline: isOnline)
         })
@@ -30,11 +31,35 @@ final class SessionListStoreTests: XCTestCase {
         XCTAssertFalse(list.hasOtherMacs)
     }
 
+    func testRowsInFoldedGroupsAreNotShownRows() {
+        let sessions = [("a", SessionTool.codex, "/w/one"), ("b", .codex, "/w/two"), ("c", .grok, "/w/two")].map { id, tool, path in
+            SessionSummary(tool: tool, sessionID: id, title: id, projectPath: path,
+                           lastActivity: Date(timeIntervalSince1970: 1), isRunning: false)
+        }
+        let nodes = SessionGrouper.group(sessions: sessions, options: SessionsViewOptions(groupByProject: true, groupByProvider: true),
+                                         folderNames: [:])
+        func shown(_ collapsed: Set<String>) -> Int { nodes.reduce(0) { $0 + $1.shownCount(collapsed: collapsed) } }
+        XCTAssertEqual(shown([]), 8, "three sessions, two projects and their three providers")
+        XCTAssertEqual(shown(["proj:two"]), 4)
+        XCTAssertEqual(shown(["proj:two/prov:codex"]), 7, "the group of another project is another group")
+        XCTAssertEqual(shown(["proj:one", "proj:two"]), 2)
+    }
+
     func testNobodyKnowsWhatRunsOnAMacThatIsOff() {
         XCTAssertEqual(other([("x", 1)], isRunning: true).sessions.map(\.isRunning), [true])
         XCTAssertEqual(other([("x", 1)], isOnline: false, isRunning: true).sessions.map(\.isRunning), [false])
         let unknown = LinkSession(tool: "newtool", id: "x", title: "", folder: nil, lastActivity: 1, isRunning: false)
         XCTAssertNil(unknown.summary(on: mini, isOnline: true))
+    }
+
+    /// It told as many as it was asked for, so it has more, though one of them can't be shown here.
+    func testASessionOfAnUnknownToolCountsAsTold() async {
+        let list = CodexSessions(in: self).list()
+        var macs = other((0..<(LinkSession.first - 1)).map { ("x\($0)", 5_000 - $0) })
+        macs.told = LinkSession.first
+        list.setOtherMacs([macs])
+        await list.reload()
+        XCTAssertTrue(list.hasMore)
     }
 
     func testThePagesOfThisMacAndOfAnotherOneStayInOrder() async throws {

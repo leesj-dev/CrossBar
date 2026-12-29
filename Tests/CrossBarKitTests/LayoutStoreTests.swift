@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -6,15 +7,15 @@ final class LayoutStoreTests: XCTestCase {
     func testUndoWalksBackMultipleSteps() {
         let store = makeStore()
         let metricsBefore = store.orderedSupportedMetrics(for: "claude").map(\.id)
-        let providersBefore = store.orderedProviders().map(\.id)
+        let providersBefore = store.orderedCards().map(\.id)
         XCTAssertTrue(store.reorderMetric(dragged: "claude.today", target: "claude.session", in: "claude"))
         let metricsAfter = store.orderedSupportedMetrics(for: "claude").map(\.id)
         XCTAssertNotEqual(metricsAfter, metricsBefore)
-        XCTAssertTrue(store.reorderProvider(dragged: "claude2", target: "claude"))
-        XCTAssertNotEqual(store.orderedProviders().map(\.id), providersBefore)
+        XCTAssertTrue(store.reorderCard(dragged: "claude2", target: "claude"))
+        XCTAssertNotEqual(store.orderedCards().map(\.id), providersBefore)
 
         XCTAssertTrue(store.undo())
-        XCTAssertEqual(store.orderedProviders().map(\.id), providersBefore)
+        XCTAssertEqual(store.orderedCards().map(\.id), providersBefore)
         XCTAssertEqual(store.orderedSupportedMetrics(for: "claude").map(\.id), metricsAfter)
 
         XCTAssertTrue(store.undo())
@@ -57,19 +58,18 @@ final class LayoutStoreTests: XCTestCase {
         let accounts = ProviderKind.allCases.enumerated().map { index, kind in
             Account(kind: kind, label: kind.displayName, addedAt: Date(timeIntervalSince1970: TimeInterval(index)))
         }
-        let providers = ProviderCatalog.make(accounts: accounts, vault: InMemoryCredentialVault())
-        let store = makeStore(registry: .from(providers))
+        let store = makeStore(registry: CardRegistry(accounts: accounts))
 
-        for provider in providers {
+        for account in accounts {
             XCTAssertEqual(
-                store.orderedSupportedMetrics(for: provider.provider.id).map(\.id),
-                provider.widgetDescriptors.map(\.id),
-                provider.provider.id
+                store.orderedSupportedMetrics(for: account.cardID).map(\.id),
+                account.metricDescriptors.map(\.id),
+                account.cardID
             )
         }
     }
 
-    private func makeStore(_ defaults: UserDefaults? = nil, registry: WidgetRegistry = .mock) -> LayoutStore {
+    private func makeStore(_ defaults: UserDefaults? = nil, registry: CardRegistry = .mock) -> LayoutStore {
         LayoutStore(registry: registry, defaults: defaults ?? isolatedDefaults())
     }
 }

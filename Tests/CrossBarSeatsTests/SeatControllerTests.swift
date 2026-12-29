@@ -34,7 +34,7 @@ private final class FakeSeat: SeatAdapter {
     func plan(_ account: AccountKey) async -> ChangePlan {
         ChangePlan(app: app, account: account, effect: .immediate, refusal: state.withLock { $0.refusal })
     }
-    func change(to account: AccountKey) async throws -> SeatState {
+    func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
         try? await Task.sleep(for: delay)
         try state.withLock {
             if let failure = $0.failure { throw failure }
@@ -43,11 +43,11 @@ private final class FakeSeat: SeatAdapter {
         }
         return await inspect()
     }
-    func beginSignIn(_ account: AccountKey) async throws { state.withLock { $0.signIns.append(account) } }
+    func beginSignIn(_ account: AccountKey, ending limit: SessionLimit) async throws { state.withLock { $0.signIns.append(account) } }
     func prepareSignIn(_ account: AccountKey) async throws {
         try state.withLock { if let refusal = $0.refusal { throw SeatError(refusal) } }
     }
-    func adopt(_ signIn: NewSignIn, mayQuit: Bool) async throws -> SeatState { try await change(to: signIn.account) }
+    func adopt(_ signIn: NewSignIn, mayQuit: Bool) async throws -> SeatState { try await change(to: signIn.account, ending: .none) }
     func address(of account: AccountKey) async -> String? { state.withLock { $0.address } }
     func recover(_ change: UnfinishedChange) async throws {
         try state.withLock {
@@ -93,7 +93,7 @@ final class SeatControllerTests: XCTestCase {
         let seats = SeatApp.allCases.map { FakeSeat($0) }
         let controller = controller(seats)
 
-        try await controller.change(.claudeCode, to: account)
+        try await controller.change(.claudeCode, to: account, ending: .none)
 
         for seat in seats {
             XCTAssertEqual(seat.state.withLock { $0.changes }, seat.app == .claudeCode ? 1 : 0, seat.app.rawValue)
@@ -106,8 +106,8 @@ final class SeatControllerTests: XCTestCase {
         let held = try XCTUnwrap(ChangeLock.acquire(lockFile))
         let seat = FakeSeat(.claudeCode)
         let controller = controller([seat])
-        await assertRefused(try await controller.change(.claudeCode, to: account), "Another account is being changed")
-        await assertRefused(try await controller.beginSignIn(.claudeCode, account), "Another account is being changed")
+        await assertRefused(try await controller.change(.claudeCode, to: account, ending: .none), "Another account is being changed")
+        await assertRefused(try await controller.beginSignIn(.claudeCode, account, ending: .none), "Another account is being changed")
         await assertRefused(try await controller.signInWithBrowser(.claudeCode, to: account), "Another account is being changed")
         await controller.capture()
         XCTAssertEqual(seat.state.withLock { $0.captures }, 0)
@@ -118,9 +118,9 @@ final class SeatControllerTests: XCTestCase {
         let slow = FakeSeat(.claudeCode, delay: .milliseconds(300))
         let controller = controller([slow, FakeSeat(.codex)])
         let account = account
-        async let first = controller.change(.claudeCode, to: account)
+        async let first = controller.change(.claudeCode, to: account, ending: .none)
         try await Task.sleep(for: .milliseconds(100))
-        await assertRefused(try await controller.change(.codex, to: account), "Another account is being changed")
+        await assertRefused(try await controller.change(.codex, to: account, ending: .none), "Another account is being changed")
         _ = try await first
     }
 
@@ -142,7 +142,7 @@ final class SeatControllerTests: XCTestCase {
     func test_aRefusedPlanChangesNothing() async throws {
         let seat = FakeSeat(.codex)
         seat.state.withLock { $0.refusal = "Close Codex first." }
-        await assertRefused(try await controller([seat]).change(.codex, to: account), "Close Codex first.")
+        await assertRefused(try await controller([seat]).change(.codex, to: account, ending: .none), "Close Codex first.")
         XCTAssertEqual(seat.state.withLock { $0.changes }, 0)
     }
 
@@ -150,12 +150,12 @@ final class SeatControllerTests: XCTestCase {
         let seat = FakeSeat(.codex)
         let controller = controller([seat])
         seat.state.withLock { $0.failure = SeatError("It failed.") }
-        await assertRefused(try await controller.change(.codex, to: account))
+        await assertRefused(try await controller.change(.codex, to: account, ending: .none))
         var state = await controller.state(of: .codex)
         XCTAssertNil(state?.problem, "the previous sign-in was put back")
 
         seat.state.withLock { $0.failure = SeatError("It could not be put back.", leftChanged: true) }
-        await assertRefused(try await controller.change(.codex, to: account))
+        await assertRefused(try await controller.change(.codex, to: account, ending: .none))
         state = await controller.state(of: .codex)
         XCTAssertEqual(state?.problem, "It could not be put back.")
 
@@ -167,7 +167,7 @@ final class SeatControllerTests: XCTestCase {
     func test_aProblemThatStaysOutlivesTheAppAndStopsEverySave() async throws {
         let (seat, other) = (FakeSeat(.codex), FakeSeat(.claudeCode))
         seat.state.withLock { $0.failure = SeatError("It could not be put back.", leftChanged: true) }
-        await assertRefused(try await home.controller(seat, other).change(.codex, to: account))
+        await assertRefused(try await home.controller(seat, other).change(.codex, to: account, ending: .none))
         seat.state.withLock { $0.failure = nil; $0.doubt = SeatError("Quit it first.") }
 
         // CrossBar is opened again.
@@ -184,8 +184,8 @@ final class SeatControllerTests: XCTestCase {
         XCTAssertEqual(problems, [.codex: "Quit it first."])
         XCTAssertEqual(seat.state.withLock { $0.captures }, 0)
         XCTAssertEqual(other.state.withLock { $0.captures }, 1, "the other apps are saved")
-        await assertRefused(try await controller.change(.codex, to: account), "Quit it first.")
-        await assertRefused(try await controller.beginSignIn(.codex, account), "Quit it first.")
+        await assertRefused(try await controller.change(.codex, to: account, ending: .none), "Quit it first.")
+        await assertRefused(try await controller.beginSignIn(.codex, account, ending: .none), "Quit it first.")
         await assertRefused(try await controller.signInWithBrowser(.codex, to: account), "Quit it first.")
         XCTAssertEqual(seat.state.withLock { $0.changes }, 0)
 
@@ -205,7 +205,7 @@ final class SeatControllerTests: XCTestCase {
             try home.journal.begin(.claudeApp, from: nil, to: account, now: Date())
             try home.journal.begin(.codex, from: nil, to: account, now: Date())
             seat.state.withLock { $0.failure = failure }
-            _ = try? await home.controller(seat).change(.codex, to: account)
+            _ = try? await home.controller(seat).change(.codex, to: account, ending: .none)
             XCTAssertNil(try home.journal.entry(.codex))
             XCTAssertNotNil(try home.journal.entry(.claudeApp), "another app's stays")
         }
@@ -218,7 +218,7 @@ final class SeatControllerTests: XCTestCase {
         let problems = await controller.capture()
         XCTAssertTrue(problems[.codex]?.contains("can't read its record") == true)
         XCTAssertEqual(seat.state.withLock { $0.captures }, 0)
-        await assertRefused(try await controller.change(.codex, to: account), "can't read its record")
+        await assertRefused(try await controller.change(.codex, to: account, ending: .none), "can't read its record")
         XCTAssertTrue(problems[.codex]?.contains("delete") == true, "it says what to do")
 
         // The user follows that while CrossBar is open.
@@ -229,7 +229,7 @@ final class SeatControllerTests: XCTestCase {
         XCTAssertNil(state?.problem)
         let plan = await controller.plan(.codex, to: account)
         XCTAssertNil(plan.refusal)
-        try await controller.change(.codex, to: account)
+        try await controller.change(.codex, to: account, ending: .none)
     }
 
     /// A later version of CrossBar can know phases this one doesn't.
@@ -243,10 +243,10 @@ final class SeatControllerTests: XCTestCase {
         XCTAssertEqual(Set(problems.keys), [.codex])
         XCTAssertEqual(codex.state.withLock { $0.captures }, 0)
         XCTAssertEqual(other.state.withLock { $0.captures }, 1)
-        await assertRefused(try await controller.change(.codex, to: account), "can't read its record")
+        await assertRefused(try await controller.change(.codex, to: account, ending: .none), "can't read its record")
 
         try home.journal.begin(.claudeCode, from: nil, to: account, now: Date())
-        try await controller.change(.claudeCode, to: account)
+        try await controller.change(.claudeCode, to: account, ending: .none)
         XCTAssertNil(try home.journal.entry(.claudeCode))
         let left = object(try Data(contentsOf: home.journal.url))
         XCTAssertEqual((left["codex"] as? [String: Any])?["phase"] as? String, "someday", "it is kept as it was")
@@ -269,7 +269,7 @@ final class SeatControllerTests: XCTestCase {
         let seat = FakeSeat(.codex, delay: .milliseconds(100))
         let controller = controller([seat])
         let account = account
-        let caller = Task { try await controller.change(.codex, to: account) }
+        let caller = Task { try await controller.change(.codex, to: account, ending: .none) }
         try await Task.sleep(for: .milliseconds(30))
         caller.cancel()
         _ = try? await caller.value
@@ -297,7 +297,7 @@ final class SeatControllerTests: XCTestCase {
         let failed = await controller.capture()
         XCTAssertTrue(failed.isEmpty)
         XCTAssertEqual(seat.state.withLock { $0.captures }, 1, "the app's own sign-in is still saved")
-        try await controller.change(.codex, to: AccountKey(provider: "codex", identity: "x"))
+        try await controller.change(.codex, to: AccountKey(provider: "codex", identity: "x"), ending: .none)
         XCTAssertEqual(seat.state.withLock { $0.changes }, 0)
 
         task.cancel()
@@ -353,8 +353,8 @@ final class SeatControllerTests: XCTestCase {
         let states = await controller.states()
         XCTAssertEqual(states.map(\.app), SeatApp.allCases)
         XCTAssertTrue(states.allSatisfy { $0.presence == .notInstalled && $0.current.isEmpty && $0.ready.isEmpty && $0.problem == nil })
-        await assertRefused(try await controller.change(.codex, to: account), "You haven't signed in to this account.")
-        await assertRefused(try await controller.beginSignIn(.claudeApp, account))
+        await assertRefused(try await controller.change(.codex, to: account, ending: .none), "You haven't signed in to this account.")
+        await assertRefused(try await controller.beginSignIn(.claudeApp, account, ending: .none))
         await assertRefused(try await controller.signInWithBrowser(.codex, to: account), "no browser")
     }
 

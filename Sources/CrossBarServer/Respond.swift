@@ -5,6 +5,7 @@ import Foundation
 struct BodyLimit: Equatable {
     var longest: Int
     var within: Duration
+    var timeout = Failure.badRequest
 }
 
 private let longestBody = 4096
@@ -12,20 +13,31 @@ private let longestBody = 4096
 private let longestReport = 2 * 1024 * 1024
 private let arriveWithin = Duration.seconds(10)
 /// For what a Mac says about itself, which can take a while on a slow connection.
-private let reportWithin = Duration.seconds(60)
+private let reportWithin = Duration.seconds(MacTiming.report)
 
 private let policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     + "img-src 'self' data:; font-src data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; "
     + "base-uri 'none'; frame-ancestors 'none'"
 
+extension Route {
+    var bodyLimit: BodyLimit {
+        switch self {
+        case .mac(.state), .mac(.read), .mac(.store):
+            BodyLimit(longest: longestReport, within: reportWithin, timeout: .requestTimeout)
+        case .mac(.pair), .mac(.updates), .mac(.request), .mac(.change), .mac(.leave), .mac(.name), .mac(.invite),
+             .mac(.cancelInvitation), .mac(.hub), .mac(.archive), .mac(.handOver), .mac(.giveUp):
+            BodyLimit(longest: longestBody, within: arriveWithin, timeout: .requestTimeout)
+        case .file, .pair, .limits, .refresh, .history, .burnRate, .apps, .readChange, .requestChange:
+            BodyLimit(longest: longestBody, within: arriveWithin)
+        }
+    }
+}
+
 extension ServerState {
     /// Checks a request with a body before the body is read. Throws the `Failure` to answer with.
     func bodyLimit(_ head: RequestHead) throws -> BodyLimit {
         do {
-            switch try check(head).route {
-            case .mac(.state), .mac(.usage), .mac(.sessions): return BodyLimit(longest: longestReport, within: reportWithin)
-            default: return BodyLimit(longest: longestBody, within: arriveWithin)
-            }
+            return try check(head).route.bodyLimit
         } catch {
             throw failure(of: error)
         }

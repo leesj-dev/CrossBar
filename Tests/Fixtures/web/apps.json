@@ -1,0 +1,105 @@
+{
+  "can_change" : true,
+  "macs" : [
+    {
+      "apps" : [
+        {
+          "accounts" : [
+            {
+              "account_id" : "claude:0123456789abcdef",
+              "in_use" : true,
+              "name" : "Work",
+              "state" : "ready"
+            },
+            {
+              "account_id" : "claude:fedcba9876543210",
+              "in_use" : false,
+              "name" : "Personal",
+              "state" : "ready"
+            }
+          ],
+          "app" : "claudeApp",
+          "effect" : "restartsApp",
+          "name" : "Claude Desktop",
+          "presence" : "inUse"
+        },
+        {
+          "accounts" : [
+            {
+              "account_id" : "claude:0123456789abcdef",
+              "in_use" : true,
+              "name" : "Work",
+              "state" : "ready"
+            },
+            {
+              "account_id" : "claude:fedcba9876543210",
+              "in_use" : false,
+              "name" : "Personal",
+              "state" : "ended"
+            }
+          ],
+          "app" : "claudeCode",
+          "effect" : "immediate",
+          "name" : "Claude CLI",
+          "presence" : "inUse"
+        },
+        {
+          "accounts" : [
+            {
+              "account_id" : "codex:00112233445566aa",
+              "in_use" : true,
+              "name" : "Account 00112233",
+              "state" : "ready"
+            },
+            {
+              "account_id" : "codex:99aabbccddeeff00",
+              "in_use" : false,
+              "name" : "Team",
+              "state" : "ready"
+            }
+          ],
+          "app" : "codex",
+          "changing_to" : "codex:00112233445566aa",
+          "effect" : "restartsApp",
+          "name" : "Codex",
+          "presence" : "inUse",
+          "problem" : "The last account change didn't finish."
+        }
+      ],
+      "id" : "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10",
+      "name" : "Test Mac",
+      "online" : true
+    },
+    {
+      "apps" : [
+        {
+          "accounts" : [
+            {
+              "account_id" : "codex:99aabbccddeeff00",
+              "in_use" : true,
+              "name" : "Team",
+              "state" : "ready"
+            }
+          ],
+          "app" : "codex",
+          "effect" : "restartsApp",
+          "name" : "Codex",
+          "presence" : "inUse"
+        },
+        {
+          "accounts" : [
+
+          ],
+          "app" : "claudeCode",
+          "effect" : "immediate",
+          "name" : "Claude CLI",
+          "presence" : "unused"
+        }
+      ],
+      "id" : "9c2f6f0e-1111-4c55-8a7b-0d5c1c1f2a11",
+      "last_seen_at" : "2026-12-27T00:00:01Z",
+      "name" : "Mac mini",
+      "online" : false
+    }
+  ]
+}

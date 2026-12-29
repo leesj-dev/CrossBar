@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import SwiftUI
 
 struct DashboardMetricRow: View {
@@ -63,15 +64,15 @@ struct DashboardMetricRow: View {
     }
 
     /// A figure keeps the row's colour until it warns.
-    private static func figureStyle(_ severity: WidgetData.MeterSeverity) -> AnyShapeStyle {
+    private static func figureStyle(_ severity: MetricReading.MeterSeverity) -> AnyShapeStyle {
         severity == .normal ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.severityTextColor(severity))
     }
 
-    private static func amountStyle(_ severity: WidgetData.MeterSeverity) -> AnyShapeStyle {
+    private static func amountStyle(_ severity: MetricReading.MeterSeverity) -> AnyShapeStyle {
         severity == .normal ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.severityTextColor(severity))
     }
 
-    static func expiryAccessibilityValue(_ severity: WidgetData.MeterSeverity) -> String? {
+    static func expiryAccessibilityValue(_ severity: MetricReading.MeterSeverity) -> String? {
         switch severity {
         case .normal: nil
         case .warning: "a reset expires within 7 days"
@@ -80,7 +81,7 @@ struct DashboardMetricRow: View {
     }
 
     @ViewBuilder
-    private func valueText(_ value: String, severity: WidgetData.MeterSeverity) -> some View {
+    private func valueText(_ value: String, severity: MetricReading.MeterSeverity) -> some View {
         let text = Text(value)
             .foregroundStyle(Self.amountStyle(severity))
             .monospacedDigit()

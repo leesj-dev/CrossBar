@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -18,25 +19,25 @@ final class PriorityLimitsTests: XCTestCase {
     }
 
     func testRaisingWarningTo45TurnsALimitWith40PercentLeftOrange() async {
-        let provider = Provider(id: "test", kind: .claude)
-        let descriptor = WidgetDescriptor(
-            provider: provider, key: "weekly", metricLabel: "Weekly",
-            sample: WidgetData(title: "Weekly", kind: .percent, used: 0, limit: 100)
+        let card = AccountCard(id: "test", kind: .claude)
+        let descriptor = MetricDescriptor(
+            card: card, key: "weekly", metricLabel: "Weekly",
+            sample: MetricReading(title: "Weekly", kind: .percent, used: 0, limit: 100)
         )
-        let snapshot = ProviderSnapshot(
-            providerID: provider.id, displayName: provider.displayName,
+        let snapshot = AccountSnapshot(
+            cardID: card.id, displayName: card.displayName,
             lines: [.progress(label: "Weekly", used: 60, limit: 100, format: .percent, resetsAt: nil, periodDurationMs: nil)]
         )
         let defaults = isolatedDefaults()
-        let store = WidgetDataStore.forTesting(
-            [StubRuntime(provider: provider, descriptors: [descriptor], snapshot: snapshot)], defaults: defaults
+        let store = LimitsStore.forTesting(
+            [StubRuntime(card: card, descriptors: [descriptor], snapshot: snapshot)], defaults: defaults
         )
         await store.refreshAll(force: true)
         XCTAssertEqual(store.data(for: descriptor).severity, .normal)
 
-        store.priorityLimits.warning = 45
+        store.display.priorityLimits.warning = 45
 
         XCTAssertEqual(store.data(for: descriptor).severity, .warning)
-        XCTAssertEqual(WidgetDataStore.forTesting([], defaults: defaults).priorityLimits.warning, 45, "the choice is saved")
+        XCTAssertEqual(DisplaySettings(defaults: defaults).priorityLimits.warning, 45, "the choice is saved")
     }
 }

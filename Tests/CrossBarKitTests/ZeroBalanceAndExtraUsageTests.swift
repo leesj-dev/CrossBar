@@ -1,18 +1,19 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// A balance shows at $0. Extra Usage shows while the provider has it on, even at $0, and hides while it is off.
 @MainActor
 final class ZeroBalanceAndExtraUsageTests: XCTestCase {
-    private func shownRow(_ kind: ProviderKind, _ lines: [MetricLine], key: String) async -> WidgetData? {
+    private func shownRow(_ kind: ProviderKind, _ lines: [MetricLine], key: String) async -> MetricReading? {
         let account = Account(kind: kind, label: kind.displayName)
-        let provider = AccountProviderRuntime.provider(for: account)
-        let descriptors = AccountProviderRuntime.widgetDescriptors(for: account)
-        let runtime = StubRuntime(provider: provider, descriptors: descriptors,
-                                  snapshot: ProviderSnapshot(provider: provider, plan: nil, lines: lines))
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults())
+        let card = AccountCard(account: account)
+        let descriptors = account.metricDescriptors
+        let runtime = StubRuntime(card: card, descriptors: descriptors,
+                                  snapshot: AccountSnapshot(card: card, plan: nil, lines: lines))
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults())
         await store.refreshAll()
-        return store.accounts(in: [ProviderMetrics(provider: provider, metrics: descriptors)])
+        return store.accounts(in: [CardMetrics(card: card, metrics: descriptors)])
             .flatMap(\.lines).first { $0.descriptor.key == key }?.data
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -78,7 +79,7 @@ final class CopilotOrgBillingTests: XCTestCase {
         let vault = InMemoryCredentialVault()
         try vault.save(.apiKey("good"), for: account.id)
         let http = RoutingHTTPClient { _ in .json(Self.orgBody) }
-        let snapshot = try await AccountProviderRuntime(account: account, vault: vault, http: http).refresh().get()
+        let snapshot = try await AccountRuntime(account: account, vault: vault, http: http).refresh().get()
 
         XCTAssertNil(snapshot.plan)
         XCTAssertEqual(snapshot.lines, Self.orgLines)
@@ -88,28 +89,28 @@ final class CopilotOrgBillingTests: XCTestCase {
     func testReplacingTheTokenKeepsTheOrganizationAndAcceptsATokenAnotherOrganizationUses() async throws {
         let defaults = isolatedDefaults()
         let vault = InMemoryCredentialVault()
-        let accounts = AccountStore(defaults: defaults, vault: vault)
+        let accounts = AccountStore.forTesting(defaults: defaults, vault: vault)
         let http = RoutingHTTPClient { request in
             request.headers["Authorization"] == "Bearer refused" ? .json("{}", status: 403) : .json(Self.orgBody)
         }
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
-        let acme = accounts.add(kind: .copilot, label: "acme", organization: "acme", credential: .apiKey("old"))
-        let beta = accounts.add(kind: .copilot, label: "beta", organization: "beta", credential: .apiKey("classic"))
+        let acme = await accounts.added(kind: .copilot, label: "acme", organization: "acme", credential: .apiKey("old"))
+        let beta = await accounts.added(kind: .copilot, label: "beta", organization: "beta", credential: .apiKey("classic"))
 
         do {
-            try await container.replaceKey("refused", for: acme.cardID)
+            try await container.signInReplacement.replaceKey("refused", for: acme.cardID)
             XCTFail("a refused token was saved")
         } catch {
             XCTAssertEqual(error.localizedDescription, "GitHub rejected the token.")
         }
         XCTAssertEqual(try vault.load(acme.id), .apiKey("old"))
 
-        try await container.replaceKey(" classic ", for: acme.cardID)
+        try await container.signInReplacement.replaceKey(" classic ", for: acme.cardID)
         XCTAssertEqual(try vault.load(acme.id), .apiKey("classic"))
         XCTAssertEqual(try vault.load(beta.id), .apiKey("classic"))
         XCTAssertEqual(accounts.accounts.map(\.organization), ["acme", "beta"])
         XCTAssertEqual(accounts.accounts.map(\.label), ["acme", "beta"])
-        XCTAssertEqual(container.dataStore.snapshots[acme.cardID]?.lines, Self.orgLines)
+        XCTAssertEqual(container.limitsStore.snapshots[acme.cardID]?.lines, Self.orgLines)
     }
 
     private func login(_ token: String, http: RoutingHTTPClient) async throws -> (label: String, credential: AccountCredential) {

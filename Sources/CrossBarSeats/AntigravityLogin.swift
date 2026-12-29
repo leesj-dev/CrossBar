@@ -1,3 +1,4 @@
+import CrossBarSystem
 import Foundation
 
 /// Antigravity's Keychain value: go-keyring text around the JSON of a Google sign-in.
@@ -14,7 +15,7 @@ struct AntigravityLogin: Equatable, Sendable {
         }
         let sources = [root, root["token"] as? [String: Any] ?? [:]]
         func text(_ name: String) -> String? { sources.lazy.compactMap { nonEmpty($0[name]) }.first }
-        let named = Set([text("id_token_email"), text("id_token").flatMap { nonEmpty(jwtClaims($0)["email"]) }]
+        let named = Set([text("id_token_email"), text("id_token").flatMap { nonEmpty(jwtPayload($0)?["email"]) }]
             .compactMap { $0?.lowercased() })
         // Two different names would leave a guess.
         email = named.count == 1 ? named.first : nil

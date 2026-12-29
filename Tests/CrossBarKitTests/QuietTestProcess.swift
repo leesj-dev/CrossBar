@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// Tests host real windows in the xctest process, on a Mac whose owner is typing somewhere else. The

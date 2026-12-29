@@ -4,13 +4,9 @@ import Foundation
 /// What one account folder still has to take from the others.
 public struct FolderSyncProgress: Equatable, Sendable {
     /// Records to copy, overwrite, or move to the trash in this pass.
-    public var pending: Int
+    public var pending: Int = 0
     /// Records left alone because Claude holds the folder open; they wait for a later pass.
-    public var deferred: Int
-
-    public init(pending: Int = 0, deferred: Int = 0) {
-        self.pending = pending; self.deferred = deferred
-    }
+    public var deferred: Int = 0
 
     /// Per folder, counting session records only: rewriting the archive index is not a session.
     static func tally(_ actions: [SyncAction], deferred: [SyncAction]) -> [String: FolderSyncProgress] {
@@ -23,36 +19,27 @@ public struct FolderSyncProgress: Equatable, Sendable {
 
 public struct SyncPassSummary: Equatable, Sendable {
     public var abort: String?
-    public var changed: Int
-    public var deferred: Int
-    public var held: [String: [String]]
-    public var notes: [String]
-    public var errors: [String]
-    public var backup: String?
-    public var running: Bool
-    public var folders: Int
-    public var sessions: Int
-    public var lastChange: Date?
+    /// The pass stopped because a newer version saved the sync state.
+    public var needsUpdate = false
+    var changed: Int = 0
+    var deferred: Int = 0
+    public var held: [String: [String]] = [:]
+    public var notes: [String] = []
+    public var errors: [String] = []
+    var backup: String?
+    var running: Bool = false
+    var folders: Int = 0
+    var sessions: Int = 0
+    var lastChange: Date?
     /// The pass did not run (another CrossBar holds the lock, or it could not be taken); nothing was looked at.
     /// `notes` says which.
-    public var skipped: Bool
+    public var skipped: Bool = false
     /// After the pass: the folders that still lack something, by folder key. A folder in agreement is absent.
-    public var folderProgress: [String: FolderSyncProgress]
-
-    public init(abort: String? = nil, changed: Int = 0, deferred: Int = 0, held: [String: [String]] = [:],
-                notes: [String] = [], errors: [String] = [], backup: String? = nil, running: Bool = false,
-                folders: Int = 0, sessions: Int = 0, lastChange: Date? = nil, skipped: Bool = false,
-                folderProgress: [String: FolderSyncProgress] = [:]) {
-        self.abort = abort; self.changed = changed; self.deferred = deferred; self.held = held
-        self.notes = notes; self.errors = errors; self.backup = backup; self.running = running
-        self.folders = folders; self.sessions = sessions; self.lastChange = lastChange; self.skipped = skipped
-        self.folderProgress = folderProgress
-    }
+    public var folderProgress: [String: FolderSyncProgress] = [:]
 }
 
 /// One full pass at a time: looks at every account folder, decides, and makes them agree.
-/// Being an actor with no suspension point between reading and writing (other than the first
-/// `isClaudeRunning` call) is what keeps two passes from interleaving.
+/// The pass lock stays held across both checks of whether Claude is running.
 public actor SessionSyncEngine {
     private let paths: SessionSyncPaths
     private let isClaudeRunning: @Sendable () async -> Bool
@@ -88,7 +75,7 @@ public actor SessionSyncEngine {
 
         static func acquire(_ file: URL) -> Outcome {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let descriptor = open(file.path, O_RDWR | O_CREAT, 0o600)
+            let descriptor = open(file.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
             guard descriptor >= 0 else { return .failed(String(cString: strerror(errno))) }
             guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
                 let busy = errno == EWOULDBLOCK
@@ -120,7 +107,7 @@ public actor SessionSyncEngine {
     private func scanAll() throws -> SessionScan {
         var scan = try SessionScanner.scan(root: paths.sessionsRoot, cache: &scanCache)
         guard let root = paths.apiSessionsRoot else { return scan }
-        let api = try SessionScanner.scan(root: root, keyPrefix: SessionSyncPaths.apiKeyPrefix, cache: &apiScanCache)
+        let api = try SessionScanner.scan(root: root, usesAPIKey: true, cache: &apiScanCache)
         scan.folders += api.folders
         scan.fileCount += api.fileCount
         scan.validCount += api.validCount
@@ -151,6 +138,7 @@ public actor SessionSyncEngine {
             scanned = try scanAll()
             state = try SyncState.load(paths)
         } catch {
+            summary.needsUpdate = error is SyncState.NewerState
             summary.abort = "could not read the session folders: \(error.localizedDescription)"
             return summary
         }
@@ -167,9 +155,8 @@ public actor SessionSyncEngine {
         // pages with the process; hand them back so an idle menu bar app does not keep that peak.
         if scanned.parsedCount >= Self.reliefAfterParsing { malloc_zone_pressure_relief(nil, 0) }
 
-        let keys = scanned.folders.map(\.key)
-        let guarded = ActiveFolder.protectedKeys(running: running, paths: paths, folderKeys: keys)
-        let plan = SyncPlanner.plan(folders: scanned.folders, state: remembered, protectedKeys: guarded,
+        var guarded = ActiveFolder.protectedKeys(running: running, paths: paths, folders: scanned.folders)
+        var plan = SyncPlanner.plan(folders: scanned.folders, state: remembered, protectedKeys: guarded,
                                     now: atMs, heldResolution: heldResolution)
         summary.deferred = plan.deferred.count
         summary.held = plan.held
@@ -184,7 +171,21 @@ public actor SessionSyncEngine {
 
         let stamp = Self.stamp(at)
         var firstBackup = state.firstBackup
-        if !plan.actions.isEmpty, firstBackup == nil {
+        var lists = state.lists ?? [:]
+        var listsWritten = 0
+        // Claude runs the scheduled tasks of the folder it is on, and with an API key each run is billed. So the
+        // lists are shared by the subscription accounts only.
+        let listFolders = scanned.folders.filter { !$0.usesAPIKey }
+        var needsBackup = firstBackup == nil && !plan.actions.isEmpty
+        if firstBackup == nil, !needsBackup {
+            for list in SyncedList.all {
+                let outcome = ListSync.run(list, folders: listFolders, memory: lists[list.path] ?? ListMemory(),
+                                           protectedKeys: guarded, paths: paths, stamp: stamp, backedUp: false)
+                if outcome.needsBackup { needsBackup = true; break }
+                lists[list.path] = outcome.memory
+            }
+        }
+        if needsBackup {
             do {
                 try SyncApplier.takeBackup(paths, name: stamp)
             } catch {
@@ -193,11 +194,25 @@ public actor SessionSyncEngine {
             }
             firstBackup = stamp
             summary.backup = stamp
+            lists = state.lists ?? [:]
+        }
+        // Reading everything takes a while, and Claude may have been opened meanwhile. Without a backup nothing is
+        // written below.
+        if firstBackup != nil {
+            summary.running = await isClaudeRunning()
+            let current = ActiveFolder.protectedKeys(running: summary.running, paths: paths, folders: scanned.folders)
+            if current != guarded {
+                guarded = current
+                plan = SyncPlanner.plan(folders: scanned.folders, state: remembered, protectedKeys: guarded,
+                                        now: atMs, heldResolution: heldResolution)
+                summary.deferred = plan.deferred.count
+                summary.held = plan.held
+                summary.notes = plan.notes
+            }
         }
         let results = plan.actions.isEmpty
             ? SyncResults()
-            : SyncApplier.apply(plan.actions, scan: scanned, paths: paths, stamp: stamp,
-                                acknowledged: plan.acknowledged)
+            : SyncApplier.apply(plan.actions, scan: scanned, paths: paths, stamp: stamp)
         summary.changed = results.done.count
         // An action that failed or was skipped is retried by the next pass, so it still counts as pending.
         let unfinished = results.errors.map(\.action) + results.skipped.map(\.action)
@@ -205,12 +220,7 @@ public actor SessionSyncEngine {
         summary.errors = results.errors.map { "\(Self.name($0.action)) \($0.action.folder)/\(Self.id($0.action)): \($0.error)" }
         summary.notes += results.skipped.map { "\(Self.name($0.action)) \($0.action.folder)/\(Self.id($0.action)) skipped: \($0.reason)" }
 
-        var lists = state.lists ?? [:]
-        var listsWritten = 0
-        // Claude runs the scheduled tasks of the folder it is on, and with an API key each run is billed. So the
-        // lists are shared by the subscription accounts only.
-        let listFolders = scanned.folders.filter { !$0.key.hasPrefix(SessionSyncPaths.apiKeyPrefix) }
-        for list in SyncedList.all {
+        for list in SyncedList.all where firstBackup != nil {
             let outcome = ListSync.run(list, folders: listFolders, memory: lists[list.path] ?? ListMemory(),
                                        protectedKeys: guarded, paths: paths, stamp: stamp)
             lists[list.path] = outcome.memory
@@ -256,12 +266,8 @@ public actor SessionSyncEngine {
         for f in scanned.folders {
             var ids = Set(f.records.filter { $0.value.isArchived }.keys)
             for action in done where action.folder == f.key {
-                switch action {
-                case .hint: continue
-                case .trash(_, let id): ids.remove(id)
-                case .create(_, let id, let from, let flag), .overwrite(_, let id, let from, let flag):
-                    if flag ?? byKey[from]?.records[id]?.isArchived ?? false { ids.insert(id) } else { ids.remove(id) }
-                }
+                guard let after = action.archivedAfter(byKey) else { continue }
+                if after.isArchived { ids.insert(after.id) } else { ids.remove(after.id) }
             }
             folders[f.key] = ids.sorted()
         }

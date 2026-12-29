@@ -1,4 +1,5 @@
 import CrossBarMessages
+import CrossBarUsage
 import Foundation
 
 // What 1% of a limit costs now, compared with what it usually costs. The method and the table of plans come from
@@ -45,7 +46,7 @@ extension BurnRate {
     static let chart = 72 * 3600
     static let hour = 3600
     /// The time between two points of the curve.
-    static let step = 600
+    static let step = UsageReport.costStep
     /// The standard deviation of the weights that smooth the curve. It evens out whole percents and the minutes
     /// between a message and the reading that shows it.
     static let smoothing = 3600
@@ -69,15 +70,15 @@ extension BurnRate {
         var session = "session"
         var weekly = "weekly"
         /// The key in `LinkMessage.costs`.
-        var costs: String
+        var costs: CostKey
     }
 
     /// Antigravity limits Gemini and the models of others apart.
     static let meters = [
-        Meter(provider: "claude", costs: "claude"),
-        Meter(provider: "codex", costs: "codex"),
-        Meter(provider: "antigravity", models: "gemini", session: "geminiSession", weekly: "geminiWeekly", costs: "antigravity"),
-        Meter(provider: "antigravity", models: "other", session: "nonGeminiSession", weekly: "nonGeminiWeekly", costs: "antigravityOther")
+        Meter(provider: "claude", costs: .claude),
+        Meter(provider: "codex", costs: .codex),
+        Meter(provider: "antigravity", models: "gemini", session: "geminiSession", weekly: "geminiWeekly", costs: .antigravity),
+        Meter(provider: "antigravity", models: "other", session: "nonGeminiSession", weekly: "nonGeminiWeekly", costs: .antigravityOther)
     ]
 
     /// A period in which a provider announced that use counts less.
@@ -341,7 +342,7 @@ extension Database {
         var rates: [BurnRate] = []
         for meter in BurnRate.meters {
             let provider = meter.provider
-            guard let costs = costs[meter.costs], !costs.isEmpty else { continue }
+            guard let costs = costs[meter.costs.rawValue], !costs.isEmpty else { continue }
             let splits = try splits(meter, plans: plans, since: since, now: now)
             guard let (groups, coarse) = BurnRate.groups(provider: provider, splits: splits) else { continue }
             let promotions = BurnRate.announced.filter { $0.provider == provider }

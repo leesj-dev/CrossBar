@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+@testable import CrossBarAccounts
 
 /// Pointer events for a view hosted in a quiet window: the real pointer never reaches an offscreen
 /// window, so these deliver what AppKit would. Every `point` is top-left based, in the host's

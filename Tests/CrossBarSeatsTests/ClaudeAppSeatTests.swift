@@ -1,3 +1,4 @@
+import CrossBarSessions
 import Foundation
 import os
 import SQLite3
@@ -147,6 +148,69 @@ final class ClaudeAppSeatTests: XCTestCase {
 
     // MARK: Who is signed in
 
+    func test_unreadableSessionsRefuseThePlanAndSignIn() async throws {
+        try await signInBoth()
+        try write(Data(), to: home.url.appendingPathComponent(".claude/sessions"))
+        let plan = await seat().plan(keyA)
+        XCTAssertNotNil(plan.refusal)
+        await assertRefused(try await seat().beginSignIn(keyA, ending: .upTo(0)), "Try again")
+        XCTAssertTrue(desktop.quits.isEmpty)
+    }
+
+    func test_noPermissionToQuitClaudeWithNoSessions() async throws {
+        try await signInBoth()
+        do {
+            _ = try await seat().change(to: keyA, ending: .none)
+            XCTFail("Unexpected change")
+        } catch let error as SessionsRunning {
+            XCTAssertEqual(error.plan.runningSessions, 0)
+        }
+        XCTAssertTrue(desktop.quits.isEmpty)
+        XCTAssertEqual(token, "token-b")
+    }
+
+    func test_recountsBeforeQuitting() async throws {
+        try await signInBoth()
+        try write(json(["pid": 10, "entrypoint": "claude-desktop"]), to: home.url.appendingPathComponent(".claude/sessions/10.json"))
+        processes.setAfterNextLook([.fake(500, claudePath), .fake(10, "/x/claude", parent: 500)])
+        do {
+            try await home.controller(seat()).change(.claudeApp, to: keyA, ending: .upTo(0))
+            XCTFail("A session started after the plan")
+        } catch let error as SessionsRunning {
+            XCTAssertEqual(error.plan.runningSessions, 1)
+        }
+        XCTAssertTrue(desktop.quits.isEmpty)
+    }
+
+    func test_signInRecountsBeforeQuitting() async throws {
+        try await signInBoth()
+        try write(json(["pid": 10, "entrypoint": "claude-desktop"]), to: home.url.appendingPathComponent(".claude/sessions/10.json"))
+        processes.setAfterNextLook([.fake(500, claudePath), .fake(10, "/x/claude", parent: 500)])
+        let controller = home.controller(seat())
+        do {
+            try await controller.beginSignIn(.claudeApp, keyA, ending: .upTo(0))
+            XCTFail("A session started after the plan")
+        } catch let error as SessionsRunning {
+            XCTAssertEqual(error.plan.runningSessions, 1)
+            XCTAssertEqual(error.plan.account, keyA)
+        }
+        XCTAssertTrue(desktop.quits.isEmpty)
+        try await controller.beginSignIn(.claudeApp, keyA, ending: .upTo(1))
+        XCTAssertEqual(desktop.quits, [500])
+    }
+
+    func test_settingsLinkAndModeAreKept() async throws {
+        try await signInBoth()
+        let target = home.url.appendingPathComponent("settings")
+        try FileManager.default.moveItem(at: paths.config, to: target)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: target.path)
+        try FileManager.default.createSymbolicLink(at: paths.config, withDestinationURL: target)
+        _ = try await seat().change(to: keyA, ending: .upTo(0))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: paths.config.path), target.path)
+        XCTAssertEqual(object(try Data(contentsOf: target))["lastKnownAccountUuid"] as? String, accountA)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? Int, 0o640)
+    }
+
     func test_stateNamesTheAccountOfTheSettings() async throws {
         try signIn(accountA, orgA, session: "AA", token: "token-a")
         let state = await seat().inspect()
@@ -274,7 +338,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         await assertRefused(try await seat().capture(), "a different account")
         XCTAssertEqual(store.load(.claudeApp, keyA), before)
 
-        await assertRefused(try await seat().change(to: keyB), "a different account")
+        await assertRefused(try await seat().change(to: keyB, ending: .upTo(0)), "a different account")
         XCTAssertEqual(store.load(.claudeApp, keyA), before)
         XCTAssertEqual(token, "token-a")
     }
@@ -287,7 +351,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         // The app renews B's tokens after CrossBar last saw them.
         try signIn(accountB, orgB, session: "BC", token: "token-b2")
 
-        let state = try await seat().change(to: keyA)
+        let state = try await seat().change(to: keyA, ending: .upTo(0))
 
         XCTAssertEqual(state.current, [keyA])
         XCTAssertEqual(config["lastKnownAccountUuid"] as? String, accountA)
@@ -299,7 +363,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         XCTAssertEqual(desktop.opened.count, 1)
 
         processes.set([.fake(601, claudePath)])
-        _ = try await seat().change(to: keyB)
+        _ = try await seat().change(to: keyB, ending: .upTo(0))
         XCTAssertEqual(token, "token-b2")
         XCTAssertEqual(try cookies(), [".claude.ai:sessionKey:BC", ".example.com:other:01", "claude.ai:lastActiveOrg:BC00"])
     }
@@ -313,7 +377,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         let state = await seat().inspect()
         XCTAssertEqual(state.current, [other])
 
-        _ = try await seat().change(to: keyA)
+        _ = try await seat().change(to: keyA, ending: .none)
 
         XCTAssertEqual(config["lastActiveOrgUuid"] as? String, orgA)
         XCTAssertTrue(try cookies().contains("claude.ai:lastActiveOrg:0A"))
@@ -329,7 +393,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         copy.payload = try login.payload()
         try store.write(copy, .claudeApp, marks: SavedMarks())
 
-        _ = try await seat().change(to: keyA)
+        _ = try await seat().change(to: keyA, ending: .none)
 
         XCTAssertEqual(config["lastActiveOrgUuid"] as? String, orgA)
     }
@@ -340,7 +404,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         let plan = await seat().plan(keyA)
         XCTAssertEqual(plan.effect, .immediate)
 
-        _ = try await seat().change(to: keyA)
+        _ = try await seat().change(to: keyA, ending: .none)
 
         XCTAssertEqual(config["lastKnownAccountUuid"] as? String, accountA)
         XCTAssertTrue(desktop.opened.isEmpty)
@@ -350,7 +414,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         try await signInBoth()
         run(true, loads: accountB)
 
-        let error = await assertRefused(try await seat().change(to: keyA), "is for a different account")
+        let error = await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "is for a different account")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(token, "token-b")
@@ -365,7 +429,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         try await signInBoth()
         run(true, refusesSession: true)
 
-        await assertRefused(try await seat().change(to: keyA), "You've been signed out of this account. Sign in again.")
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "You've been signed out of this account. Sign in again.")
 
         XCTAssertNil(store.load(.claudeApp, keyA))
         XCTAssertEqual(token, "token-b")
@@ -381,8 +445,42 @@ final class ClaudeAppSeatTests: XCTestCase {
             try? append(loadedLine(accountB, orgB), to: paths.log)
         }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "The previous sign-in couldn't be restored. Sign in to Claude Desktop again.")
+        let error = await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)),
+                                        SeatError.unfinished("quit Claude Desktop").message)
+        XCTAssertEqual(error?.cause, "The saved sign-in is for a different account. Sign in again.")
         XCTAssertEqual(error?.leftChanged, true)
+    }
+
+    func test_aCopyThatClosedForTheUndoStaysClosed() async throws {
+        try await signInBoth()
+        run(true, loads: accountB)
+        let desktop = desktop!
+        let paths = paths
+        desktop.onOpen {
+            desktop.openStubbornCopy()
+            try? append(loadedLine(accountB, orgB), to: paths.log)
+        }
+
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), SeatError.unfinished("quit Claude Desktop").message)
+        let running = await desktop.instances()
+        XCTAssertEqual(running.map(\.pid), [999], "it would load a sign-in that hasn't been put back")
+    }
+
+    func test_undoWithANewSessionAsksToQuitDesktop() async throws {
+        try await signInBoth()
+        let (paths, processes) = (paths, processes!)
+        let session = home.url.appendingPathComponent(".claude/sessions/10.json")
+        desktop.onOpen {
+            try? append(loadedLine(accountB, orgB), to: paths.log)
+            try? write(json(["pid": 10, "entrypoint": "claude-desktop"]), to: session)
+            processes.set([.fake(601, claudePath), .fake(10, "/x/claude", parent: 601)])
+        }
+        let error = await assertRefused(try await home.controller(seat()).change(.claudeApp, to: keyA, ending: .upTo(0)))
+        XCTAssertEqual(error?.message, SeatError.unfinished("quit Claude Desktop").message)
+        XCTAssertEqual(error?.cause, "The saved sign-in is for a different account. Sign in again.")
+        XCTAssertEqual(error?.leftChanged, true)
+        XCTAssertEqual(try home.journal.entry(.claudeApp)?.phase, .notPutBack)
+        XCTAssertEqual(desktop.quits, [500])
     }
 
     func test_aFailedWritePutsTheCookiesBack() async throws {
@@ -392,7 +490,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: paths.config.path)
         defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: paths.config.path) }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "couldn't be replaced")
+        let error = await assertRefused(try await seat().change(to: keyA, ending: .none), "couldn't be replaced")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(token, "token-b")
@@ -402,7 +500,7 @@ final class ClaudeAppSeatTests: XCTestCase {
     func test_aSignInThatCannotBeKeptIsNeverReplaced() async throws {
         try await signInBoth()
         await assertRefused(
-            try await seat(store: RefusingFiles(wrapped: store)).change(to: keyA), "couldn't be saved")
+            try await seat(store: RefusingFiles(wrapped: store)).change(to: keyA, ending: .upTo(0)), "couldn't be saved")
         XCTAssertEqual(token, "token-b")
         XCTAssertEqual(desktop.opened.count, 1, "the app is opened again as it was")
 
@@ -411,7 +509,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         var edited = config
         edited["oauth:tokenCacheV2"] = nil
         try write(json(edited), to: paths.config)
-        await assertRefused(try await seat().change(to: keyA), "isn't fully signed in")
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "isn't fully signed in")
         XCTAssertTrue(try cookies().contains(".claude.ai:sessionKey:BB"))
         XCTAssertTrue(desktop.quits.isEmpty)
     }
@@ -426,8 +524,8 @@ final class ClaudeAppSeatTests: XCTestCase {
 
         let plan = await seat().plan(keyA)
         XCTAssertEqual(plan.refusal, "Another copy of Claude is open. Quit it, then try again.")
-        await assertRefused(try await seat().change(to: keyA), "Another copy of Claude is open")
-        await assertRefused(try await seat().beginSignIn(keyA), "Another copy of Claude is open")
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "Another copy of Claude is open")
+        await assertRefused(try await seat().beginSignIn(keyA, ending: .upTo(0)), "Another copy of Claude is open")
         XCTAssertTrue(desktop.quits.isEmpty)
 
         // The default folder, spelled out, is the app's own window.
@@ -612,8 +710,8 @@ final class ClaudeAppSeatTests: XCTestCase {
         }
         processes.set([.fake(500, claudePath)])
         await assertRefused(
-            try await home.controller(seat()).change(.claudeApp, to: keyA),
-            "The previous sign-in couldn't be restored. Sign in to Claude Desktop again.")
+            try await home.controller(seat()).change(.claudeApp, to: keyA, ending: .upTo(0)),
+            SeatError.unfinished("quit Claude Desktop").message)
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.phase, .notPutBack)
         XCTAssertEqual(try home.journal.entry(.claudeApp)?.previous, keyB)
 
@@ -633,7 +731,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         // A folder in the record's place.
         try FileManager.default.createDirectory(at: home.journal.url, withIntermediateDirectories: true)
 
-        await assertRefused(try await seat().change(to: keyA), "record of account changes")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "record of account changes")
 
         XCTAssertEqual(token, "token-b")
         XCTAssertTrue(try cookies().contains(".claude.ai:sessionKey:BB"))
@@ -643,9 +741,9 @@ final class ClaudeAppSeatTests: XCTestCase {
 
     func test_logIdentityIsTheLastLoadAndFollowsRotation() throws {
         try append(loadedLine(accountA, orgA) + "noise\n" + loadedLine(accountB, orgB), to: paths.log)
-        XCTAssertEqual(ClaudeAppLog.currentIdentity(log: paths.log), identityB)
+        XCTAssertEqual(ClaudeLog.currentIdentity(log: paths.log)?.folderKey, identityB)
 
-        let offset = ClaudeAppLog.size(of: paths.log)
+        let offset = ClaudeLog.size(of: paths.log)
         try Data(loadedLine(accountA, orgA).utf8).write(to: paths.log)
         XCTAssertEqual(ClaudeAppLog.identity(in: paths.log, after: offset), identityA)
     }
@@ -665,6 +763,19 @@ final class ClaudeAppSeatTests: XCTestCase {
         XCTAssertEqual(ended[identityA], formatter.date(from: "2026-12-14 21:51:11"))
     }
 
+    func test_endedSessionsFollowWhatIsWrittenToTheLog() throws {
+        try append("2026-12-14 21:21:10 [info] " + loadedLine(accountA, orgA), to: paths.log)
+        XCTAssertEqual(ClaudeAppLog.endedSessions(log: paths.log), [:])
+
+        try append(logoutLine("2026-12-14 21:51:11", involuntary: false), to: paths.log)
+        let ended = ClaudeAppLog.endedSessions(log: paths.log)
+        XCTAssertEqual(Array(ended.keys), [identityA])
+        XCTAssertEqual(ClaudeAppLog.endedSessions(log: paths.log), ended)
+
+        try append("2026-12-14 22:00:00 [info] " + loadedLine(accountA, orgA), to: paths.log)
+        XCTAssertEqual(ClaudeAppLog.endedSessions(log: paths.log), [:])
+    }
+
     func test_aCopySavedBeforeItsAccountLoggedOutIsNotOffered() async throws {
         try await signInBoth()
         try await seat().capture()
@@ -678,7 +789,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         state = await seat().inspect()
         XCTAssertEqual(state.ready, [keyB], "it is not offered")
         XCTAssertNotNil(store.load(.claudeApp, keyA), "looking deletes nothing")
-        await assertRefused(try await seat().change(to: keyA), "You've been signed out of this account. Sign in again.")
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "You've been signed out of this account. Sign in again.")
         let plan = await seat().plan(keyA)
         XCTAssertEqual(plan.refusal, "You've been signed out of this account. Sign in again.")
         try await seat().capture()
@@ -715,10 +826,10 @@ final class ClaudeAppSeatTests: XCTestCase {
         try await seat().capture()
         try signIn(accountA, orgA, session: "AA", token: "token-a", logs: false)
 
-        var state = try await seat().change(to: keyB)
+        var state = try await seat().change(to: keyB, ending: .upTo(0))
         XCTAssertEqual(state.ready, [keyA, keyB])
         processes.set([.fake(601, claudePath)])
-        state = try await seat().change(to: keyA)
+        state = try await seat().change(to: keyA, ending: .upTo(0))
         XCTAssertEqual(state.current, [keyA])
     }
 
@@ -727,7 +838,7 @@ final class ClaudeAppSeatTests: XCTestCase {
     func test_openingTheSignInScreenKeepsTheOldAccountReady() async throws {
         try signIn(accountA, orgA, session: "AA", token: "token-a")
 
-        try await seat().beginSignIn(keyB)
+        try await seat().beginSignIn(keyB, ending: .upTo(0))
 
         XCTAssertNil(config["lastKnownAccountUuid"])
         XCTAssertNil(config["lastActiveOrgUuid"], "the app would restore the old organization from it")
@@ -742,7 +853,7 @@ final class ClaudeAppSeatTests: XCTestCase {
 
         try signIn(accountB, orgB, session: "BB", token: "token-b")
         processes.set([.fake(601, claudePath)])
-        _ = try await seat().change(to: keyA)
+        _ = try await seat().change(to: keyA, ending: .upTo(0))
         XCTAssertEqual(token, "token-a")
         XCTAssertNotNil(store.load(.claudeApp, keyB))
     }
@@ -753,7 +864,7 @@ final class ClaudeAppSeatTests: XCTestCase {
         edited["oauth:tokenCacheV2"] = nil
         try write(json(edited), to: paths.config)
 
-        await assertRefused(try await seat().beginSignIn(keyB), "isn't fully signed in")
+        await assertRefused(try await seat().beginSignIn(keyB, ending: .upTo(0)), "isn't fully signed in")
 
         XCTAssertEqual(config["lastKnownAccountUuid"] as? String, accountA)
         XCTAssertTrue(try cookies().contains(".claude.ai:sessionKey:AA"))
@@ -762,7 +873,7 @@ final class ClaudeAppSeatTests: XCTestCase {
 
     func test_openingTheSignInScreenOfASignedOutAppOnlyOpensIt() async throws {
         run(false)
-        try await seat().beginSignIn(keyA)
+        try await seat().beginSignIn(keyA, ending: .none)
         XCTAssertTrue(desktop.quits.isEmpty)
         XCTAssertEqual(desktop.opened.count, 1)
     }

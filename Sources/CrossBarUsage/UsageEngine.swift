@@ -18,26 +18,8 @@ public enum UsageEngineError: Error, Equatable, LocalizedError {
 public struct UsageEngine: Sendable {
     static let executableName = "crossbar-engine"
 
-    struct Output: Sendable {
-        struct Event: Sendable {
-            var id: String
-            /// Nil for a tool CrossBar does not know.
-            var harness: Harness?
-            /// Epoch milliseconds.
-            var timestamp: Int64
-            var model: String
-            var session: String
-            var input: Int
-            var output: Int
-            var cacheRead: Int
-            var cacheWrite: Int
-            var cost: Double?
-        }
-
-        var events: [Event]
-        var skipped: Int
-    }
-
+    /// Long, because the first run reads the whole history, and starts over when it is stopped.
+    var timeout: Duration = .seconds(900)
     let executable: URL?
     /// Holds the engine's parse and price caches.
     let cacheDirectory: URL
@@ -83,10 +65,6 @@ public struct UsageEngine: Sendable {
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    func run() async throws -> Output {
-        try await run { try Output($0) }
-    }
-
     func run<T: Sendable>(_ decode: @Sendable (Data) throws -> T) async throws -> T {
         guard let executable else { throw UsageEngineError.notFound }
         try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
@@ -112,14 +90,21 @@ public struct UsageEngine: Sendable {
         process.standardError = errors
 
         let running = RunningProcess(process)
+        let deadline = Task {
+            // The time that the Mac sleeps doesn't count.
+            try await Task.sleep(for: timeout, clock: .suspending)
+            running.stop(timedOut: true)
+        }
+        defer { deadline.cancel() }
         try await withTaskCancellationHandler {
             try await running.waitUntilExit()
         } onCancel: {
-            running.cancel()
+            running.stop(timedOut: false)
         }
         try? output.close()
         try? errors.close()
         try Task.checkCancellation()
+        if running.timedOut { throw UsageEngineError.failed("Timed out.") }
         guard process.terminationReason == .exit, process.terminationStatus == 0 else {
             let text = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
             let last = text.split(separator: "\n").last.map(String.init) ?? "status \(process.terminationStatus)"
@@ -129,7 +114,7 @@ public struct UsageEngine: Sendable {
     }
 }
 
-extension UsageEngine.Output {
+extension UsageEngine {
     static let schema = Data("CBUSAGE3".utf8)
 
     struct RawEvent {
@@ -156,7 +141,7 @@ extension UsageEngine.Output {
         try data.withUnsafeBytes { bytes in
             var reader = EngineReader(bytes: bytes)
             guard try Data(reader.take(Self.schema.count)) == Self.schema else { throw UsageEngineError.unreadable }
-            let skipped = try reader.count()
+            var skipped = try reader.count()
             let stringCount = try reader.integer(UInt32.self)
             var strings: [String] = []
             strings.reserveCapacity(Int(stringCount))
@@ -180,6 +165,12 @@ extension UsageEngine.Output {
                 let (input, output) = try (reader.count(), reader.count())
                 let (cacheRead, cacheWrite) = try (reader.count(), reader.count())
                 let cost = Double(bitPattern: try reader.integer())
+                let counts = UsagePart.validCount
+                guard timestamp > 0, timestamp < Int64(UsagePart.validStart.upperBound) * 1000,
+                      counts.contains(input), counts.contains(output), counts.contains(cacheRead), counts.contains(cacheWrite) else {
+                    if skipped < Int.max { skipped += 1 }
+                    continue
+                }
                 let event = RawEvent(
                     harness: harness,
                     model: model,
@@ -200,19 +191,6 @@ extension UsageEngine.Output {
             guard reader.isAtEnd else { throw UsageEngineError.unreadable }
             return skipped
         }
-    }
-
-    /// Reads the format `write` in engine/src/main.rs documents.
-    init(_ data: Data) throws {
-        var events: [Event] = []
-        let skipped = try Self.stream(data, includeID: true) { raw, makeID in
-            events.append(Event(
-                id: try makeID(), harness: raw.harness, timestamp: raw.timestamp, model: raw.model,
-                session: raw.session, input: raw.input, output: raw.output,
-                cacheRead: raw.cacheRead, cacheWrite: raw.cacheWrite, cost: raw.cost))
-        }
-        self.events = events
-        self.skipped = skipped
     }
 }
 
@@ -257,13 +235,16 @@ private final class RunningProcess: @unchecked Sendable {
     private let lock = NSLock()
     private var started = false
     private var cancelled = false
+    private var expired = false
+
+    var timedOut: Bool { lock.withLock { expired } }
 
     init(_ process: Process) { self.process = process }
 
     func waitUntilExit() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             lock.withLock {
-                if cancelled { return continuation.resume(throwing: CancellationError()) }
+                if cancelled { return continuation.resume() }
                 process.terminationHandler = { _ in continuation.resume() }
                 do {
                     try process.run()
@@ -276,10 +257,16 @@ private final class RunningProcess: @unchecked Sendable {
         }
     }
 
-    func cancel() {
+    func stop(timedOut: Bool) {
         lock.withLock {
+            guard !cancelled, !started || process.isRunning else { return }
             cancelled = true
-            if started, process.isRunning { process.terminate() }
+            expired = timedOut
+            guard started else { return }
+            kill(process.processIdentifier, SIGTERM)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [process] in
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
         }
     }
 }

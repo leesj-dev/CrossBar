@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -6,7 +7,7 @@ final class StalenessLabelTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testFreshSnapshotsAndFutureClockSkewHaveNoStalenessLabel() {
-        for offset in [0, -RefreshSetting.interval, -(RefreshSetting.stalenessThreshold - 1), 3_600] {
+        for offset in [0.0, -300, -599, 3_600] {
             let store = makeStore()
             store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(offset))
             XCTAssertNil(store.stalenessHint(for: "devin"), "offset: \(offset)")
@@ -15,22 +16,22 @@ final class StalenessLabelTests: XCTestCase {
 
     func testSnapshotExactlyAtThresholdIsStale() {
         let store = makeStore()
-        store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-RefreshSetting.stalenessThreshold))
+        store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-600))
         XCTAssertNotNil(store.stalenessHint(for: "devin"))
     }
 
     func testFailingRefreshKeepsFossilButLabelsItStale() async {
-        let provider = Provider(id: "devin", kind: .claude)
-        let descriptor = WidgetDescriptor(
-            provider: provider, key: "weekly", metricLabel: "Weekly quota",
-            sample: WidgetData(title: "Weekly", kind: .percent, used: 0, limit: 100)
+        let card = AccountCard(id: "devin", kind: .claude)
+        let descriptor = MetricDescriptor(
+            card: card, key: "weekly", metricLabel: "Weekly quota",
+            sample: MetricReading(title: "Weekly", kind: .percent, used: 0, limit: 100)
         )
         let runtime = StubRuntime(
-            provider: provider,
+            card: card,
             descriptors: [descriptor],
             failure: RefreshFailure(message: "Not logged in", kind: .refused)
         )
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { self.now })
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults(), now: { self.now })
         store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-3 * 60 * 60))
 
         await store.refreshAll()
@@ -42,22 +43,22 @@ final class StalenessLabelTests: XCTestCase {
                        "the fossil is now visibly labelled as old")
     }
 
-    private func snapshot(refreshedAt: Date) -> ProviderSnapshot {
-        ProviderSnapshot(
-            providerID: "devin", displayName: "Devin", plan: "Team 5x",
+    private func snapshot(refreshedAt: Date) -> AccountSnapshot {
+        AccountSnapshot(
+            cardID: "devin", displayName: "Devin", plan: "Team 5x",
             lines: [.progress(label: "Weekly quota", used: 40, limit: 100, format: .percent)],
             refreshedAt: refreshedAt
         )
     }
 
-    private func makeStore() -> WidgetDataStore {
-        let provider = Provider(id: "devin", kind: .claude)
-        let descriptor = WidgetDescriptor(
-            provider: provider, key: "weekly", metricLabel: "Weekly quota",
-            sample: WidgetData(title: "Weekly", kind: .percent, used: 0, limit: 100)
+    private func makeStore() -> LimitsStore {
+        let card = AccountCard(id: "devin", kind: .claude)
+        let descriptor = MetricDescriptor(
+            card: card, key: "weekly", metricLabel: "Weekly quota",
+            sample: MetricReading(title: "Weekly", kind: .percent, used: 0, limit: 100)
         )
-        let runtime = StubRuntime(provider: provider, descriptors: [descriptor],
+        let runtime = StubRuntime(card: card, descriptors: [descriptor],
                                   snapshot: snapshot(refreshedAt: now))
-        return WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { self.now })
+        return LimitsStore.forTesting([runtime], defaults: isolatedDefaults(), now: { self.now })
     }
 }

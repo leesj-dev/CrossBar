@@ -30,7 +30,6 @@ struct ModelsTabView: View {
 
     private func content(_ history: UsageHistoryStore) -> some View {
         let model = history.modelsTab(metric: metric, range: range, hidden: hidden, focusDay: focusDay)
-        let isLoading = history.isRefreshing && history.report.rows.isEmpty
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -43,14 +42,14 @@ struct ModelsTabView: View {
                     UsageScopeMenu(history: history)
                 }
                 if let focusDay {
-                    hourlyHeader(focusDay, today: model.end)
+                    hourlyHeader(focusDay, today: history.today)
                 }
                 totalSummary(model)
             }
             .padding(.horizontal, 4)
             VStack(spacing: 8) {
                 if model.models.isEmpty {
-                    Text(isLoading ? "Reading local history…" : model.isHourly ? "No usage on this day" : "No usage in this period")
+                    Text(history.emptyStatus ?? (focusDay != nil ? "No usage on this day" : "No usage in this period"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -60,7 +59,7 @@ struct ModelsTabView: View {
                         model: model, metric: metric,
                         summary: """
                         Hourly timeline, \(metric.title), \
-                        \(Self.title(focusDay, today: history.modelsTab(metric: metric, range: .days7, hidden: hidden).end)), \
+                        \(Self.title(focusDay, today: history.today)), \
                         total \(metric.format(model.total, compact: false))
                         """)
                 } else if model.isHourly {
@@ -77,6 +76,7 @@ struct ModelsTabView: View {
                         })
                         .accessibilityHint("Click a day to see it by hour")
                 }
+                if history.lacksThisMac, !model.models.isEmpty { MissingMacNote() }
             }
             .padding(.horizontal, DashboardGrid.cardPadding)
             .padding(.top, 11)
@@ -119,8 +119,7 @@ struct ModelsTabView: View {
 
     /// The hourly view's heading: a back control on the left and `< Date >` centered.
     private func hourlyHeader(_ day: CrossBarUsage.UsageDay, today: CrossBarUsage.UsageDay) -> some View {
-        let currentToday = history.map { CrossBarUsage.UsageDay(date: $0.referenceDate, timeZone: $0.reportTimeZone) } ?? today
-        return ZStack {
+        ZStack {
             HStack {
                 Button {
                     setFocusDay(nil)
@@ -150,13 +149,13 @@ struct ModelsTabView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Previous day")
-                Text(Self.title(day, today: currentToday))
+                Text(Self.title(day, today: today))
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
                     .frame(width: 114)
                 Button {
                     let next = day.adding(days: 1)
-                    if next <= currentToday { setFocusDay(next) }
+                    if next <= today { setFocusDay(next) }
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
@@ -164,8 +163,8 @@ struct ModelsTabView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(day >= currentToday)
-                .opacity(day >= currentToday ? 0.3 : 1)
+                .disabled(day >= today)
+                .opacity(day >= today ? 0.3 : 1)
                 .accessibilityLabel("Next day")
             }
         }

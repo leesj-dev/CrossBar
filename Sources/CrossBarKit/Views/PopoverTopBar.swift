@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import SwiftUI
 
 struct PopoverTopBar: View {
@@ -10,8 +11,8 @@ struct PopoverTopBar: View {
         switch screen {
         case .dashboard:
             Group {
-                if let provider = popover.openAccountPage.flatMap(layout.provider(id:)) {
-                    accountBar(for: provider)
+                if let card = popover.openAccountPage.flatMap(layout.card(id:)) {
+                    accountBar(for: card)
                 } else {
                     DashboardTabPicker()
                 }
@@ -39,9 +40,9 @@ struct PopoverTopBar: View {
     }
 
     /// An account's page, over the tabs. It is as tall as they are, so the page below stays where it is.
-    private func accountBar(for provider: Provider) -> some View {
+    private func accountBar(for card: AccountCard) -> some View {
         ZStack {
-            AccountTitle(provider: provider)
+            AccountTitle(card: card)
                 .font(.headline)
                 .lineLimit(1)
                 .padding(.horizontal, 40)
@@ -50,7 +51,7 @@ struct PopoverTopBar: View {
             HStack(spacing: 0) {
                 backButton { popover.back() }
                 Spacer(minLength: 8)
-                logo(for: provider)
+                logo(for: card)
             }
         }
         .frame(height: 28)
@@ -70,8 +71,8 @@ struct PopoverTopBar: View {
         .accessibilityLabel("Back")
     }
 
-    private func logo(for provider: Provider) -> some View {
-        AccountIcon(provider: provider, side: 22, inset: 0.04)
+    private func logo(for card: AccountCard) -> some View {
+        ProviderIcon(id: card.icon, side: 22, inset: 0.04)
             .frame(width: 28, height: 28)
             .accessibilityHidden(true)
     }
@@ -146,7 +147,7 @@ private struct SettingsTabBar: View {
                         .fill(Theme.controlFill)
                 }
             }
-            .animation(reduceAnimations ? nil : .easeInOut(duration: 0.18), value: isSelected)
+            .animation(reduceAnimations ? nil : Motion.modeSwitch, value: isSelected)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -155,21 +156,21 @@ private struct SettingsTabBar: View {
 }
 
 private struct AccountTitle: View {
-    let provider: Provider
+    let card: AccountCard
 
     @Environment(AccountRenameStore.self) private var renaming
     @State private var isHovered = false
 
     var body: some View {
-        if let edit = renaming.edit, edit.providerID == provider.id {
+        if let edit = renaming.edit, edit.cardID == card.id {
             InlineRenameField(renaming: renaming, edit: edit)
                 .multilineTextAlignment(.center)
         } else {
             Button {
-                renaming.begin(provider.id)
+                renaming.begin(card.id)
             } label: {
-                Text(provider.accountName)
-                    .concealingAccountName(of: provider)
+                Text(card.accountName)
+                    .concealingAccountName(of: card)
                     .hoverHighlight(isHovered)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -178,7 +179,7 @@ private struct AccountTitle: View {
             .buttonStyle(.plain)
             .onHover { isHovered = $0 }
             .hoverTooltip("Rename Account")
-            .accessibilityLabel("\(provider.fullName), Rename Account")
+            .accessibilityLabel("\(card.fullName), Rename Account")
         }
     }
 }

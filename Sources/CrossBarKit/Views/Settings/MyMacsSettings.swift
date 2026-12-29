@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import CrossBarLink
 import SwiftUI
 
@@ -46,16 +47,15 @@ struct MyMacsSettings: View {
         ) { question in
             switch question {
             case .remove(let device): Button("Remove", role: .destructive) { link.remove(device) }
-            case .disconnect: Button("Disconnect", role: .destructive) { link.disconnect() }
+            case .disconnect:
+                Button("Disconnect", role: .destructive) { link.disconnect() }
+                    .disabled(!link.canDisconnect)
             case .moveHub(let row): Button("Use as Hub") { link.moveHub(to: row.id) }
             }
         } message: { question in
             switch question {
             case .remove, .disconnect: Text("It will need a new link to connect again.")
-            case .moveHub: Text("""
-                The limit history is copied to it, and your Macs connect to it from then on. \
-                If you use the web dashboard, its address changes and your devices have to connect again.
-                """)
+            case .moveHub: Text("Your Macs and limit history move to it. Reconnect web dashboard devices at its new address.")
             }
         }
         .onChange(of: container.popover.popoverShown) { _, shown in
@@ -115,6 +115,7 @@ struct MyMacsSettings: View {
                 if row.isOwn, link.mainMacName != nil {
                     Divider()
                     Button("Disconnect…") { question = .disconnect }
+                        .disabled(!link.canDisconnect)
                 } else if let device = link.connectedMacs.first(where: { $0.mac == row.id }), link.mainMacName == nil {
                     Divider()
                     Button("Remove…") { question = .remove(device) }
@@ -141,7 +142,7 @@ struct MyMacsSettings: View {
             } else if row.isHub, status == .connecting || status == .moved {
                 parts.append("Connecting…")
             } else if let time = row.lastSeenAt {
-                parts.append("Last seen \(DevicesSettings.ago(time, now: now))")
+                parts.append("Last seen \(Formatters.ago(time, now: now))")
             } else {
                 parts.append("Not connected")
             }
@@ -260,10 +261,7 @@ private struct InvitationRows: View {
 
     var body: some View {
         LabeledContent {
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(invitation.link, forType: .string)
-            }
+            Button("Copy") { Pasteboard.copy(invitation.link) }
         } label: {
             if concealsNames {
                 HiddenMark()

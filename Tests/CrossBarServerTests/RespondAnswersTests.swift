@@ -26,11 +26,11 @@ final class RespondAnswersTests: XCTestCase {
         {"refreshing":false,"updated_at":"2026-12-27T03:00:01Z","accounts":[
           {"account_id":"claude:0123456789abcdef","provider_kind":"claude","provider_name":"Claude","display_name":"Work","plan":"Max",
            "fetched_at":"2026-12-27T03:00:00Z","stale":false,
-           "resources":{"session":\#(session),"weekly":\#(weekly)}},
+           "resources":{"session":\#(session),"weekly":\#(weekly)},"titles":{"session":"Session","weekly":"Weekly"}},
           {"account_id":"claude:fedcba9876543210","provider_kind":"claude","provider_name":"Claude","display_name":"Personal","stale":false,"problem":"Sign in again to read usage.","resources":{}},
           {"account_id":"openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001","provider_kind":"openrouter","provider_name":"OpenRouter","display_name":"OpenRouter",
            "fetched_at":"2026-12-27T03:00:00Z","stale":false,
-           "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}}}]}
+           "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}},"titles":{"balance":"Balance"}}]}
         """#))
         server.now = 1_798_341_000
         XCTAssertEqual(server.get(path, cookie).body["accounts"][0]["stale"], false as NSNumber)

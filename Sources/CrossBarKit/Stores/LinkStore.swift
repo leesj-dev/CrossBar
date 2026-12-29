@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import CrossBarLink
 import CrossBarSeats
 import Foundation
@@ -12,6 +13,8 @@ import Observation
 final class LinkStore {
     nonisolated static let historyKey = "crossbar.link.history"
     nonisolated static let phoneKey = "crossbar.link.phone"
+    private static let takeoverPhoneKey = "crossbar.link.takeoverPhone"
+    private static let unfinishedTakeoverKey = "crossbar.link.unfinishedTakeover"
     nonisolated static let macsKey = "crossbar.link.macs"
     nonisolated static let portKey = "crossbar.link.servePort"
     nonisolated static let forwardsKey = "crossbar.link.forwards"
@@ -45,14 +48,23 @@ final class LinkStore {
             guard servesPhone != oldValue else { return }
             defaults.set(servesPhone, forKey: Self.phoneKey)
             isAddingPhone = false
-            if !isAdopting { apply() }
+            if !isAdopting {
+                if takeover.phone != nil { takeover.phone = servesPhone }
+                apply()
+            }
         }
     }
 
     /// Makes this Mac the hub.
     var servesMacs: Bool {
+        get { hub != .off }
+        set { hub = newValue ? .serving : .off }
+    }
+
+    private enum Hub { case off, inviting, serving }
+    private var hub: Hub {
         didSet {
-            guard servesMacs != oldValue else { return }
+            guard servesMacs != (oldValue != .off) else { return }
             defaults.set(servesMacs, forKey: Self.macsKey)
             guard !isAdopting else { return }
             cancelCode(for: .mac)
@@ -124,6 +136,10 @@ final class LinkStore {
         didSet { if sessionsWanted != oldValue { sessionsWantedDidChange() } }
     }
     @ObservationIgnored var sessionsWantedDidChange: () -> Void = {}
+    /// How long this Mac keeps sending more sessions than anyone asks for. Dropping them changes most of the 256 groups,
+    /// which all go out again when the Mac that asked wakes up, or the hub starts over.
+    @ObservationIgnored var sessionsKeptFor: Duration = .seconds(600)
+    @ObservationIgnored private var fewerSessions: (count: Int, task: Task<Void, Never>)?
     /// Called when `known` or `macNames` changed, or whether a Mac is online.
     @ObservationIgnored var knownDidChange: () -> Void = {}
     @ObservationIgnored var onRequest: (LinkRequest) -> Void = { _ in }
@@ -138,20 +154,28 @@ final class LinkStore {
     @ObservationIgnored private(set) var mainMac: MainMacLink?
     /// The hub so far, until this Mac is connected to the new one.
     @ObservationIgnored var leaving: MainMacLink?
-    // While this Mac becomes the hub: what its server says is kept until it is one.
-    @ObservationIgnored var takingOver: Task<Void, Never>?
-    @ObservationIgnored var lastTakeOver: String?
+    /// While this Mac becomes the hub: what its server says is kept until it is one.
+    var takeover = HubTakeOver() {
+        didSet {
+            if takeover.phone != oldValue.phone { defaults.set(takeover.phone, forKey: Self.takeoverPhoneKey) }
+            if takeover.unfinished != oldValue.unfinished {
+                defaults.set(takeover.unfinished?.rawValue, forKey: Self.unfinishedTakeoverKey)
+            }
+        }
+    }
+    /// Not while the old hub may have agreed and can still say so. A hub that is gone must not keep this Mac.
+    var canDisconnect: Bool {
+        // The token is needed to leave the hub, unless it can't be read.
+        if readingID != nil { return cannotReadMainMac }
+        guard takeover.phone != nil else { return true }
+        return switch mainMacStatus {
+        case .unreachable, .removed, .off, .otherVersion: takeover.phase == .waiting
+        case .connecting, .connected, .moved, nil: false
+        }
+    }
     @ObservationIgnored var takeOverTiming = TakeOverTiming()
-    @ObservationIgnored var hubToken: String?
-    @ObservationIgnored var pagesTaken = 0
-    @ObservationIgnored var timesReady = 0
-    @ObservationIgnored var serverMacs = LinkMacs()
-    @ObservationIgnored var serverKnown = OtherMacsContent()
     /// Whether this Mac was a hub when CrossBar was opened, until the server says for which Macs.
     @ObservationIgnored private var wasHubBefore = false
-    /// Whether this Mac only became the hub to add the first Mac.
-    @ObservationIgnored private var isNewHub = false
-    /// Whether the settings only follow what happened already.
     @ObservationIgnored private var isAdopting = false
     @ObservationIgnored private let computerName: String
     /// Since when the main Mac can't be reached.
@@ -159,13 +183,18 @@ final class LinkStore {
     @ObservationIgnored private var macID: UUID?
     @ObservationIgnored private var publishedPort: Int?
     @ObservationIgnored private var publishedOrigin: String?
+    @ObservationIgnored var waitingToFollow: MainMac?
+    @ObservationIgnored private var readingMainMac: Task<Void, Never>?
+    private(set) var readingID: String?
+    /// Whether the Keychain refused the token the last time.
+    private(set) var cannotReadMainMac = false
     @ObservationIgnored private var wakes: Task<Void, Never>?
 
     init(
         defaults: UserDefaults, server: LinkServer? = nil, publisher: PhonePublisher? = nil, dataFolder: URL? = nil,
         tailscaleApp: @escaping () -> URL? = { nil }, storage: MainMacStorage? = nil, otherMacsFile: OtherMacsFile? = nil,
         transport: (any MacTransport)? = nil,
-        changeEnds: Duration = .seconds(220), computerName: String = MacName.current
+        changeEnds: Duration = .seconds(MacTiming.changeAnswer), computerName: String = MacName.current
     ) {
         self.defaults = defaults
         self.server = server
@@ -179,7 +208,7 @@ final class LinkStore {
         self.computerName = computerName
         recordsHistory = defaults.bool(forKey: Self.historyKey)
         servesPhone = defaults.bool(forKey: Self.phoneKey)
-        servesMacs = defaults.bool(forKey: Self.macsKey)
+        hub = defaults.bool(forKey: Self.macsKey) ? .serving : .off
         forwards = defaults.bool(forKey: Self.forwardsKey)
         chosenName = defaults.string(forKey: Self.nameKey).map { LinkOwnName(name: $0, namedAt: defaults.integer(forKey: Self.namedAtKey)) }
         server?.didChange = { [weak self] in self?.serverChanged() }
@@ -216,8 +245,17 @@ final class LinkStore {
         guard self.macID == nil else { return }
         self.macID = macID
         wasHubBefore = servesMacs
+        let unfinished = defaults.string(forKey: Self.unfinishedTakeoverKey).flatMap(HubTakeOver.Unfinished.init)
+        if transport != nil, let saved = storage.saved {
+            let phone = defaults.object(forKey: Self.takeoverPhoneKey) as? Bool
+            if phone != nil { takeover = HubTakeOver(phase: .waiting, phone: phone, agreed: unfinished == .move) }
+            restore(saved)
+        }
+        if unfinished == .copy, takeover.phase == .idle {
+            takeover.phase = .discarding
+            retryDiscard()
+        }
         apply()
-        if transport != nil, let main = storage.read() { follow(main) }
         guard publisher != nil else { return }
         wakes = Task { [weak self] in
             for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
@@ -230,7 +268,9 @@ final class LinkStore {
     /// For quitting: the server and Tailscale's command are told to end, and nothing waits for them.
     func stop() {
         wakes?.cancel()
-        takingOver?.cancel()
+        readingMainMac?.cancel()
+        takeover.task?.cancel()
+        fewerSessions?.task.cancel()
         leaving?.stop()
         mainMac?.stop()
         publisher?.closeNow()
@@ -238,8 +278,9 @@ final class LinkStore {
     }
 
     func apply() {
-        guard macID != nil, takingOver == nil else { return }
-        if !servesMacs, mainMac == nil { forgetKnown() }
+        guard macID != nil, takeover.phase == .idle else { return }
+        problem = server?.problem
+        if !servesMacs, mainMac == nil, readingID == nil { forgetKnown() }
         guard isServing || recordsHistory else {
             server?.stop()
             (devices, historySince) = ([], nil)
@@ -262,8 +303,14 @@ final class LinkStore {
         self.forwards = forwards
     }
 
+    func discardFailed() {
+        if problem == nil { problem = .keepsEnding }
+    }
+
     /// Try Now: starts the server without waiting for its next turn.
-    func tryServerNow() { apply() }
+    func tryServerNow() {
+        if takeover.phase == .discarding { retryDiscard() } else { apply() }
+    }
 
     func send(_ message: LinkMessage) {
         server?.send(message)
@@ -290,14 +337,15 @@ final class LinkStore {
     func receive(_ event: LinkEvent) {
         switch event {
         case .ready:
-            timesReady += 1
+            if takeover.keepsCopy { takeover.ready = true }
+            if mainMac == nil { wantSessions(LinkSession.first) }
             // The server may have been greeted with an earlier name.
             if let chosenName, let ownID { server?.send(.rename(mac: ownID, chosenName.name, namedAt: chosenName.namedAt)) }
             onReady()
         case .devices(let devices):
             self.devices = devices
             // A Mac that is removed learns it from the server, which therefore runs until CrossBar is opened again.
-            if takingOver == nil, connectedMacs.isEmpty, forwards || (wasHubBefore && !isAddingMac) { stopServingMacs() }
+            if takeover.phase == .idle, connectedMacs.isEmpty, forwards || (wasHubBefore && !isAddingMac) { stopServingMacs() }
             wasHubBefore = false
         case .pairing(.code(let text, let guest, let expiresAt)):
             ended = nil
@@ -307,29 +355,44 @@ final class LinkStore {
         case .request(let request):
             onRequest(request)
         case .macs(let macs):
-            if takingOver != nil { serverMacs = macs } else if mainMac == nil { show(macs) }
+            if takeover.keepsCopy { copied(macs) } else if mainMac == nil { show(macs) }
         case .renamed(let name):
             adopt(name)
         case .moved(let hub):
             handedOver(to: hub)
-        case .takingOver(.begun(let token)):
-            hubToken = token
-        case .takingOver(.tookPage):
-            pagesTaken += 1
         case .usage(let news):
-            if takingOver != nil { return serverKnown.usage.take(news) }
+            if takeover.keepsCopy { return takeover.known.usage.take(news) }
             // After it was switched off, or on its way to another main Mac.
             guard servesMacs, mainMac == nil else { return }
             known.usage.take(news)
             if news.isLast { knownDidChange() }
         case .sessions(let news):
-            if takingOver != nil { return serverKnown.sessions.take(news) }
+            if takeover.keepsCopy { return takeover.known.sessions.take(news) }
             guard servesMacs, mainMac == nil else { return }
             known.sessions.take(news)
             if news.isLast { knownDidChange() }
         case .sessionsWanted(let count):
-            sessionsWanted = max(sessionsWanted, count)
+            if takeover.keepsCopy { takeover.sessionsWanted = count } else if mainMac == nil { wantSessions(count) }
         }
+    }
+
+    private func wantSessions(_ count: Int) {
+        guard count < sessionsWanted else {
+            fewerSessions?.task.cancel()
+            fewerSessions = nil
+            sessionsWanted = count
+            return
+        }
+        guard fewerSessions == nil else {
+            fewerSessions?.count = count
+            return
+        }
+        fewerSessions = (count, Task { [weak self, sessionsKeptFor] in
+            try? await Task.sleep(for: sessionsKeptFor)
+            guard !Task.isCancelled, let self, let fewer = fewerSessions else { return }
+            fewerSessions = nil
+            sessionsWanted = fewer.count
+        })
     }
 
     private func codeEnded(_ end: LinkPairing.End) {
@@ -341,8 +404,7 @@ final class LinkStore {
         if end == .used { isAddingPhone = false }
         if guest == .mac, end != .cancelled {
             isAddingMac = false
-            if end != .used, isNewHub { servesMacs = false }
-            isNewHub = false
+            if hub == .inviting { servesMacs = end == .used }
         }
     }
 
@@ -404,10 +466,10 @@ final class LinkStore {
     var ownName: String { chosenName?.name ?? computerName }
 
     /// The Mac that the others are connected to. Nil while there is only this one.
-    var hubID: String? { mainMac?.main.id ?? (servesMacs && !connectedMacs.isEmpty ? ownID : nil) }
+    var hubID: String? { mainMac?.main.id ?? readingID ?? (servesMacs && !connectedMacs.isEmpty ? ownID : nil) }
 
     /// Whether names of other Macs, links and the hub can be changed from here now.
-    var canManageMacs: Bool { mainMac == nil ? server?.ready != nil : mainMacStatus == .connected && mainMac?.isCurrent == true }
+    var canManageMacs: Bool { mainMac == nil ? readingID == nil && server?.ready != nil : mainMacStatus == .connected && mainMac?.isCurrent == true }
 
     func rename(_ mac: String?, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -452,13 +514,13 @@ final class LinkStore {
 
     /// Makes a link. The first Mac that adds another one becomes the hub.
     func addMac() {
+        guard readingID == nil, takeover.phase != .discarding else { return }
         (isAddingMac, macsFailure, addedMac, ended) = (true, nil, nil, nil)
         guard let mainMac else {
             if servesMacs {
                 makeInvitation()
             } else {
-                isNewHub = true
-                servesMacs = true
+                hub = .inviting
             }
             return
         }
@@ -492,8 +554,7 @@ final class LinkStore {
             invitationFromHub = nil
         } else {
             cancelCode(for: .mac)
-            if isNewHub { servesMacs = false }
-            isNewHub = false
+            if hub == .inviting { servesMacs = false }
         }
     }
 
@@ -523,9 +584,43 @@ final class LinkStore {
 
     // MARK: The main Mac
 
+    private func restore(_ saved: MainMacStorage.Saved) {
+        let id = saved.id.uuidString.lowercased()
+        (readingID, mainMacName, mainMacStatus) = (id, saved.name, .connecting)
+        let cached = otherMacsFile?.read(main: id)
+        (known, macNames) = (cached?.known ?? OtherMacsContent(), cached?.names ?? [:])
+        knownDidChange()
+        readingMainMac = Task { [weak self] in
+            var delay = 1
+            while !Task.isCancelled, let self, readingID == id {
+                do {
+                    let main = try await storage.read(saved)
+                    guard !Task.isCancelled, readingID == id else { return }
+                    didRead(main)
+                    return
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    cannotReadMainMac = true
+                    try? await Task.sleep(for: .seconds(delay))
+                    delay = min(delay * 2, 60)
+                }
+            }
+        }
+    }
+
+    private func didRead(_ main: MainMac) {
+        (readingID, cannotReadMainMac) = (nil, false)
+        follow(main, known: known)
+        if takeover.agreed, let mainMac { resumeTakingOver(from: mainMac) }
+        if let waitingToFollow {
+            self.waitingToFollow = nil
+            handedOver(to: waitingToFollow)
+        }
+    }
+
     /// Connects this Mac to the one that made the link.
     func connect() async {
-        guard let macID, let transport, !isConnecting else { return }
+        guard let macID, let transport, readingID == nil, !isConnecting else { return }
         guard let invitation = MainMacInvitation(typedLink) else {
             connectFailure = "This isn't a link from CrossBar. On the other Mac, go to Settings > Devices and click Add Mac."
             return
@@ -536,7 +631,12 @@ final class LinkStore {
         do {
             let main = try await MainMacLink.connect(
                 invitation, macID: macID, macName: ownName, namedAt: chosenName?.namedAt ?? 0, transport: transport)
-            try storage.write(main)
+            do {
+                try storage.write(main)
+            } catch {
+                await MainMacLink(main: main, macName: ownName, transport: transport).leave()
+                throw error
+            }
             isEnteringLink = false
             isAddingMac = false
             // The others are connected to one Mac.
@@ -550,13 +650,49 @@ final class LinkStore {
     }
 
     func disconnect() {
-        guard let old = mainMac else { return }
+        guard canDisconnect, mainMac != nil || readingID != nil else { return }
+        readingMainMac?.cancel()
+        if readingID != nil, let saved = storage.saved, let transport {
+            cannotReadMainMac = false
+            readingMainMac = Task {
+                let main = try? await storage.read(saved)
+                guard !Task.isCancelled else { return }
+                guard let main, !main.token.isEmpty else { return disconnect(from: nil) }
+                // This Mac is the hub once it has the last copy, and leaves that one then.
+                if takeover.agreed { return didRead(main) }
+                disconnect(from: MainMacLink(main: main, macName: ownName, transport: transport))
+            }
+        } else {
+            disconnect(from: mainMac)
+        }
+    }
+
+    private func disconnect(from old: MainMacLink?) {
+        if takeover.agreed {
+            // The other Macs are on their way here, so without the last copy from the hub so far this Mac takes its place.
+            takeover.task?.cancel()
+            (readingID, cannotReadMainMac, waitingToFollow) = (nil, false, nil)
+            settleAsHub(phone: takeover.phone ?? servesPhone)
+            apply()
+            if let old { Task { await old.leaveMoved() } }
+            return
+        }
+        let cancelling = takeover.keepsCopy
+        if cancelling {
+            discardCopy()
+            old?.stop()
+        }
+        (readingID, cannotReadMainMac, waitingToFollow) = (nil, false, nil)
         leaveMainMac()
         storage.remove()
         show(LinkMacs())
         forgetKnown()
         otherMacsFile?.remove()
-        Task { await old.leave() }
+        guard let old else { return }
+        Task {
+            if cancelling { await old.giveUp("The Mac disconnected.") }
+            await old.leave()
+        }
     }
 
     func leaveMainMac() {
@@ -590,10 +726,7 @@ final class LinkStore {
             guard let self, let link else { return }
             hubMoved(from: link, to: hub)
         }
-        link.onSessionsWanted = { [weak self] in
-            guard let self else { return }
-            sessionsWanted = max(sessionsWanted, $0)
-        }
+        link.onSessionsWanted = { [weak self] in self?.wantSessions($0) }
         link.knownDidChange = { [weak self, weak link] in
             guard let self, let link, link === mainMac else { return }
             self.known = link.known
@@ -612,6 +745,9 @@ final class LinkStore {
         if let name = macs.macs.first(where: { $0.id == mainMac.main.id })?.name { mainMacName = name }
         if mainMac.status == .connected {
             lostAt = nil
+            if takeover.phase == .waiting, macs.move == nil || macs.move?.problem != nil {
+                discardCopy()
+            }
             if let old = leaving {
                 leaving = nil
                 Task { await old.leaveMoved() }

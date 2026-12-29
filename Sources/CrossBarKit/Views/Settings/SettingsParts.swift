@@ -37,16 +37,16 @@ struct SettingsIcon: View {
 
 /// A sentence under a section: something that needs the user, unless `isInfo`.
 struct SettingsNote: View {
-    let text: LocalizedStringKey
+    let text: String
     let isInfo: Bool
 
     init(_ text: String, isInfo: Bool = false) {
-        self.text = LocalizedStringKey(text)
+        self.text = text
         self.isInfo = isInfo
     }
 
     var body: some View {
-        Text(text)
+        Text(verbatim: text)
             .font(.system(size: 11))
             .foregroundStyle(isInfo ? AnyShapeStyle(.secondary) : Theme.notice)
             .fixedSize(horizontal: false, vertical: true)

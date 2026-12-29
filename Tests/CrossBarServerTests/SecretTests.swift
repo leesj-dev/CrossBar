@@ -1,3 +1,4 @@
+import CrossBarSystem
 import Foundation
 import XCTest
 @testable import CrossBarServer
@@ -16,8 +17,8 @@ final class SecretTests: XCTestCase {
 
     func testHashesAsHex() {
         let hash = Secret.hash("abc")
-        XCTAssertEqual(Secret.hex(hash), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-        XCTAssertEqual(Secret.unhex(Secret.hex(hash)), hash)
+        XCTAssertEqual(hex(hash), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        XCTAssertEqual(Secret.unhex(hex(hash)), hash)
         for bad in ["", "ab", String(repeating: "g", count: 64), String(repeating: "é", count: 32)] {
             XCTAssertNil(Secret.unhex(bad), bad)
         }

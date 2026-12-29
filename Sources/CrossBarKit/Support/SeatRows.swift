@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarSeats
 import Foundation
 
@@ -57,20 +58,20 @@ struct SeatRows {
     var states: [SeatState]
     var plans: [SeatApp: [AccountKey: ChangePlan]] = [:]
     /// CrossBar's accounts in the user's order, and their keys by card id.
-    var providers: [Provider]
+    var cards: [AccountCard]
     var keys: [String: AccountKey]
     /// The addresses of accounts that are only in an app.
     var addresses: [AccountKey: String] = [:]
-    var limits: (Provider) -> String? = { _ in nil }
+    var limits: (AccountCard) -> String? = { _ in nil }
     /// The apps are on another Mac.
     var isElsewhere = false
     /// Privacy Mode sees a capture. A menu can't blur a name, so it numbers the accounts in the list's order.
     var concealsNames = false
 
     /// The apps' names say something in the Usage tab only once a provider has accounts to tell apart.
-    static func namesApps(for providers: [Provider]) -> Bool {
+    static func namesApps(for cards: [AccountCard]) -> Bool {
         let kinds = Set(SeatApp.allCases.map(\.provider))
-        let counts = Dictionary(grouping: providers.map(\.kind.rawValue).filter(kinds.contains), by: { $0 }).mapValues(\.count)
+        let counts = Dictionary(grouping: cards.map(\.kind.rawValue).filter(kinds.contains), by: { $0 }).mapValues(\.count)
         return counts.values.contains { $0 > 1 }
     }
 
@@ -78,12 +79,12 @@ struct SeatRows {
     var rows: [SeatRow] { states.filter { $0.presence != .notInstalled }.map(row) }
 
     func title(for key: AccountKey) -> String {
-        guard let provider = provider(for: key) else {
+        guard let card = card(for: key) else {
             return (concealsNames ? nil : addresses[key]) ?? "Account \(key.shortName)"
         }
-        guard concealsNames, provider.labelBesideName != nil else { return provider.accountName }
-        let siblings = providers.filter { $0.kind == provider.kind }
-        return "Account \((siblings.firstIndex(of: provider) ?? 0) + 1)"
+        guard concealsNames, card.labelBesideName != nil else { return card.accountName }
+        let siblings = cards.filter { $0.kind == card.kind }
+        return "Account \((siblings.firstIndex(of: card) ?? 0) + 1)"
     }
 
     /// A title for a sentence under an app, where one that is longer than a line would break inside a word.
@@ -98,13 +99,13 @@ struct SeatRows {
         return "\(title.prefix(limit / 2 - 1))…\u{2060}\(title.suffix(limit / 2))"
     }
 
-    private func provider(for key: AccountKey) -> Provider? { providers.first { keys[$0.id] == key } }
+    private func card(for key: AccountKey) -> AccountCard? { cards.first { keys[$0.id] == key } }
 
     private func row(_ state: SeatState) -> SeatRow {
         // An account added twice is one account to the app. One without a key can't be told from another.
         var registered: [AccountKey] = []
-        for provider in providers where provider.kind.rawValue == state.app.provider {
-            guard let key = keys[provider.id], !key.isLocal, !registered.contains(key) else { continue }
+        for card in cards where card.kind.rawValue == state.app.provider {
+            guard let key = keys[card.id], !key.isLocal, !registered.contains(key) else { continue }
             registered.append(key)
         }
         let known = state.ready.union(state.current)
@@ -114,10 +115,10 @@ struct SeatRows {
             .filter { !isElsewhere || $0.action != .signIn }
         let current = ready.filter(state.current.contains).map { key in
             // The row can blur a name, so it keeps the real one.
-            guard let provider = provider(for: key) else {
+            guard let card = card(for: key) else {
                 return SeatRow.Name(text: addresses[key] ?? title(for: key), isPrivate: addresses[key] != nil)
             }
-            return SeatRow.Name(text: provider.accountName, isPrivate: provider.labelBesideName != nil)
+            return SeatRow.Name(text: card.accountName, isPrivate: card.labelBesideName != nil)
         }
         let refusals = choices.filter(\.isRefused).compactMap { plans[state.app]?[$0.key]?.refusal }
         return SeatRow(
@@ -127,7 +128,7 @@ struct SeatRows {
     }
 
     private func choice(_ key: AccountKey, in state: SeatState) -> SeatChoice {
-        let provider = provider(for: key)
+        let card = card(for: key)
         let plan = plans[state.app]?[key]
         // The account in use isn't ready once its sign-in is known to have ended.
         let action: SeatChoice.Action = !state.ready.contains(key) ? .signIn : state.current.contains(key) ? .none : .change
@@ -140,11 +141,11 @@ struct SeatRows {
         case .change where isRefused: nil
         case .change: Self.text(plan?.effect ?? state.effect, of: state.app)
         }
-        let about = provider.map { limits($0) ?? "Limits not available yet" } ?? (isElsewhere ? nil : "Add it to CrossBar to see its limits")
+        let about = card.map { limits($0) ?? "Limits not available yet" } ?? (isElsewhere ? nil : "Add it to CrossBar to see its limits")
         return SeatChoice(
             key: key, title: title(for: key), detail: [isEnded ? "Sign-in expired" : nil, about, effect].compactMap { $0 }.joined(separator: " · "),
-            action: action, email: addresses[key] ?? provider?.accountLabel.flatMap { $0.contains("@") ? $0 : nil },
-            isRegistered: provider != nil, isRefused: isRefused)
+            action: action, email: addresses[key] ?? card?.accountLabel.flatMap { $0.contains("@") ? $0 : nil },
+            isRegistered: card != nil, isRefused: isRefused)
     }
 
     private static func text(_ effect: SeatEffect, of app: SeatApp) -> String? {
@@ -174,5 +175,33 @@ extension String {
             }
         }
         return lines
+    }
+}
+
+/// Who on this Mac is signed in to an account.
+enum SeatAppMark: Hashable {
+    /// All the provider's apps that are signed in, which the Mac itself stands for.
+    case mac([SeatApp])
+    /// One app, while another of the provider is on a different account.
+    case app(SeatApp)
+
+    var apps: [SeatApp] {
+        switch self {
+        case .mac(let apps): apps
+        case .app(let app): [app]
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .mac: "laptopcomputer"
+        case .app(let app): app == .claudeApp ? "macwindow" : "terminal"
+        }
+    }
+
+    var tooltip: String { "\(Self.names(apps)) \(apps.count == 1 ? "uses" : "use") this account" }
+
+    static func names(_ apps: [SeatApp]) -> String {
+        apps.map(\.displayName).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
     }
 }

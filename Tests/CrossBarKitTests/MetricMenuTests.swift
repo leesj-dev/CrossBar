@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -20,14 +21,14 @@ final class MetricMenuTests: QuietWindowTestCase {
     }
 
     /// One Claude account with Session at 10% and Weekly used up.
-    private func hostDashboard(tab: DashboardTab) throws -> Hosted {
+    private func hostDashboard(tab: DashboardTab) async throws -> Hosted {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let account = store.add(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key"))).cardID
+        let store = AccountStore.forTesting(defaults: defaults)
+        let account = await store.added(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key"))).cardID
         let container = AppContainer.forTesting(accounts: store, defaults: defaults)
         container.popover.dashboardTab = tab
-        container.dataStore.snapshots[account] = ProviderSnapshot(
-            providerID: account, displayName: "Claude", plan: "Ultra",
+        container.limitsStore.snapshots[account] = AccountSnapshot(
+            cardID: account, displayName: "Claude", plan: "Ultra",
             lines: [
                 .progress(label: "Session", used: 10, limit: 100, format: .percent),
                 .progress(label: "Weekly", used: 100, limit: 100, format: .percent)
@@ -42,7 +43,7 @@ final class MetricMenuTests: QuietWindowTestCase {
             .environment(container)
             .environment(container.layout)
             .environment(container.popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
             .environment(container.renaming)
             .environment(\.colorScheme, .light)
         let (window, host) = show(view, in: .titled, size: CGSize(width: PanelMetrics.width, height: 400))
@@ -91,7 +92,7 @@ final class MetricMenuTests: QuietWindowTestCase {
 
     func testRightClickingAMetricOnACardOffersHideAndTheAccountNameDoesNot() async throws {
         try QuietTestProcess.requireFocus()
-        let hosted = try hostDashboard(tab: .usage)
+        let hosted = try await hostDashboard(tab: .usage)
         try await waitUntil { [hosted.account, hosted.session, hosted.weekly].allSatisfy { hosted.frames.byID[$0] != nil } }
         let session = try XCTUnwrap(hosted.frames.byID[hosted.session])
 
@@ -104,7 +105,7 @@ final class MetricMenuTests: QuietWindowTestCase {
 
     func testHideInAMetricsMenuOnACardTurnsItOffAndItsRowLeaves() async throws {
         try QuietTestProcess.requireFocus()
-        let hosted = try hostDashboard(tab: .usage)
+        let hosted = try await hostDashboard(tab: .usage)
         try await waitUntil { [hosted.session, hosted.weekly].allSatisfy { hosted.frames.byID[$0] != nil } }
         let session = try XCTUnwrap(hosted.frames.byID[hosted.session])
 

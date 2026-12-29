@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// The transport's log line is built from the request method, the URL's host and path, the status,

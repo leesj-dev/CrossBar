@@ -1,8 +1,12 @@
 import CrossBarMessages
 import Foundation
 
-/// A Mac asks for news again after 25 seconds at most. After this long without that it is gone.
-private let onlineFor = 40
+struct ReportedMac {
+    var accounts: [LinkAccount] = []
+    var seats: MacReport.Seats?
+    var costs: [String: [LinkCost]] = [:]
+    var sessionsWanted = 0
+}
 
 /// Another Mac, as far as it has reported.
 struct OtherMac {
@@ -11,13 +15,13 @@ struct OtherMac {
     var name = LinkOwnName(name: "", namedAt: 0)
     /// Whether its CrossBar can follow the hub to another Mac.
     var canMove = false
-    var accounts: [LinkAccount] = []
-    var seats: MacReport.Seats?
-    var costs: [String: [LinkCost]] = [:]
+    var clockOffset: Int?
+    var report = ReportedMac()
     /// When it was last seen as far as the database knows.
     var storedLastSeenAt = 0
     /// When it last asked for news since this server started.
     var askedAt: Int?
+    var onlineFor = ServerTiming().macOnlineFor
     /// Whether it has told everything since this server started, and not only a part that changed.
     var isKnown = false
 
@@ -31,11 +35,11 @@ struct OtherMac {
 }
 
 enum MacRoute: Equatable {
-    case pair, state, usage, sessions, updates, request(String), change(String), leave
+    case pair, state, read(SharedTopic), store(SharedTopic), updates, request(String), change(String), leave
     /// Names a Mac.
     case name
     /// Makes a code for one more Mac.
-    case invite
+    case invite, cancelInvitation
     /// Makes another Mac the hub.
     case hub
     /// What the next hub copies.
@@ -64,6 +68,18 @@ extension ServerState {
     /// Takes the Macs from the database, and keeps what the known ones have reported.
     func knowMacs() throws {
         let devices = try database.devices()
+        try database.connection.transaction { try keepHistory(of: devices) }
+        knowMacs(devices)
+    }
+
+    func keepHistory(of devices: [Device]) throws {
+        let macs = Set(devices.compactMap(\.mac)).union([macID])
+        try database.keep(.usage, of: macs)
+        // Titles and folders stay here only while other Macs may see them.
+        try database.keep(.sessions, of: servesMacs ? macs : [])
+    }
+
+    func knowMacs(_ devices: [Device]) {
         var before = others
         others = [:]
         for device in devices {
@@ -71,15 +87,19 @@ extension ServerState {
             var other = before.removeValue(forKey: mac) ?? OtherMac()
             // It was connected again, perhaps after its CrossBar was installed anew.
             if other.device != device.id { other = OtherMac() }
+            other.onlineFor = macOnlineFor
             other.device = device.id
             other.name = LinkOwnName(name: device.name, namedAt: device.namedAt)
             other.storedLastSeenAt = device.lastSeenAt
             others[mac] = other
         }
-        let macs = Set(others.keys).union([macID])
-        try database.keep(.usage, of: macs)
-        // Titles and folders stay here only while other Macs may see them.
-        try database.keep(.sessions, of: servesMacs ? macs : [])
+    }
+
+    /// The most that this app or a Mac that is on asks for.
+    func sessionsWanted(now: Int) -> Int {
+        others.values.reduce(report.sessionsWanted) { most, mac in
+            mac.isOnline(now: now) ? max(most, mac.report.sessionsWanted) : most
+        }
     }
 
     /// Tells the app about the other Macs if anything about them changed. Logs its errors.
@@ -91,9 +111,10 @@ extension ServerState {
             told = view
             events.append(.macs(view))
         }
-        if sessionsWanted != toldSessionsWanted {
-            toldSessionsWanted = sessionsWanted
-            events.append(.sessionsWanted(sessionsWanted))
+        let wanted = sessionsWanted(now: now)
+        if wanted != toldSessionsWanted {
+            toldSessionsWanted = wanted
+            events.append(.sessionsWanted(max(LinkSession.first, wanted)))
         }
         do { try tell(.usage) } catch { logDatabase(error) }
         do { try tell(.sessions) } catch { logDatabase(error) }
@@ -118,13 +139,13 @@ extension ServerState {
     func macsNews(for mac: String, now: Int) -> LinkMacs {
         var macs: [LinkMac] = []
         if mac != macID {
-            macs.append(Self.seen(macID, name.name, lastSeenAt: nil, seats, accounts))
+            macs.append(Self.seen(macID, name.name, lastSeenAt: nil, report.seats, report.accounts))
         }
         for (id, other) in orderedOthers where id != mac {
             let lastSeenAt = other.isOnline(now: now) ? nil : other.lastSeenAt
-            macs.append(Self.seen(id, other.name.name, lastSeenAt: lastSeenAt, other.seats, other.accounts))
+            macs.append(Self.seen(id, other.name.name, lastSeenAt: lastSeenAt, other.report.seats, other.report.accounts))
         }
-        return LinkMacs(macs: macs, changes: requests.asked(by: mac).map(\.shown), move: hubMove?.shown)
+        return LinkMacs(macs: macs, changes: requests.asked(by: mac).map(\.shown), move: hubPhase.shown)
     }
 
     /// A Mac as the others see it.
@@ -149,10 +170,10 @@ extension ServerState {
     /// The accounts of this Mac in its order, then those only another Mac has. Of several readings of an account
     /// the last one counts, as a whole.
     func allAccounts() -> [LinkAccount] {
-        var all = accounts
+        var all = report.accounts
         var places: [AccountKey: Int] = [:]
         for (index, account) in all.enumerated() where places[account.key] == nil { places[account.key] = index }
-        for account in orderedOthers.flatMap(\.mac.accounts) {
+        for account in orderedOthers.flatMap(\.mac.report.accounts) {
             guard let index = places[account.key] else {
                 places[account.key] = all.count
                 all.append(account)
@@ -169,7 +190,7 @@ extension ServerState {
     /// What all Macs spent. The very same cost at the same time on two Macs comes from a copied log.
     func allCosts() -> [String: [LinkCost]] {
         var steps: [String: [Int: [Double]]] = [:]
-        for spent in [costs] + orderedOthers.map(\.mac.costs) {
+        for spent in [report.costs] + orderedOthers.map(\.mac.report.costs) {
             for (provider, list) in spent {
                 for cost in list {
                     let known = steps[provider]?[cost.start] ?? []
@@ -190,9 +211,9 @@ extension ServerState {
 
     /// The Macs to ask for new readings: this one, and those that have an account it doesn't.
     func readers(now: Int) -> [String] {
-        let own = Set(accounts.map(\.key))
+        let own = Set(report.accounts.map(\.key))
         let more = orderedOthers.filter { _, other in
-            other.isOnline(now: now) && other.accounts.contains { !own.contains($0.key) }
+            other.isOnline(now: now) && other.report.accounts.contains { !own.contains($0.key) }
         }
         return [macID] + more.map(\.id)
     }
@@ -219,12 +240,12 @@ extension ServerState {
     /// The apps of a Mac that can be asked for a change now.
     func seatsToChange(on mac: String, now: Int) throws -> MacReport.Seats {
         if mac == macID {
-            guard let seats else { throw Failure.starting }
+            guard let seats = report.seats else { throw Failure.starting }
             return seats
         }
         guard let other = others[mac] else { throw Failure.notFound }
         guard other.isOnline(now: now) else { throw Failure.offline }
-        guard let seats = other.seats else { throw Failure.starting }
+        guard let seats = other.report.seats else { throw Failure.starting }
         return seats
     }
 

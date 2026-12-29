@@ -9,8 +9,9 @@ public actor UsageCollector {
     }
 
     /// `includeEvents: false` returns a report with no `events` (rows only), aggregating directly from the
-    /// engine's mapped output without allocating intermediate event arrays or hex event IDs.
-    public func collect(timeZone: TimeZone, includeEvents: Bool = true) async throws -> UsageReport {
+    /// engine's mapped output without allocating intermediate event arrays or hex event IDs. `parts: false` leaves
+    /// out the parts for the other Macs.
+    public func collect(timeZone: TimeZone, parts includeParts: Bool = true, includeEvents: Bool = true) async throws -> UsageCollection {
         try await engine.run { data in
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = timeZone
@@ -25,7 +26,7 @@ public actor UsageCollector {
             var parts: [PartKey: UsagePart] = [:]
             let firstCost = Date().addingTimeInterval(-31 * 86_400)
 
-            let skipped = try UsageEngine.Output.stream(data, includeID: includeEvents) { raw, makeID in
+            let skipped = try UsageEngine.stream(data, includeID: includeEvents) { raw, makeID in
                 guard let harness = raw.harness else { return }
                 let cacheKey = SessionKeyCacheKey(harness: harness, sessionIndex: raw.sessionIndex)
                 let key: String?
@@ -51,9 +52,11 @@ public actor UsageCollector {
                 let quarter = Int((timestamp.timeIntervalSince1970 / 900).rounded(.down))
                 let hour = hours[quarter] ?? calendar.dateInterval(of: .hour, for: timestamp)?.start ?? timestamp
                 hours[quarter] = hour
-                parts[PartKey(quarter: quarter, harness: harness, model: raw.modelIndex, session: raw.sessionIndex), default: UsagePart(
-                    start: quarter * 900, harness: harness, model: raw.model, session: key ?? "")
-                ].amount.add(tokens: tokens, cost: raw.cost)
+                if includeParts {
+                    parts[PartKey(quarter: quarter, harness: harness, model: raw.modelIndex, session: raw.sessionIndex), default: UsagePart(
+                        start: quarter * 900, harness: harness, model: raw.model, session: key ?? "")
+                    ].amount.add(tokens: tokens, cost: raw.cost)
+                }
                 let day = days[hour] ?? UsageDay(date: hour, timeZone: timeZone)
                 days[hour] = day
                 let rowKey = UsageRow.Key(harness: harness, model: raw.model, hourStart: hour)
@@ -64,7 +67,7 @@ public actor UsageCollector {
 
                 if let cost = raw.cost, cost > 0, timestamp >= firstCost {
                     let second = Int(timestamp.timeIntervalSince1970)
-                    costs[UsageReport.costKey(harness, model: raw.model), default: [:]][second - second % 600, default: 0] += cost
+                    costs[UsageReport.costKey(harness, model: raw.model), default: [:]][second - second % UsageReport.costStep, default: 0] += cost
                 }
 
                 if let key {
@@ -76,12 +79,13 @@ public actor UsageCollector {
             let sortedRows = rows.values.sorted {
                 ($0.hourStart, $0.harness.rawValue, $0.model) < ($1.hourStart, $1.harness.rawValue, $1.model)
             }
-            return UsageReport(
-                rows: sortedRows,
-                events: includeEvents ? events : [],
-                sessions: sessions.mapValues(\.usage),
-                tenMinuteCosts: costs, lastUse: lastUse, parts: UsagePart.byDay(Array(parts.values)), skipped: skipped,
-                timeZone: timeZone.identifier, updatedAt: Date())
+            return UsageCollection(
+                report: UsageReport(
+                    rows: sortedRows, events: events, sessions: sessions.mapValues(\.usage), skipped: skipped,
+                    timeZone: timeZone.identifier, updatedAt: Date()),
+                local: LocalUsage(
+                    tenMinuteCosts: costs, lastUse: lastUse,
+                    parts: includeParts ? UsagePart.byDay(Array(parts.values)) : nil))
         }
     }
 
@@ -94,29 +98,6 @@ public actor UsageCollector {
         var quarter: Int
         var harness: Harness
         var model, session: UInt32
-    }
-
-    static func report(_ output: UsageEngine.Output, timeZone: TimeZone, includeEvents: Bool) -> UsageReport {
-        var events: [UsageEvent] = []
-        events.reserveCapacity(output.events.count)
-        var sessions: [String: [UsageEvent]] = [:]
-        for record in output.events {
-            guard let harness = record.harness else { continue }
-            let key = sessionKey(harness, session: record.session)
-            let event = UsageEvent(
-                id: record.id, harness: harness,
-                timestamp: Date(timeIntervalSince1970: Double(record.timestamp) / 1000), model: record.model,
-                tokens: TokenCounts(
-                    input: record.input, output: record.output, cacheRead: record.cacheRead, cacheWrite: record.cacheWrite),
-                cost: record.cost, sessionKey: key)
-            events.append(event)
-            if let key { sessions[key, default: []].append(event) }
-        }
-        return UsageReport(
-            rows: UsageRow.aggregate(events, timeZone: timeZone),
-            events: includeEvents ? events : [],
-            sessions: sessions.mapValues { SessionUsage($0) },
-            skipped: output.skipped, timeZone: timeZone.identifier, updatedAt: Date())
     }
 
     /// `claude:<id>` or `codex:<id>`, as the Sessions tab names a session. Codex rollouts are named
@@ -133,31 +114,6 @@ extension UsageRow {
         var harness: Harness
         var model: String
         var hourStart: Date
-    }
-
-    /// One row per tool, model and local hour, oldest first.
-    public static func aggregate(_ events: [UsageEvent], timeZone: TimeZone) -> [UsageRow] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        var rows: [Key: UsageRow] = [:]
-        var hours: [Int: Date] = [:]
-        var days: [Date: UsageDay] = [:]
-        for event in events {
-            // Hours start on a quarter hour in every zone, so one lookup serves the quarter.
-            let quarter = Int((event.timestamp.timeIntervalSince1970 / 900).rounded(.down))
-            let hour = hours[quarter] ?? calendar.dateInterval(of: .hour, for: event.timestamp)?.start ?? event.timestamp
-            hours[quarter] = hour
-            let day = days[hour] ?? UsageDay(date: hour, timeZone: timeZone)
-            days[hour] = day
-            let key = Key(harness: event.harness, model: event.model, hourStart: hour)
-            rows[key, default: UsageRow(
-                harness: event.harness, model: event.model, hourStart: hour,
-                date: day, requests: 0, tokens: .zero)
-            ].add(tokens: event.tokens, cost: event.cost, sessionKey: event.sessionKey)
-        }
-        return rows.values.sorted {
-            ($0.hourStart, $0.harness.rawValue, $0.model) < ($1.hourStart, $1.harness.rawValue, $1.model)
-        }
     }
 
     fileprivate mutating func add(tokens: TokenCounts, cost price: Double?, sessionKey: String?) {

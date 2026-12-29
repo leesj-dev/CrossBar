@@ -1,10 +1,49 @@
 import Observation
 import os
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class LaunchAtLoginSettingTests: XCTestCase {
+    func testRapidChangesFinishInRequestOrder() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: [Bool]())
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let setting = LaunchAtLoginSetting(initialStatus: false, backgroundStatus: { calls.withLock { $0.last ?? false } },
+                                           backgroundSetEnabled: { enabled in
+                                               if enabled {
+                                                   started.withLock { $0 = true }
+                                                   release.wait()
+                                               }
+                                               calls.withLock { $0.append(enabled) }
+                                           })
+        setting.update(to: true)
+        try await waitUntil { started.withLock { $0 } }
+        setting.update(to: false)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(calls.withLock { $0.isEmpty })
+        release.signal()
+        try await waitUntil { calls.withLock { $0.count == 2 } }
+        XCTAssertEqual(calls.withLock { $0 }, [true, false])
+        XCTAssertFalse(setting.isEnabled)
+    }
+
+    func testAFailureIsStillToldWhenSettingsOpenAgainMeanwhile() async throws {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let setting = LaunchAtLoginSetting(initialStatus: false, backgroundStatus: { false }, backgroundSetEnabled: { _ in
+            release.wait()
+            throw TestError.rejected
+        })
+        setting.update(to: true)
+        setting.refreshStatusInBackground()
+        release.signal()
+        try await waitUntil { setting.errorMessage != nil }
+        XCTAssertFalse(setting.isEnabled)
+    }
+
     func testFailedChangeRollsBackWithoutMakingASecondSystemCall() {
         let systemEnabled = false
         var requestedValues: [Bool] = []

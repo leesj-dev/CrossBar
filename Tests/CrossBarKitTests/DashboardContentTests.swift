@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -11,15 +12,16 @@ final class DashboardContentTests: QuietWindowTestCase {
 
     func testPickingATabGoesBackToTheTop() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let accounts = ["One", "Two", "Three", "Four", "Five", "Six"].map {
-            store.add(kind: .claude, label: $0, credential: .oauth(.init(accessToken: "key"))).cardID
+        let store = AccountStore.forTesting(defaults: defaults)
+        for label in ["One", "Two", "Three", "Four", "Five", "Six"] {
+            await store.added(kind: .claude, label: label, credential: .oauth(.init(accessToken: "key")))
         }
+        let accounts = store.accounts.map(\.cardID)
         let container = AppContainer.forTesting(accounts: store, defaults: defaults)
         container.popover.dashboardTab = .usage
         for id in accounts {
-            container.dataStore.snapshots[id] = ProviderSnapshot(
-                providerID: id, displayName: "Claude", plan: "Ultra",
+            container.limitsStore.snapshots[id] = AccountSnapshot(
+                cardID: id, displayName: "Claude", plan: "Ultra",
                 lines: ["Session", "Weekly"].map { .progress(label: $0, used: 10, limit: 100, format: .percent) }
             )
         }
@@ -31,7 +33,7 @@ final class DashboardContentTests: QuietWindowTestCase {
             .environment(container)
             .environment(container.layout)
             .environment(container.popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
             .environment(container.renaming)
             .environment(\.colorScheme, .light)
         let (_, host) = show(view, in: .titled, size: CGSize(width: PanelMetrics.width, height: 300))
@@ -52,7 +54,7 @@ final class DashboardContentTests: QuietWindowTestCase {
 
     func testFirstAccountCanBeAddedFromTheEmptyUsageTab() async throws {
         let defaults = isolatedDefaults()
-        let registry = WidgetRegistry(providers: [], descriptors: [])
+        let registry = CardRegistry(cards: [], descriptors: [])
         let popover = PopoverState()
         popover.dashboardTab = .usage
         let view = DashboardContentView(reorderSpaceName: "reorder", reorderLift: .constant(nil), scrollPosition: .constant(ScrollPosition(edge: .top)))
@@ -69,7 +71,7 @@ final class DashboardContentTests: QuietWindowTestCase {
             let button = try XCTUnwrap(firstButton(in: host))
             button.performClick(nil)
         }
-        try await waitUntil { popover.isAddingAccount }
+        try await waitUntil { popover.accountSheet == .add }
     }
 
     /// The Models and Sessions tabs and the Cost card read only local history, so they need no account.
@@ -77,9 +79,9 @@ final class DashboardContentTests: QuietWindowTestCase {
         NSApplication.shared.setValue(true, forKey: "accessibilityEnhancedUserInterface")
         defer { NSApplication.shared.setValue(false, forKey: "accessibilityEnhancedUserInterface") }
         let defaults = isolatedDefaults()
-        let registry = WidgetRegistry(providers: [], descriptors: [])
+        let registry = CardRegistry(cards: [], descriptors: [])
         let history = UsageHistoryStore(collector: EmptyUsageCollector())
-        let emptyTitles = ["Add an Account", "Welcome Back"]
+        let emptyTitle = "Add an Account"
         func render(_ tab: DashboardTab) -> (window: NSWindow, host: NSView) {
             let popover = PopoverState()
             popover.dashboardTab = tab
@@ -94,12 +96,12 @@ final class DashboardContentTests: QuietWindowTestCase {
         let models = render(.models)
         try await waitUntil { staticTexts(in: models.host).contains("No usage in this period") }
         XCTAssertTrue(staticTexts(in: models.host).contains("0 / day"), "\(staticTexts(in: models.host))")
-        XCTAssertFalse(staticTexts(in: models.host).contains(where: emptyTitles.contains))
+        XCTAssertFalse(staticTexts(in: models.host).contains(emptyTitle))
         models.window.close()
 
         let sessions = render(.sessions)
         try await waitUntil { staticTexts(in: sessions.host).contains("No sessions on this Mac yet.") }
-        XCTAssertFalse(staticTexts(in: sessions.host).contains(where: emptyTitles.contains))
+        XCTAssertFalse(staticTexts(in: sessions.host).contains(emptyTitle))
         sessions.window.close()
 
         let usage = render(.usage)
@@ -107,7 +109,7 @@ final class DashboardContentTests: QuietWindowTestCase {
         try await waitUntil { staticTexts(in: usage.host).contains(CostMetric.cost.emptyMessage) }
         let texts = staticTexts(in: usage.host)
         let cost = try XCTUnwrap(texts.firstIndex(of: CostMetric.cost.emptyMessage), "\(texts)")
-        let empty = try XCTUnwrap(texts.firstIndex(where: emptyTitles.contains), "\(texts)")
+        let empty = try XCTUnwrap(texts.firstIndex(of: emptyTitle), "\(texts)")
         XCTAssertLessThan(cost, empty, "the Cost card sits above the empty state: \(texts)")
     }
 
@@ -120,12 +122,12 @@ final class DashboardContentTests: QuietWindowTestCase {
         popover.dashboardTab = .usage
         let view = DashboardContentView(reorderSpaceName: "reorder", reorderLift: .constant(nil), scrollPosition: .constant(ScrollPosition(edge: .top)))
             .defaultAppStorage(defaults)
-            .environment(LayoutStore(registry: WidgetRegistry(providers: [], descriptors: []), defaults: defaults))
+            .environment(LayoutStore(registry: CardRegistry(cards: [], descriptors: []), defaults: defaults))
             .environment(popover)
             .environment(UsageHistoryStore(collector: EmptyUsageCollector()))
         let (window, host) = show(view, in: .titled, size: CGSize(width: PanelMetrics.width, height: 600))
         defer { window.close() }
-        try await waitUntil { staticTexts(in: host).contains(where: ["Add an Account", "Welcome Back"].contains) }
+        try await waitUntil { staticTexts(in: host).contains("Add an Account") }
         XCTAssertFalse(staticTexts(in: host).contains(CostMetric.cost.emptyMessage))
     }
 
@@ -138,17 +140,17 @@ final class DashboardContentTests: QuietWindowTestCase {
 
     /// A skeleton takes the space of the rows that replace it, so nothing around it moves when a reading lands.
     func testSkeletonRowsAreTheHeightOfTheRowsThatReplaceThem() {
-        let chatGPT = Provider(id: "codex@1", kind: .codex, accountLabel: "robin@example.com")
+        let chatGPT = AccountCard(id: "codex@1", kind: .codex, accountLabel: "robin@example.com")
         func height(_ view: some View, width: CGFloat) -> CGFloat {
             NSHostingView(rootView: view.frame(width: width).environment(\.colorScheme, .light)).fittingSize.height
         }
         let lines = ["Session", "Weekly"].map { title in
-            let data = WidgetData(title: title, kind: .percent, used: 40, limit: 100)
-            return DashboardLine(descriptor: WidgetDescriptor(provider: chatGPT, key: title, metricLabel: title, sample: data), data: data)
+            let data = MetricReading(title: title, kind: .percent, used: 40, limit: 100)
+            return DashboardLine(descriptor: MetricDescriptor(card: chatGPT, key: title, metricLabel: title, sample: data), data: data)
         }
         let rowWidth = PanelMetrics.width - 2 * PanelMetrics.margin - 2 * DashboardGrid.cardPadding
-        let waiting = DashboardAccountRows(account: DashboardAccount(provider: chatGPT, lines: [], waitingMetricIDs: lines.map(\.id)))
-        let read = DashboardAccountRows(account: DashboardAccount(provider: chatGPT, lines: lines))
+        let waiting = DashboardAccountRows(account: DashboardAccount(card: chatGPT, lines: [], waitingMetricIDs: lines.map(\.id)))
+        let read = DashboardAccountRows(account: DashboardAccount(card: chatGPT, lines: lines))
         XCTAssertEqual(height(waiting, width: rowWidth), height(read, width: rowWidth))
         XCTAssertGreaterThan(height(waiting, width: rowWidth), 2 * DashboardGrid.rowHeight - 1)
     }

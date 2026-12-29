@@ -1,7 +1,7 @@
 import CrossBarSeats
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarCLI
-@testable import CrossBarKit
 
 @MainActor
 final class AccountsCommandTests: XCTestCase {
@@ -32,18 +32,20 @@ final class AccountsCommandTests: XCTestCase {
     }
 
     func testParsesItsArguments() throws {
-        XCTAssertEqual(try CLIArguments.parse(["accounts"]), CLIArguments(accounts: true))
-        XCTAssertEqual(try CLIArguments.parse(["accounts", "--json"]), CLIArguments(json: true, accounts: true))
+        XCTAssertEqual(try CLICommand.parse(["accounts"]), .accounts(json: false))
+        XCTAssertEqual(try CLICommand.parse(["accounts", "--json"]), .accounts(json: true))
         XCTAssertEqual(
-            try CLIArguments.parse(["accounts", "use", "claudeApp", "Claude@AAAA1111"]),
-            CLIArguments(providerID: "claude@aaaa1111", accounts: true, app: "claudeApp"))
-        XCTAssertTrue(try CLIArguments.parse(["accounts", "use", "codex", "codex@a", "--yes"]).endsSessions)
-        XCTAssertTrue(try CLIArguments.parse(["accounts", "use", "--help"]).showHelp)
+            try CLICommand.parse(["accounts", "use", "claudeApp", "Claude@AAAA1111"]),
+            .useAccount(app: "claudeApp", account: "claude@aaaa1111", endsSessions: false))
+        XCTAssertEqual(
+            try CLICommand.parse(["accounts", "use", "codex", "codex@a", "--yes"]),
+            .useAccount(app: "codex", account: "codex@a", endsSessions: true))
+        XCTAssertEqual(try CLICommand.parse(["accounts", "use", "--help"]), .help)
         for arguments in [
             ["accounts", "claude"], ["accounts", "--yes"], ["accounts", "use"], ["accounts", "use", "codex"],
             ["accounts", "use", "codex", "a", "b"], ["accounts", "use", "codex", "a", "--json"], ["accounts", "--force"]
         ] {
-            XCTAssertThrowsError(try CLIArguments.parse(arguments), "\(arguments)")
+            XCTAssertThrowsError(try CLICommand.parse(arguments), "\(arguments)")
         }
     }
 

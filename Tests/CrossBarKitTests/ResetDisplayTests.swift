@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class ResetDisplayTests: XCTestCase {
@@ -34,7 +35,7 @@ final class ResetDisplayTests: XCTestCase {
 
     func testFreshSessionWindowReadsNotStartedAndSuppressesPacing() {
         let period: TimeInterval = 5 * 3600
-        var data = WidgetData(title: "Session", kind: .percent, used: 0, limit: 100)
+        var data = MetricReading(title: "Session", kind: .percent, used: 0, limit: 100)
         data.sessionStartSignal = .zeroUsage
         data.periodDurationMs = Int(period * 1000)
         data.resetsAt = now.addingTimeInterval(period / 2)
@@ -50,7 +51,7 @@ final class ResetDisplayTests: XCTestCase {
         // Claude reports utilization in whole percents, so an in-flight session under 1% reads
         // used == 0 — but its reset date exists precisely because the window started. The row must show
         // the normal countdown, never "not started".
-        var data = WidgetData(title: "Session", kind: .percent, used: 0, limit: 100)
+        var data = MetricReading(title: "Session", kind: .percent, used: 0, limit: 100)
         data.sessionStartSignal = .missingResetDate
         data.periodDurationMs = 5 * 3600 * 1000
         data.resetsAt = now.addingTimeInterval(2 * 3600)
@@ -65,7 +66,7 @@ final class ResetDisplayTests: XCTestCase {
 
     func testNonSessionWindowNeverReadsNotStarted() {
         let period: TimeInterval = 7 * 24 * 3600
-        var data = WidgetData(title: "Weekly", kind: .percent, used: 0, limit: 100)
+        var data = MetricReading(title: "Weekly", kind: .percent, used: 0, limit: 100)
         data.periodDurationMs = Int(period * 1000)
         data.resetsAt = now.addingTimeInterval(period / 2)
 
@@ -74,14 +75,14 @@ final class ResetDisplayTests: XCTestCase {
     }
 
     func testALimitResettingMonthsOutCountsDownInMonthsAndDays() {
-        var data = WidgetData(title: "Monthly", kind: .percent, used: 10, limit: 100)
+        var data = MetricReading(title: "Monthly", kind: .percent, used: 10, limit: 100)
         data.resetsAt = Calendar.current.date(byAdding: .month, value: 2, to: now)
 
         XCTAssertEqual(data.compactResetText(now: now), "2mo")
     }
 
     func testACapWithoutAResetDateHasNoResetUnderEitherClockSetting() {
-        var data = WidgetData(title: "Credits", kind: .dollars, used: 12, limit: 20)
+        var data = MetricReading(title: "Credits", kind: .dollars, used: 12, limit: 20)
         for mode in [ResetDisplayMode.relative, .absolute] {
             data.resetDisplayMode = mode
             XCTAssertNil(data.compactResetText(now: now))
@@ -91,10 +92,10 @@ final class ResetDisplayTests: XCTestCase {
     @MainActor
     func testResetsRowIsWiredOnlyOnClaudeCodexAndZAIAccounts() {
         let runtimes = ProviderKind.allCases.map {
-            AccountProviderRuntime(account: Account(kind: $0, label: "Work"), vault: InMemoryCredentialVault())
+            AccountRuntime(account: Account(kind: $0, label: "Work"), vault: InMemoryCredentialVault())
         }
         let resetsRows = runtimes.flatMap { runtime in
-            runtime.widgetDescriptors.filter { $0.sample.showsResetExpiries }
+            runtime.metricDescriptors.filter { $0.sample.showsResetExpiries }
         }
 
         XCTAssertEqual(resetsRows.map(\.id), runtimes.filter { [.claude, .codex, .zai].contains($0.account.kind) }
@@ -106,7 +107,7 @@ final class ResetDisplayTests: XCTestCase {
         let entries = RateLimitResetsDetail.entries(
             from: [
                 (now.addingTimeInterval(12 * 24 * 3600 + 18 * 3600), nil),
-                (now.addingTimeInterval(WidgetData.expiryCriticalWindow - 3600), nil)
+                (now.addingTimeInterval(MetricReading.expiryCriticalWindow - 3600), nil)
             ],
             now: now
         )

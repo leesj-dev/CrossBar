@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -17,12 +18,12 @@ final class AmpProviderTests: XCTestCase {
     private func runtime(
         _ tokens: OAuthTokens = OAuthTokens(accessToken: "amp-access"),
         answer: @escaping @Sendable (HTTPRequest) -> HTTPResponse
-    ) throws -> (AccountProviderRuntime, InMemoryCredentialVault, RoutingHTTPClient, Account) {
+    ) throws -> (AccountRuntime, InMemoryCredentialVault, RoutingHTTPClient, Account) {
         let account = Account(kind: .amp, label: "amp@example.com")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(tokens), for: account.id)
         let http = RoutingHTTPClient { answer($0) }
-        return (AccountProviderRuntime(account: account, vault: vault, http: http, now: { Self.now }), vault, http, account)
+        return (AccountRuntime(account: account, vault: vault, http: http, now: { Self.now }), vault, http, account)
     }
 
     func testATierAccountShowsAgentUsageOrbHoursAndCreditsAsAmpReportsThem() async throws {
@@ -43,7 +44,7 @@ final class AmpProviderTests: XCTestCase {
         XCTAssertEqual(request.url, AmpUsageClient.balanceURL)
         XCTAssertEqual(request.headers["Authorization"], "Bearer amp-access")
         XCTAssertEqual(request.body.map { String(decoding: $0, as: UTF8.self) }, #"{"method":"userDisplayBalanceInfo","params":{}}"#)
-        XCTAssertEqual(runtime.widgetDescriptors.map(\.key), ["agent", "orbHours", "free", "credits"])
+        XCTAssertEqual(runtime.metricDescriptors.map(\.key), ["agent", "orbHours", "free", "credits"])
     }
 
     func testAFreeAccountShowsItsDailyAllowanceAndAnEmptyCreditBalance() async throws {

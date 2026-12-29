@@ -43,6 +43,91 @@ final class ListSyncTests: XCTestCase {
         }
     }
 
+    func test_listChangedAfterTrashCopySurvivesReplacement() throws {
+        let target = dir(keyB).appendingPathComponent("scheduled-tasks.json")
+        let original = Data(#"{"scheduledTasks":[]}"#.utf8)
+        let changed = Data(#"{"scheduledTasks":[{"id":"new"}]}"#.utf8)
+        try original.write(to: target)
+        var read = stat()
+        XCTAssertEqual(lstat(target.path, &read), 0)
+        try changed.write(to: target)
+        let written = try ListSync.writePrivateFile(original, to: target, staging: paths.stagingDir,
+                                                    replacing: SessionScanCache.Signature(read))
+        XCTAssertFalse(written)
+        XCTAssertFalse(try ListSync.writePrivateFile(original, to: target, staging: paths.stagingDir, replacing: nil))
+        XCTAssertEqual(try Data(contentsOf: target), changed)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: paths.stagingDir.path), [])
+    }
+
+    func test_unknownArraysAreLeftAloneOnFirstAndLaterPasses() throws {
+        let file = dir(keyB).appendingPathComponent("scheduled-tasks.json")
+        try write(keyA, [["id": "t"]])
+        let unknown = Data(#"{"renamed":[]}"#.utf8)
+        try unknown.write(to: file)
+        try pass()
+        XCTAssertEqual(try Data(contentsOf: file), unknown)
+        try write(keyB, [["id": "t"]])
+        try pass()
+        try Data("{}".utf8).write(to: file)
+        try pass()
+        XCTAssertNotNil(try tasks(keyA)["t"])
+        XCTAssertEqual(try Data(contentsOf: file), Data("{}".utf8))
+    }
+
+    func test_aFileWithAnItemInAnotherArrayIsLeftAlone() throws {
+        func file(_ key: String) -> URL { dir(key).appendingPathComponent("backlog/tasks.json") }
+        for key in [keyA, keyB] {
+            try fm.createDirectory(at: file(key).deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        // Written by the rule known here, the item would move to the other array.
+        let moved = Data(#"{"version":1,"items":[{"id":"x","host":"h"}],"hostItems":[]}"#.utf8)
+        try moved.write(to: file(keyA))
+        try Data(#"{"version":1,"items":[{"id":"a"}],"hostItems":[]}"#.utf8).write(to: file(keyB))
+        try pass()
+        XCTAssertEqual(try Data(contentsOf: file(keyA)), moved)
+    }
+
+    func test_missingArrayDeletesNothingElsewhere() throws {
+        func file(_ key: String) -> URL { dir(key).appendingPathComponent("backlog/tasks.json") }
+        let full = Data(#"{"version":1,"items":[{"id":"a"}],"hostItems":[{"id":"x","host":"h"}]}"#.utf8)
+        for key in [keyA, keyB] {
+            try fm.createDirectory(at: file(key).deletingLastPathComponent(), withIntermediateDirectories: true)
+            try full.write(to: file(key))
+        }
+        try pass()
+        try Data(#"{"version":1,"items":[]}"#.utf8).write(to: file(keyA))
+        try pass()
+        for key in [keyA, keyB] {
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file(key))) as? [String: Any])
+            XCTAssertEqual((root["hostItems"] as? [[String: Any]])?.compactMap { $0["id"] as? String }, ["x"])
+            XCTAssertEqual((root["items"] as? [Any])?.count, 0)
+        }
+    }
+
+    func test_newFolderGetsTasksButNoEmptyFileIsCreated() throws {
+        try fm.removeItem(at: dir(keyB))
+        try pass()
+        XCTAssertFalse(fm.fileExists(atPath: dir(keyA).appendingPathComponent("scheduled-tasks.json").path))
+        try write(keyA, [["id": "t"]])
+        try pass()
+        try fm.createDirectory(at: dir(keyB), withIntermediateDirectories: true)
+        try pass()
+        XCTAssertNotNil(try tasks(keyB)["t"])
+        XCTAssertNotNil(try tasks(keyA)["t"])
+    }
+
+    func test_missingListIsRefilledEvenWhenAllCopiesDisappear() throws {
+        try write(keyA, [["id": "t"]])
+        try pass()
+        try fm.removeItem(at: dir(keyB).appendingPathComponent("scheduled-tasks.json"))
+        try pass()
+        XCTAssertNotNil(try tasks(keyA)["t"])
+        XCTAssertNotNil(try tasks(keyB)["t"])
+        for key in [keyA, keyB] { try fm.removeItem(at: dir(key).appendingPathComponent("scheduled-tasks.json")) }
+        try pass()
+        for key in [keyA, keyB] { XCTAssertNotNil(try tasks(key)["t"]) }
+    }
+
     func test_aTaskReachesTheOtherAccountWithItsLatestRun() throws {
         try write(keyA, [["id": "t", "enabled": true, "lastScheduledFor": "2026-12-02T00:00:00.000Z"]])
         try pass()

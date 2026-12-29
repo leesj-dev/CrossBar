@@ -2,6 +2,7 @@ import AppKit
 import CrossBarSeats
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// Made-up accounts and apps for the Accounts and Usage tabs. Nothing here reaches a network, a Keychain,
@@ -32,11 +33,17 @@ struct AccountsFixture {
     ) async throws -> AccountsFixture {
         let defaults = testCase.isolatedDefaults()
         defaults.set(false, forKey: CostSetting.visibleKey)
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let store = AccountStore.forTesting(defaults: defaults)
         for entry in entries {
-            store.add(kind: entry.kind, label: entry.label, credential: entry.kind == .antigravity
-                ? .antigravity(AntigravityProfile(id: UUID(), email: entry.identity))
-                : .oauth(OAuthTokens(accessToken: "token", extras: [OAuthTokens.identityKey: entry.identity])))
+            guard entry.kind != .antigravity else {
+                await store.added(
+                    kind: entry.kind, label: entry.label, credential: .antigravity(AntigravityProfile(id: UUID(), email: entry.identity)))
+                continue
+            }
+            // An older CrossBar can have saved one account twice, which `add` refuses, so the identity comes after it.
+            let account = await store.added(kind: entry.kind, label: entry.label, credential: .oauth(OAuthTokens(accessToken: "token")))
+            try store.credentialVault.save(
+                .oauth(OAuthTokens(accessToken: "token", extras: [OAuthTokens.identityKey: entry.identity])), for: account.id)
         }
         let home = TemporaryHome()
         testCase.addTeardownBlock { withExtendedLifetime(home) {} }
@@ -44,29 +51,27 @@ struct AccountsFixture {
             adapters: seats, browser: browser, lockFile: home.url.appendingPathComponent("SignIns/.lock"), lockWait: .milliseconds(200))
         let container = AppContainer.forTesting(
             accounts: store, defaults: defaults, usageHistory: usageHistory, seats: controller, link: link?(defaults), sessionList: sessionList
-        ) { accounts, _ in
-            accounts.map { account in
-                let provider = AccountProviderRuntime.provider(for: account)
-                let descriptors = AccountProviderRuntime.widgetDescriptors(for: account)
-                let entry = entries.first { $0.kind == account.kind && $0.label == account.label }
-                guard let used = entry?.used else {
-                    return StubRuntime(provider: provider, descriptors: descriptors,
-                                       failure: RefreshFailure(message: entry?.problem ?? "No reading.", kind: .refused))
-                }
-                let keys = account.kind == .antigravity ? ["geminiPro", "geminiWeekly"] : ["session", "weekly"]
-                let windows = [entry?.windows?.0, entry?.windows?.1]
-                let lines = zip(keys, zip([used.0, used.1], windows)).compactMap { key, reading in
-                    descriptors.first { $0.key == key }.map {
-                        MetricLine.percent(
-                            $0.metricLabel, reading.0, resetsAt: Date().addingTimeInterval(key == keys[0] ? 7_500 : 300_000),
-                            periodMs: reading.1.map { $0 * 1_000 })
-                    }
-                }
-                let snapshot = ProviderSnapshot(provider: provider, plan: entry?.plan, lines: lines, notice: entry?.problem)
-                return StubRuntime(provider: provider, descriptors: descriptors, snapshot: snapshot)
+        ) { account in
+            let card = AccountCard(account: account)
+            let descriptors = account.metricDescriptors
+            let entry = entries.first { $0.kind == account.kind && $0.label == account.label }
+            guard let used = entry?.used else {
+                return StubRuntime(card: card, descriptors: descriptors,
+                                   failure: RefreshFailure(message: entry?.problem ?? "No reading.", kind: .refused))
             }
+            let keys = account.kind == .antigravity ? ["geminiPro", "geminiWeekly"] : ["session", "weekly"]
+            let windows = [entry?.windows?.0, entry?.windows?.1]
+            let lines = zip(keys, zip([used.0, used.1], windows)).compactMap { key, reading in
+                descriptors.first { $0.key == key }.map {
+                    MetricLine.percent(
+                        $0.metricLabel, reading.0, resetsAt: Date().addingTimeInterval(key == keys[0] ? 7_500 : 300_000),
+                        periodMs: reading.1.map { $0 * 1_000 })
+                }
+            }
+            let snapshot = AccountSnapshot(card: card, plan: entry?.plan, lines: lines, notice: entry?.problem)
+            return StubRuntime(card: card, descriptors: descriptors, snapshot: snapshot)
         }
-        for id in store.accounts.map(\.cardID) { _ = await container.dataStore.refresh(providerID: id, force: true) }
+        for id in store.accounts.map(\.cardID) { _ = await container.limitsStore.refresh(cardID: id, force: true) }
         await container.accountKeys.update(store.accounts, vault: store.credentialVault, identities: [:])
         XCTAssertEqual(container.accountKeys.keys.count, entries.count)
         await container.seats.refreshPlans()

@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// Grok's credits config is proto-JSON, so a zero-valued field is omitted rather than written; the

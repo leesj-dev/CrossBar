@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/svelte";
+import type { ComponentProps } from "svelte";
 import { describe, expect, it } from "vitest";
 import type { LimitsAccount } from "./api.js";
 import { buildProviders } from "./limits.js";
@@ -6,6 +7,17 @@ import LimitsCard from "./LimitsCard.svelte";
 
 const NOW = Date.parse("2026-12-11T00:00:00Z");
 const iso = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
+
+/** The card as the page shows it, with a history that never arrives. */
+const show = (
+  props: Pick<ComponentProps<typeof LimitsCard>, "provider"> &
+    Partial<ComponentProps<typeof LimitsCard>>,
+) =>
+  render(LimitsCard, {
+    timezone: "UTC",
+    loadHistory: () => new Promise<never>(() => {}),
+    ...props,
+  });
 
 function account(
   id: string,
@@ -65,7 +77,7 @@ describe("LimitsCard", () => {
   ]);
 
   it("shows the provider by its product name with each account and plan", () => {
-    render(LimitsCard, { provider: chatgpt });
+    show({ provider: chatgpt });
     const card = screen.getByRole("region", { name: "ChatGPT limits" });
     expect(within(card).getByRole("heading", { name: "ChatGPT" })).toBeTruthy();
     expect(within(card).getByText("Personal")).toBeTruthy();
@@ -75,13 +87,13 @@ describe("LimitsCard", () => {
   });
 
   it("keeps the reported order of the accounts", () => {
-    render(LimitsCard, { provider: chatgpt });
+    show({ provider: chatgpt });
     const names = screen.getAllByText(/^(Personal|Business work)$/).map((el) => el.textContent);
     expect(names).toEqual(["Personal", "Business work"]);
   });
 
   it("draws percent, reset time, today's change and the balance of each row", () => {
-    render(LimitsCard, { provider: chatgpt });
+    show({ provider: chatgpt });
     expect(screen.getByText("92%")).toBeTruthy();
     expect(screen.getByText("12%")).toBeTruthy();
     expect(screen.getByText("+21% today")).toBeTruthy();
@@ -91,7 +103,7 @@ describe("LimitsCard", () => {
   });
 
   it("colors a row's filled ticks by severity", () => {
-    const { container } = render(LimitsCard, { provider: chatgpt });
+    const { container } = show({ provider: chatgpt });
     const bars = [...container.querySelectorAll<HTMLElement>(".bar")];
     // Rows in order: personal session 12%, weekly 92%, work session 4%.
     expect(bars[0]!.style.getPropertyValue("--tick-color")).toBe("var(--am-tick-on)");
@@ -99,7 +111,7 @@ describe("LimitsCard", () => {
   });
 
   it("fills 28 of 30 ticks for 92% and marks how far the window has run", () => {
-    const { container } = render(LimitsCard, { provider: chatgpt });
+    const { container } = show({ provider: chatgpt });
     const weeklyBar = container.querySelectorAll<HTMLElement>(".bar")[1]!;
     expect(weeklyBar.querySelectorAll(".tick")).toHaveLength(30);
     expect(weeklyBar.querySelectorAll(".tick.on")).toHaveLength(28);
@@ -109,7 +121,7 @@ describe("LimitsCard", () => {
   });
 
   it("shows what is left, with severity still judged by what is used", () => {
-    const { container } = render(LimitsCard, { provider: chatgpt, view: "left" });
+    const { container } = show({ provider: chatgpt, view: "left" });
     expect(screen.getByText("8%")).toBeTruthy();
     expect(screen.getByText("−21% today")).toBeTruthy();
     const weeklyBar = container.querySelectorAll<HTMLElement>(".bar")[1]!;
@@ -126,7 +138,7 @@ describe("LimitsCard", () => {
     ]);
 
     it("draws no pace marker, countdown or plan badge instead of zeros", () => {
-      const { container } = render(LimitsCard, { provider: sparse });
+      const { container } = show({ provider: sparse });
       const sessionBar = container.querySelectorAll<HTMLElement>(".bar")[0]!;
       expect(sessionBar.querySelector(".pace")).toBeNull();
       const sessionRow = sessionBar.parentElement!;
@@ -141,7 +153,7 @@ describe("LimitsCard", () => {
     const stale = cardFor([
       account("claude:a", "Old", { weekly: weekly(47, 12) }, { stale: true }),
     ]);
-    const { container } = render(LimitsCard, { provider: stale });
+    const { container } = show({ provider: stale });
     expect(screen.getByText("stale")).toBeTruthy();
     expect(container.querySelector(".today")).toBeNull();
     const bar = container.querySelector<HTMLElement>(".bar")!;
@@ -157,12 +169,12 @@ describe("LimitsCard", () => {
     ]);
 
     it("has no refresh button of its own", () => {
-      render(LimitsCard, { provider: antigravity, refreshing: true });
+      show({ provider: antigravity, refreshing: true });
       expect(screen.queryByRole("button", { name: /refresh/i })).toBeNull();
     });
 
     it("keeps the stored readings and says an update is running", () => {
-      const { container } = render(LimitsCard, { provider: antigravity, refreshing: true });
+      const { container } = show({ provider: antigravity, refreshing: true });
       expect(screen.getByText("Updating")).toBeTruthy();
       const rows = [...container.querySelectorAll(".row")];
       expect(rows).toHaveLength(2);
@@ -173,13 +185,13 @@ describe("LimitsCard", () => {
     });
 
     it("shows no status while idle", () => {
-      render(LimitsCard, { provider: chatgpt });
+      show({ provider: chatgpt });
       expect(screen.queryByText("Updating")).toBeNull();
     });
   });
 
   it("says why an account has no new readings", () => {
-    render(LimitsCard, {
+    show({
       provider: cardFor([
         account("claude:a", "Work", {}, { problem: "Sign in again to read usage." }),
       ]),
@@ -195,12 +207,12 @@ describe("LimitsCard", () => {
       screen.queryAllByRole("img", { name: "Used by Claude Desktop and Claude CLI" });
 
     it("is marked where the provider has several", () => {
-      render(LimitsCard, { provider: cardFor([work, home]), usedBy });
+      show({ provider: cardFor([work, home]), usedBy });
       expect(marks()).toHaveLength(1);
     });
 
     it("isn't marked where it is the only one", () => {
-      render(LimitsCard, { provider: cardFor([work]), usedBy });
+      show({ provider: cardFor([work]), usedBy });
       expect(marks()).toHaveLength(0);
     });
   });

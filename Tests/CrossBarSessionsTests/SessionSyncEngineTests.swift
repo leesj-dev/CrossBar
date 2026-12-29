@@ -47,6 +47,118 @@ final class SessionSyncEngineTests: XCTestCase {
             .write(to: paths.localStorage!.appendingPathComponent("000001.log"))
     }
 
+    func test_listOnlyChangeTakesBackupBeforeWriting() async throws {
+        let name = "scheduled-tasks.json"
+        try Data(#"{"scheduledTasks":[{"id":"t"}]}"#.utf8).write(to: makeFolder(keyA).appendingPathComponent(name))
+        let empty = Data(#"{"scheduledTasks":[]}"#.utf8)
+        try empty.write(to: makeFolder(keyB).appendingPathComponent(name))
+        let result = await engine().runPass()
+        XCTAssertEqual(result.changed, 1)
+        let stamp = try XCTUnwrap(result.backup)
+        XCTAssertEqual(try SyncState.load(paths).firstBackup, stamp)
+        let backup = paths.backupsDir.appendingPathComponent(stamp).appendingPathComponent(keyB).appendingPathComponent(name)
+        XCTAssertEqual(try Data(contentsOf: backup), empty)
+    }
+
+    func test_backupFailureStopsListCreation() async throws {
+        let path = "backlog/tasks.json"
+        let source = try makeFolder(keyA).appendingPathComponent(path)
+        try fm.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"version":1,"items":[{"id":"t"}]}"#.utf8).write(to: source)
+        try makeFolder(keyB)
+        try fm.createDirectory(at: paths.stateDir, withIntermediateDirectories: true)
+        try Data().write(to: paths.backupsDir)
+        let result = await engine().runPass()
+        XCTAssertNotNil(result.abort)
+        XCTAssertFalse(fm.fileExists(atPath: dir(keyB).appendingPathComponent(path).path))
+        XCTAssertFalse(fm.fileExists(atPath: paths.stateFile.path))
+    }
+
+    /// Equal times make the first folder the winner, so its own rewrite comes before the others are read from it.
+    func test_rewritingTheWinnerDoesNotSkipTheOtherFolders() async throws {
+        let time = Date(timeIntervalSince1970: 1_700_000_000)
+        try write(keyA, sid(1))
+        try write(keyB, sid(1), archived: true)
+        for key in [keyA, keyB] { try fm.setAttributes([.modificationDate: time], ofItemAtPath: file(key, sid(1)).path) }
+        try makeFolder(keyC)
+        let result = await engine().runPass()
+        XCTAssertEqual(result.notes, [])
+        XCTAssertEqual(try isArchived(keyA, sid(1)), true)
+        XCTAssertEqual(try isArchived(keyC, sid(1)), true)
+    }
+
+    func test_archiveListLeavesOutWhatCouldNotBeWritten() throws {
+        try write(keyA, sid(1), archived: true)
+        try write(keyA, sid(2), archived: true)
+        try write(keyB, sid(2))
+        let list = dir(keyB).appendingPathComponent(SessionScanner.hintFile)
+        try Data(#"{"v":1,"archived":[]}"#.utf8).write(to: list)
+        let scan = try SessionScanner.scan(root: paths.sessionsRoot)
+        // Claude rewrites one record and creates the other between the scan and the writes.
+        try write(keyB, sid(1))
+        try write(keyB, sid(2), title: "changed by Claude")
+        let results = SyncApplier.apply([
+            .create(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch()),
+            .overwrite(folder: keyB, id: sid(2), from: keyA, patch: RecordPatch()),
+            .hint(folder: keyB, ids: [sid(1), sid(2)])
+        ], scan: scan, paths: paths, stamp: "s")
+        XCTAssertEqual(results.skipped.map(\.reason), ["appeared-since-scan", "changed-since-scan"])
+        XCTAssertEqual(SessionScanner.readHint(dir(keyB)).ids, [])
+    }
+
+    func test_stateOfANewerVersionIsLeftAloneAndNothingIsSynced() async throws {
+        try write(keyA, sid(1))
+        try makeFolder(keyB)
+        try fm.createDirectory(at: paths.stateDir, withIntermediateDirectories: true)
+        for state in [#"{"version":2,"known":{},"future":true}"#, #"{"version":2,"known":["another shape"]}"#] {
+            try Data(state.utf8).write(to: paths.stateFile)
+            let result = await engine().runPass()
+            XCTAssertNotNil(result.abort)
+            XCTAssertTrue(result.needsUpdate)
+            XCTAssertEqual(try? String(contentsOf: paths.stateFile, encoding: .utf8), state)
+            XCTAssertFalse(has(keyB, sid(1)))
+        }
+    }
+
+    func test_claudeStartedDuringBackupProtectsTheOpenFolder() async throws {
+        try write(keyA, sid(1), title: "new", activity: 200)
+        try write(keyB, sid(1), title: "old", activity: 100)
+        try writeLog(acctB, orgB)
+        let backups = paths.backupsDir
+        let e = SessionSyncEngine(paths: paths, isClaudeRunning: { FileManager.default.fileExists(atPath: backups.path) })
+        let result = await e.runPass()
+        XCTAssertTrue(result.running)
+        XCTAssertEqual(result.deferred, 1)
+        XCTAssertEqual(try title(keyB, sid(1)), "old")
+    }
+
+    func test_claudeStartedDuringALaterPassProtectsTheOpenFolder() async throws {
+        try write(keyA, sid(1), title: "old", activity: 100)
+        try makeFolder(keyB)
+        try writeLog(acctB, orgB)
+        let calls = Counter()
+        let e = SessionSyncEngine(paths: paths, isClaudeRunning: { calls.next() > 3 })
+        let first = await e.runPass()
+        XCTAssertNotNil(first.backup)
+        try write(keyA, sid(1), title: "new", activity: 200)
+        let second = await e.runPass()
+        XCTAssertTrue(second.running)
+        XCTAssertEqual(second.deferred, 1)
+        XCTAssertEqual(try title(keyB, sid(1)), "old")
+    }
+
+    func test_archiveListChangedSinceTheScanIsKept() throws {
+        let list = try makeFolder(keyA).appendingPathComponent(SessionScanner.hintFile)
+        try Data(#"{"v":1,"archived":[]}"#.utf8).write(to: list)
+        let folder = try XCTUnwrap(SessionScanner.scan(root: paths.sessionsRoot).folders.first)
+        let changed = Data(#"{"v":2,"archived":{}}"#.utf8)
+        let reason = try SyncApplier.applyOne(
+            .hint(folder: keyA, ids: [sid(1)]), byKey: [keyA: folder], paths: paths, stamp: "s",
+            afterStaging: { try changed.write(to: list) })
+        XCTAssertEqual(reason, "changed-since-scan")
+        XCTAssertEqual(try Data(contentsOf: list), changed)
+    }
+
     func test_aCompletedMarkOutlivesClaudeForgettingIt() async throws {
         try write(keyA, sid(1), extra: ["postTurnSummary": waiting])
         try write(keyB, sid(1), extra: ["postTurnSummary": waiting])
@@ -65,6 +177,21 @@ final class SessionSyncEngineTests: XCTestCase {
         _ = await engine.runPass()
         XCTAssertEqual(try category(keyA, sid(1)), "completed")
         XCTAssertEqual(try SyncState.load(paths).acknowledged, [sid(1): 1000])
+    }
+
+    func test_anArchiveAndACompletedMarkAreWrittenTogetherAndOnce() async throws {
+        try write(keyA, sid(1), archived: true, extra: ["postTurnSummary": waiting])
+        try write(keyB, sid(1), extra: ["postTurnSummary": waiting])
+        try store([sid(1): 1000])
+        let engine = SessionSyncEngine(paths: paths, isClaudeRunning: { false })
+        _ = await engine.runPass()
+        for key in [keyA, keyB] {
+            XCTAssertEqual(try object(key, sid(1))["isArchived"] as? Bool, true)
+            XCTAssertEqual(try category(key, sid(1)), "completed")
+        }
+        let second = await engine.runPass()
+        XCTAssertEqual(second.changed, 0)
+        XCTAssertEqual(second.notes, [])
     }
 
     func test_aMarkDoesNotCoverWorkThatCameAfterIt() async throws {
@@ -169,6 +296,12 @@ final class SessionSyncEngineTests: XCTestCase {
         // Each pass gets its own instant, so stamps never collide.
         let clock = Clock(startMs)
         return SessionSyncEngine(paths: paths, isClaudeRunning: { running }, now: { clock.next() })
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func next() -> Int { lock.withLock { count += 1; return count } }
     }
 
     private final class Clock: @unchecked Sendable {
@@ -312,14 +445,14 @@ final class SessionSyncEngineTests: XCTestCase {
         XCTAssertEqual(held.held, [keyA: ids])
         XCTAssertTrue(ids.allSatisfy { has(keyB, $0) })
         XCTAssertFalse(ids.contains { has(keyA, $0) })
-        _ = await e.runPass(heldResolution: .restore)
+        _ = await e.runPass(heldResolution: .restore(held.held))
         XCTAssertTrue(ids.allSatisfy { has(keyA, $0) })
         XCTAssertEqual(try SyncState.load(paths).held, [:])
 
         // Same disappearance again, resolved the other way.
         for id in ids { try fm.removeItem(at: file(keyA, id)) }
-        _ = await e.runPass()
-        _ = await e.runPass(heldResolution: .delete)
+        let again = await e.runPass()
+        _ = await e.runPass(heldResolution: .delete(again.held, askedAt: Date().timeIntervalSince1970 * 1000))
         XCTAssertFalse(ids.contains { has(keyB, $0) })
         XCTAssertEqual(listAll(paths.trashDir).count, 6)
     }
@@ -366,12 +499,27 @@ final class SessionSyncEngineTests: XCTestCase {
         XCTAssertTrue(has(keyB, sid(1)))
     }
 
+    func test_overwriteSkippedWhenTargetChangedDuringStaging() throws {
+        try write(keyA, sid(1), title: "winner", activity: 200)
+        try write(keyB, sid(1), title: "old", activity: 100, mtime: 1_000_000)
+        let scan = try SessionScanner.scan(root: paths.sessionsRoot)
+        let folders = Dictionary(uniqueKeysWithValues: scan.folders.map { ($0.key, $0) })
+        let action = SyncAction.overwrite(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch())
+        let reason = try SyncApplier.applyOne(action, byKey: folders, paths: paths, stamp: "test") {
+            XCTAssertEqual(listAll(paths.stagingDir).count, 1)
+            try write(keyB, sid(1), title: "app", activity: 300, mtime: 2_000_000)
+        }
+        XCTAssertEqual(reason, "changed-since-scan")
+        XCTAssertEqual(try title(keyB, sid(1)), "app")
+        XCTAssertEqual(listAll(paths.stagingDir), [])
+    }
+
     func test_overwriteSkippedWhenTargetChangedAfterScan() throws {
         try write(keyA, sid(1), title: "winner", activity: 200)
         try write(keyB, sid(1), title: "old", activity: 100, mtime: 1_000_000)
         let scan = try SessionScanner.scan(root: paths.sessionsRoot)
         try write(keyB, sid(1), title: "app wrote this meanwhile", activity: 300, mtime: 2_000_000)
-        let action = SyncAction.overwrite(folder: keyB, id: sid(1), from: keyA, archived: nil)
+        let action = SyncAction.overwrite(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch())
         let results = SyncApplier.apply([action], scan: scan, paths: paths, stamp: "test")
         XCTAssertTrue(results.done.isEmpty)
         XCTAssertEqual(results.skipped.map(\.reason), ["changed-since-scan"])
@@ -383,7 +531,7 @@ final class SessionSyncEngineTests: XCTestCase {
         try makeFolder(keyB)
         let scan = try SessionScanner.scan(root: paths.sessionsRoot)
         try write(keyB, sid(1), title: "app created this meanwhile")
-        let action = SyncAction.create(folder: keyB, id: sid(1), from: keyA, archived: nil)
+        let action = SyncAction.create(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch())
         let results = SyncApplier.apply([action], scan: scan, paths: paths, stamp: "test")
         XCTAssertEqual(results.skipped.map(\.reason), ["appeared-since-scan"])
         XCTAssertEqual(try title(keyB, sid(1)), "app created this meanwhile")
@@ -397,6 +545,45 @@ final class SessionSyncEngineTests: XCTestCase {
         XCTAssertTrue(has(keyB, sid(1)))
         XCTAssertTrue(try fm.contentsOfDirectory(atPath: paths.stateDir.path).contains { $0.hasPrefix("state.json.corrupt-") })
         XCTAssertEqual(try SyncState.load(paths).known[keyB], [sid(1)])
+    }
+
+    func test_afterACorruptStateTheLegacyOneIsNotReadAgain() throws {
+        let api = paths.stateDir.deletingLastPathComponent().appendingPathComponent("api-sessions", isDirectory: true)
+        let p = SessionSyncPaths(sessionsRoot: paths.sessionsRoot, mainLog: paths.mainLog, stateDir: paths.stateDir, apiSessionsRoot: api)
+        try fm.createDirectory(at: p.stateDir, withIntermediateDirectories: true)
+        var legacy = SyncState.empty
+        legacy.known = [keyA: [sid(1)]]
+        try JSONEncoder().encode(legacy).write(to: p.legacyStateFile)
+        try Data("{broken".utf8).write(to: p.stateFile)
+        XCTAssertEqual(try SyncState.load(p).known, [:])
+        XCTAssertEqual(try SyncState.load(p).known, [:])
+    }
+
+    func test_restoredFileOfTheSameSizeAndDateIsNotReplaced() throws {
+        try write(keyA, sid(1), title: "winner", activity: 200)
+        try write(keyB, sid(1), title: "old", activity: 100, mtime: 1_000_000)
+        let scan = try SessionScanner.scan(root: paths.sessionsRoot)
+        let folders = Dictionary(uniqueKeysWithValues: scan.folders.map { ($0.key, $0) })
+        try write(keyB, sid(1), title: "new", activity: 300, mtime: 1_000_000)
+        for action in [SyncAction.overwrite(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch()), .trash(folder: keyB, id: sid(1))] {
+            XCTAssertEqual(
+                try SyncApplier.applyOne(action, byKey: folders, paths: paths, stamp: "test"), "changed-since-scan")
+        }
+        XCTAssertEqual(try title(keyB, sid(1)), "new")
+    }
+
+    func test_archivedCopyThatAppearedSinceTheScanStaysInTheList() throws {
+        try write(keyA, sid(1), archived: true)
+        let list = try makeFolder(keyB).appendingPathComponent(SessionScanner.hintFile)
+        try Data(#"{"v":1,"archived":[]}"#.utf8).write(to: list)
+        let scan = try SessionScanner.scan(root: paths.sessionsRoot)
+        try write(keyB, sid(1), archived: true)
+        let results = SyncApplier.apply(
+            [.create(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch()), .hint(folder: keyB, ids: [sid(1)])],
+            scan: scan, paths: paths, stamp: "test")
+        XCTAssertEqual(results.skipped.map(\.reason), ["appeared-since-scan"])
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: list)) as? [String: Any])
+        XCTAssertEqual(written["archived"] as? [String], [sid(1)])
     }
 
     func test_archiveReachesOtherAccountsAfterRewrite() async throws {
@@ -469,7 +656,7 @@ final class SessionSyncEngineTests: XCTestCase {
         try makeFolder(keyB)
         let scan = try SessionScanner.scan(root: paths.sessionsRoot)
         try write(keyB, sid(1), title: "app created this meanwhile")
-        let action = SyncAction.create(folder: keyB, id: sid(1), from: keyA, archived: nil)
+        let action = SyncAction.create(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch())
         let results = SyncApplier.apply([action], scan: scan, paths: paths, stamp: "test")
         XCTAssertEqual(results.skipped.map(\.reason), ["appeared-since-scan"])
         XCTAssertTrue(results.errors.isEmpty)
@@ -482,7 +669,7 @@ final class SessionSyncEngineTests: XCTestCase {
         try fm.createDirectory(at: paths.stagingDir, withIntermediateDirectories: true,
                                attributes: [.posixPermissions: 0o755])
         let scan = try SessionScanner.scan(root: paths.sessionsRoot)
-        let action = SyncAction.create(folder: keyB, id: sid(1), from: keyA, archived: nil)
+        let action = SyncAction.create(folder: keyB, id: sid(1), from: keyA, patch: RecordPatch())
         XCTAssertEqual(SyncApplier.apply([action], scan: scan, paths: paths, stamp: "t").done.count, 1)
         let mode = try fm.attributesOfItem(atPath: paths.stagingDir.path)[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o700)
@@ -534,31 +721,9 @@ final class SessionSyncEngineTests: XCTestCase {
 
     // MARK: the API sign-in's own data folder
 
-    /// Subscription account A in `Claude`, API account B in `Claude-3p`.
-    private func apiPaths() throws -> SessionSyncPaths {
-        var p = paths!
-        p.apiSessionsRoot = base.appendingPathComponent("3p/claude-code-sessions")
-        try fm.createDirectory(at: p.apiSessionsRoot!.appendingPathComponent(keyB), withIntermediateDirectories: true)
-        return p
-    }
-
-    /// Locks a file of the data folder that holds `sessionsRoot`, as a running Claude does.
-    private func lock(_ sessionsRoot: URL, _ name: String = "running-app.lock") throws -> () -> Void {
-        let file = sessionsRoot.deletingLastPathComponent().appendingPathComponent(name)
-        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let descriptor = open(file.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        XCTAssertGreaterThanOrEqual(descriptor, 0)
-        XCTAssertEqual(flock(descriptor, LOCK_EX | LOCK_NB), 0)
-        return { close(descriptor) }
-    }
-
     private func logOpenAccount() throws {
         try Data("[LocalSessionManager] Initialization succeeded — accountId=\(acctA), orgId=\(orgA), existingSessions=0\n".utf8)
             .write(to: paths.mainLog)
-    }
-
-    private func apiFile(_ p: SessionSyncPaths, _ n: Int) -> URL {
-        p.apiSessionsRoot!.appendingPathComponent("\(keyB)/\(sid(n)).json")
     }
 
     func test_apiFolderSyncsBothWaysAndIsBackedUp() async throws {
@@ -581,8 +746,9 @@ final class SessionSyncEngineTests: XCTestCase {
         let apiKey = SessionSyncPaths.apiKeyPrefix + keyB
         // The log goes on naming the subscription account while Claude is on the API folder.
         try logOpenAccount()
+        let folders = try scannedFolders(p)
         func guarded(running: Bool = true) -> Set<String> {
-            ActiveFolder.protectedKeys(running: running, paths: p, folderKeys: [keyA, keyB, apiKey])
+            ActiveFolder.protectedKeys(running: running, paths: p, folders: folders)
         }
         XCTAssertEqual(guarded(), [keyA, apiKey], "it is starting, and has locked neither yet")
         let quitSubscription = try lock(p.sessionsRoot)
@@ -604,7 +770,7 @@ final class SessionSyncEngineTests: XCTestCase {
         try Data(#"{"lastKnownAccountUuid":"\#(acctA)"}"#.utf8).write(to: p.appConfig!)
         let quit = try lock(p.sessionsRoot)
         defer { quit() }
-        XCTAssertEqual(ActiveFolder.protectedKeys(running: true, paths: p, folderKeys: [keyA, keyB, SessionSyncPaths.apiKeyPrefix + keyB]), [keyA])
+        XCTAssertEqual(ActiveFolder.protectedKeys(running: true, paths: p, folders: try scannedFolders(p)), [keyA])
     }
 
     func test_openApiAccountIsNotOverwrittenWhileItIsInUse() async throws {
@@ -739,5 +905,38 @@ final class SessionSyncEngineTests: XCTestCase {
         XCTAssertTrue(summary.skipped)
         XCTAssertNil(summary.abort)
         XCTAssertTrue(summary.notes.first?.hasPrefix("could not open the session sync lock: ") ?? false, "\(summary.notes)")
+    }
+}
+
+extension SessionSyncEngineTests {
+    /// Subscription account A in `Claude`, API account B in `Claude-3p`.
+    private func apiPaths() throws -> SessionSyncPaths {
+        var p = paths!
+        p.apiSessionsRoot = base.appendingPathComponent("3p/claude-code-sessions")
+        try fm.createDirectory(at: p.apiSessionsRoot!.appendingPathComponent(keyB), withIntermediateDirectories: true)
+        return p
+    }
+
+    /// Locks a file of the data folder that holds `sessionsRoot`, as a running Claude does.
+    private func lock(_ sessionsRoot: URL, _ name: String = "running-app.lock") throws -> () -> Void {
+        let file = sessionsRoot.deletingLastPathComponent().appendingPathComponent(name)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let descriptor = open(file.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        XCTAssertGreaterThanOrEqual(descriptor, 0)
+        XCTAssertEqual(flock(descriptor, LOCK_EX | LOCK_NB), 0)
+        return { close(descriptor) }
+    }
+
+    private func apiFile(_ p: SessionSyncPaths, _ n: Int) -> URL {
+        p.apiSessionsRoot!.appendingPathComponent("\(keyB)/\(sid(n)).json")
+    }
+
+    private func scannedFolders(_ p: SessionSyncPaths) throws -> [SessionFolder] {
+        for key in [keyA, keyB] { try fm.createDirectory(at: dir(key), withIntermediateDirectories: true) }
+        var cache = SessionScanCache()
+        let folders = try SessionScanner.scan(root: p.sessionsRoot, cache: &cache).folders
+            + SessionScanner.scan(root: p.apiSessionsRoot!, usesAPIKey: true, cache: &cache).folders
+        XCTAssertEqual(folders.map(\.key), [keyA, keyB, SessionSyncPaths.apiKeyPrefix + keyB])
+        return folders
     }
 }

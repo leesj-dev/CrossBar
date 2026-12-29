@@ -2,7 +2,23 @@ import Foundation
 
 /// What a request is for, if it may be asked for like this.
 enum Route: Equatable {
-    case file(String), pair, limits, refresh, history, burnRate, apps, change(String), mac(MacRoute)
+    case file(String), pair, limits, refresh, history, burnRate, apps, readChange(String), requestChange(String), mac(MacRoute)
+
+    var requiresChange: Bool {
+        switch self {
+        case .requestChange: true
+        case .file, .pair, .limits, .refresh, .history, .burnRate, .apps, .readChange, .mac: false
+        }
+    }
+
+    var worksAfterMove: Bool {
+        switch self {
+        case .file, .pair, .limits, .refresh, .history, .burnRate, .apps, .readChange, .requestChange,
+             .mac(.leave), .mac(.archive), .mac(.handOver): true
+        case .mac(.pair), .mac(.state), .mac(.read), .mac(.store), .mac(.updates), .mac(.request), .mac(.change),
+             .mac(.name), .mac(.invite), .mac(.cancelInvitation), .mac(.hub), .mac(.giveUp): false
+        }
+    }
 }
 
 /// The address a request was sent to. The cookie and the page's origin follow from it.
@@ -39,8 +55,8 @@ extension Route {
             case "apps": self = .apps
             default:
                 if let id = api.removingPrefix("changes/"), Self.isSegment(id) {
-                    self = .change(id)
-                } else if let rest = api.removingPrefix("mac"), let route = Self.macRoute(rest) {
+                    self = method == "PUT" ? .requestChange(id) : .readChange(id)
+                } else if let rest = api.removingPrefix("mac"), let route = Self.macRoute(rest, method) {
                     self = .mac(route)
                 } else {
                     throw Failure.unknownPath
@@ -52,16 +68,16 @@ extension Route {
 
     private static func isSegment(_ id: String) -> Bool { !id.isEmpty && !id.utf8.contains(UInt8(ascii: "/")) }
 
-    private static func macRoute(_ path: String) -> MacRoute? {
+    private static func macRoute(_ path: String, _ method: String) -> MacRoute? {
         switch path {
         case "": return .leave
         case "/pair": return .pair
         case "/state": return .state
-        case "/usage": return .usage
-        case "/sessions": return .sessions
+        case "/usage": return method == "GET" ? .read(.usage) : .store(.usage)
+        case "/sessions": return method == "GET" ? .read(.sessions) : .store(.sessions)
         case "/updates": return .updates
         case "/name": return .name
-        case "/invite": return .invite
+        case "/invite": return method == "DELETE" ? .cancelInvitation : .invite
         case "/hub": return .hub
         case "/hub/archive": return .archive
         case "/hub/hand-over": return .handOver
@@ -81,12 +97,13 @@ extension Route {
             switch route {
             case .pair, .request, .handOver, .giveUp: method == "POST"
             case .state, .change, .name, .hub: method == "PUT"
-            case .invite: method == "POST" || method == "DELETE"
-            case .usage, .sessions: method == "GET" || method == "PUT"
-            case .updates, .archive: method == "GET"
-            case .leave: method == "DELETE"
+            case .invite: method == "POST"
+            case .store: method == "PUT"
+            case .read, .updates, .archive: method == "GET"
+            case .cancelInvitation, .leave: method == "DELETE"
             }
-        case .change: reads || method == "PUT"
+        case .requestChange: method == "PUT"
+        case .readChange: reads
         case .file, .limits, .history, .burnRate, .apps: reads
         }
     }
@@ -151,7 +168,7 @@ extension ServerState {
             phone = (device, token)
         }
         if let phone {
-            if head.method == "PUT", !phone.device.canChange { throw Failure.viewOnly }
+            if route.requiresChange, !phone.device.canChange { throw Failure.viewOnly }
         } else if route != .pair {
             throw Failure.notPaired
         }

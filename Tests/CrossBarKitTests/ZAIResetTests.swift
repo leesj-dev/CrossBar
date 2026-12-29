@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -95,7 +96,7 @@ final class ZAIResetTests: XCTestCase {
         XCTAssertEqual(snapshot.lines.last, ZAIResetsMapper.line([Self.session11, Self.weekly21, Self.session12]))
         let service = try XCTUnwrap(runtime.resetClaimService { .refreshed })
         XCTAssertEqual(service.items.map(\.claim), [.zai(Self.session11), .zai(Self.weekly21), .zai(Self.session12)])
-        XCTAssertEqual(runtime.widgetDescriptors.map(\.key), ["session", "weekly", "webSearches", "rateLimitResets"])
+        XCTAssertEqual(runtime.metricDescriptors.map(\.key), ["session", "weekly", "webSearches", "rateLimitResets"])
     }
 
     func testAFailedResetListLeavesTheMetersWorking() async throws {
@@ -124,21 +125,21 @@ final class ZAIResetTests: XCTestCase {
             }
         }
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let account = accounts.add(kind: .zai, label: "Personal", credential: .apiKey("key"))
+        let accounts = AccountStore.forTesting(defaults: defaults)
+        let account = await accounts.added(kind: .zai, label: "Personal", credential: .apiKey("key"))
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
-        let row = try XCTUnwrap(AccountProviderRuntime.widgetDescriptors(for: account).last)
-        await container.dataStore.refresh(providerID: account.cardID)
-        XCTAssertEqual(container.dataStore.data(for: row).unboundedDetail, "1 available")
+        let row = try XCTUnwrap(account.metricDescriptors.last)
+        await container.limitsStore.refresh(cardID: account.cardID)
+        XCTAssertEqual(container.limitsStore.data(for: row).unboundedDetail, "1 available")
         let service = try XCTUnwrap(container.resetClaim(for: account.cardID))
 
         let outcome = await service.claim(try XCTUnwrap(service.items.first), requestID: "request-1")
 
         XCTAssertEqual(outcome, .success)
-        for _ in 0..<500 where container.dataStore.data(for: row).unboundedDetail != "0 available" {
+        for _ in 0..<500 where container.limitsStore.data(for: row).unboundedDetail != "0 available" {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(container.dataStore.data(for: row).unboundedDetail, "0 available", "the post-claim refresh rereads the list")
+        XCTAssertEqual(container.limitsStore.data(for: row).unboundedDetail, "0 available", "the post-claim refresh rereads the list")
         XCTAssertEqual(http.requests.filter { $0.url == ZAIUsageClient.useResetURL }.count, 1)
     }
 
@@ -159,10 +160,42 @@ final class ZAIResetTests: XCTestCase {
         for confirmed in stale {
             let http = RoutingHTTPClient { Self.route($0) }
             let claimRuntime = try makeRuntime(http)
-            let outcome = await claimRuntime.claimZAIReset(confirmed, requestID: "request-1")
+            let outcome = await claimRuntime.claim(.zai(confirmed), requestID: "request-1")
             XCTAssertEqual(outcome, .noCredit, "\(confirmed)")
             XCTAssertFalse(http.requests.contains { $0.url == ZAIUsageClient.useResetURL }, "\(confirmed)")
         }
+    }
+
+    /// The usage read underway when a reset is used can bring the list from before it.
+    func testAListAskedForBeforeAClaimIsReadAgain() async throws {
+        let claimed = TestSwitch(false)
+        let gate = HeldResponse()
+        let lists = TestSwitch(0)
+        let http = RoutingHTTPClient { request in
+            switch request.url {
+            case ZAIUsageClient.resetListURL:
+                lists.value += 1
+                let answer = claimed.value ? HTTPResponse.json(#"{"success":true,"data":{}}"#) : Self.route(request)
+                if lists.value == 1 { await gate.hold() }
+                return answer
+            case ZAIUsageClient.useResetURL:
+                claimed.value = true
+                return Self.route(request)
+            default:
+                return Self.route(request)
+            }
+        }
+        let runtime = try makeRuntime(http)
+        let underway = Task { await runtime.refresh() }
+        await gate.waitUntilHeld()
+        let outcome = await runtime.claim(.zai(Self.session11), requestID: "request-1")
+        await gate.release()
+        _ = await underway.value
+
+        let snapshot = try await runtime.refresh().get()
+
+        XCTAssertEqual(outcome, .success)
+        XCTAssertEqual(snapshot.lines.last, ZAIResetsMapper.line([]))
     }
 
     func testALostAnswerIsNotRetried() async throws {
@@ -170,16 +203,16 @@ final class ZAIResetTests: XCTestCase {
             if request.url == ZAIUsageClient.useResetURL { throw URLError(.timedOut) }
             return Self.route(request)
         }
-        let outcome = await (try makeRuntime(http)).claimZAIReset(Self.session11, requestID: "request-1")
+        let outcome = await (try makeRuntime(http)).claim(.zai(Self.session11), requestID: "request-1")
         XCTAssertEqual(outcome, .failed(.connection))
         XCTAssertEqual(http.requests.filter { $0.url == ZAIUsageClient.useResetURL }.count, 1)
     }
 
-    private func makeRuntime(_ http: RoutingHTTPClient) throws -> AccountProviderRuntime {
+    private func makeRuntime(_ http: RoutingHTTPClient) throws -> AccountRuntime {
         let account = Account(kind: .zai, label: "Personal")
         let vault = InMemoryCredentialVault()
         try vault.save(.apiKey("key"), for: account.id)
-        return AccountProviderRuntime(account: account, vault: vault, http: http, now: { Self.now })
+        return AccountRuntime(account: account, vault: vault, http: http, now: { Self.now })
     }
 
     private nonisolated static func route(_ request: HTTPRequest) -> HTTPResponse {

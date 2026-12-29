@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class AccountInitialsTests: XCTestCase {
@@ -10,30 +11,30 @@ final class AccountInitialsTests: XCTestCase {
     }
 
     func testEveryAccountOfAProviderWithSeveralCarriesItsBadge() {
-        let registry = WidgetRegistry(providers: [
-            Provider(id: "claude@1", kind: .claude, accountLabel: "Personal"),
-            Provider(id: "codex@1", kind: .codex, accountLabel: "alex@example.com"),
-            Provider(id: "claude@2", kind: .claude, accountLabel: "Work"),
-            Provider(id: "claude@3", kind: .claude, accountLabel: "Weekend")
+        let registry = CardRegistry(cards: [
+            AccountCard(id: "claude@1", kind: .claude, accountLabel: "Personal"),
+            AccountCard(id: "codex@1", kind: .codex, accountLabel: "alex@example.com"),
+            AccountCard(id: "claude@2", kind: .claude, accountLabel: "Work"),
+            AccountCard(id: "claude@3", kind: .claude, accountLabel: "Weekend")
         ], descriptors: [])
 
-        XCTAssertEqual(registry.providers.map(\.badge), ["P", nil, "WO", "WE"])
+        XCTAssertEqual(registry.cards.map(\.badge), ["P", nil, "WO", "WE"])
     }
 
     @MainActor
     func testRenamingAnAccountChangesItsBadge() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let personal = accounts.add(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key")))
-        _ = accounts.add(kind: .claude, label: "Work", credential: .oauth(.init(accessToken: "key")))
+        let accounts = AccountStore.forTesting(defaults: defaults)
+        let personal = await accounts.added(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key")))
+        _ = await accounts.added(kind: .claude, label: "Work", credential: .oauth(.init(accessToken: "key")))
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: RoutingHTTPClient { _ in
             HTTPResponse(statusCode: 401, headers: [:], body: Data())
         })
-        try await waitUntil { container.layout.provider(id: personal.cardID)?.badge == "P" }
+        try await waitUntil { container.layout.card(id: personal.cardID)?.badge == "P" }
 
         accounts.rename(personal.id, to: "Weekend")
 
-        try await waitUntil { container.layout.provider(id: personal.cardID)?.badge == "WE" }
-        XCTAssertEqual(container.layout.orderedProviders().map(\.badge), ["WE", "WO"])
+        try await waitUntil { container.layout.card(id: personal.cardID)?.badge == "WE" }
+        XCTAssertEqual(container.layout.orderedCards().map(\.badge), ["WE", "WO"])
     }
 }

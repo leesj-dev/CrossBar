@@ -13,6 +13,8 @@ public enum ModelIdentity {
         s = JSRegex.replaceFirst(JSRegex.copilotPrefix, in: s) { _ in "" }
         s = JSRegex.replaceFirst(JSRegex.copilotChatPrefix, in: s) { _ in "" }
         s = s.lowercased()
+        s = JSRegex.replaceFirst(JSRegex.manufacturer, in: s) { _ in "" }
+        s = JSRegex.replaceFirst(JSRegex.releaseDate, in: s) { _ in "" }
         s = JSRegex.replaceFirst(JSRegex.legacyHaiku, in: s) { m in
             let minor = m.group(2).map { "." + $0 } ?? ""
             return "claude-haiku-\(m.group(1) ?? "")\(minor)"
@@ -257,6 +259,8 @@ enum JSRegex {
 
     static let copilotPrefix = make("^copilot/")
     static let copilotChatPrefix = make("^github.copilot-chat/")
+    static let manufacturer = make("^(?:anthropic/(?=claude-)|openai/(?=gpt-)|google/(?=gemini-))")
+    static let releaseDate = make("-[0-9]{8}\\z")
     static let legacyHaiku = make("^claude-([0-9]+)(?:[.-]([0-9]+))?-haiku(?=\\z|-)")
     static let claudeMinorVersion = make("(claude-(?:opus|sonnet|haiku|fable|mythos)-[0-9]+)-([0-9]{1,2})(?=\\z|-)")
     static let claudePrefix = make("^claude-")
@@ -274,6 +278,6 @@ enum JSRegex {
     static let glmFlash = make("-FLASHX?")
     static let deepseekPrefix = make("^deepseek-")
     static let deepseekWords = make(word("flash|pro"))
-    static let versionPair = make("([0-9]+)-([0-9]+)(?=\\z|-)")
+    static let versionPair = make("([0-9]+)-([0-9]{1,2})(?=\\z|-)")
     static let colorVersion = make("(?:gpt|claude-(?:opus|sonnet|haiku|fable)|opus|sonnet|haiku|fable|gemini)[- ]([0-9]+(?:[.-][0-9]+)?)")
 }

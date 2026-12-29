@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import SwiftUI
 
 struct InlineRenameField: View {

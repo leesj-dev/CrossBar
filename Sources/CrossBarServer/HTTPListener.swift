@@ -209,7 +209,7 @@ private final class Connection: ChannelInboundHandler {
         case .success(let limit):
             phase = .body(longest: limit.longest)
             if !isComplete {
-                deadline = schedule(min(limit.within, timing.longestBodyWait)) { $0.refuse(.badRequest) }
+                deadline = schedule(min(limit.within, timing.longestBodyWait)) { $0.refuse(limit.timeout) }
             }
             advance()
         case .failure(let failure):

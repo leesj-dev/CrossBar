@@ -197,6 +197,10 @@ package struct LinkWaiting: Codable, Equatable {
     package func request(expiresAt: Int) -> LinkRequest? { kind.map { LinkRequest(id: id, kind: $0, expiresAt: expiresAt) } }
 }
 
+private func sessionCount(_ value: Int) -> Int? {
+    (0...10_000).contains(value) ? value : nil
+}
+
 /// What the main Mac answers to a Mac that asks for news.
 package struct MainMacNews: Codable {
     /// A digest of the rest. Empty while the server makes one.
@@ -227,7 +231,7 @@ package struct MainMacNews: Codable {
         wantsState = try news.decode(Bool.self, forKey: .wantsState)
         usage = try news.decode(String.self, forKey: .usage)
         sessions = try news.decodeIfPresent(String.self, forKey: .sessions)
-        sessionsWanted = try news.decodeIfPresent(Int.self, forKey: .sessionsWanted) ?? 0
+        sessionsWanted = (try? news.decode(Int.self, forKey: .sessionsWanted)).flatMap(sessionCount) ?? 0
         macs = try LinkMacs(from: decoder)
         own = try news.decodeIfPresent(LinkOwnName.self, forKey: .own)
         takeOver = try news.decodeIfPresent(Bool.self, forKey: .takeOver) ?? false
@@ -345,7 +349,7 @@ package struct MacReportMessage: Codable {
         report.accounts = try body.decodeIfPresent([LinkAccount].self, forKey: .accounts)
         report.seats = try body.decodeIfPresent(MacReport.Seats.self, forKey: .seats)
         report.costs = try body.decodeIfPresent([String: [LinkCost]].self, forKey: .costs)
-        report.sessionsWanted = try body.decodeIfPresent(Int.self, forKey: .sessionsWanted)
+        report.sessionsWanted = (try? body.decode(Int.self, forKey: .sessionsWanted)).flatMap(sessionCount)
     }
 
     package func encode(to encoder: any Encoder) throws {

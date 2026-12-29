@@ -1,6 +1,7 @@
 import Foundation
 import os
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 private struct OAuthProvider {
@@ -71,7 +72,7 @@ final class UnauthorizedUsageReadTests: XCTestCase {
 
     private static func refresh(
         _ provider: OAuthProvider, expiresAt: Date?, usage: @escaping @Sendable (Int) -> HTTPResponse
-    ) async throws -> (result: Result<ProviderSnapshot, RefreshFailure>, http: RoutingHTTPClient, saved: OAuthTokens?) {
+    ) async throws -> (result: Result<AccountSnapshot, RefreshFailure>, http: RoutingHTTPClient, saved: OAuthTokens?) {
         let account = Account(kind: provider.kind, label: "Personal")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: expiresAt)), for: account.id)
@@ -83,7 +84,7 @@ final class UnauthorizedUsageReadTests: XCTestCase {
             default: HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
-        let result = await AccountProviderRuntime(account: account, vault: vault, http: http).refresh()
+        let result = await AccountRuntime(account: account, vault: vault, http: http).refresh()
         guard case .oauth(let saved)? = try vault.load(account.id) else { return (result, http, nil) }
         return (result, http, saved)
     }

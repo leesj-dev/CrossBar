@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -17,7 +18,7 @@ final class AccountMetricSettingsTests: QuietWindowTestCase {
         XCTAssertEqual(relaunched.orderedSupportedMetrics(for: "claude").map(\.id),
                        ["claude.today", "claude.session", "claude.weekly", "claude.extra"],
                        "the account page keeps listing a hidden metric in its place")
-        XCTAssertEqual(relaunched.displayGroups.first { $0.provider.id == "claude" }?.metrics.map(\.id),
+        XCTAssertEqual(relaunched.displayGroups.first { $0.card.id == "claude" }?.metrics.map(\.id),
                        ["claude.today", "claude.session", "claude.extra"],
                        "The Usage tab and the menu bar both read these groups, so the hidden metric leaves each")
         XCTAssertTrue(relaunched.isMetricShown("codex.weekly"), "hiding is per account")
@@ -28,19 +29,19 @@ final class AccountMetricSettingsTests: QuietWindowTestCase {
 
     func testTheAccountPageSwitchHidesItsMetric() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let store = AccountStore.forTesting(defaults: defaults)
         let container = AppContainer.forTesting(accounts: store, defaults: defaults)
-        let id = store.add(kind: .claude, label: "Work", credential: .oauth(.init(accessToken: "key"))).cardID
-        try await waitUntil { container.layout.provider(id: id) != nil }
+        let id = await store.added(kind: .claude, label: "Work", credential: .oauth(.init(accessToken: "key"))).cardID
+        try await waitUntil { container.layout.card(id: id) != nil }
         let metrics = container.layout.orderedSupportedMetrics(for: id).map(\.id)
 
         let (_, host) = show(
-            AccountDetailView(providerID: id, reorderSpaceName: "reorder", reorderLift: .constant(nil), frameStore: ReorderFrameStore())
+            AccountDetailView(cardID: id, reorderSpaceName: "reorder", reorderLift: .constant(nil), frameStore: ReorderFrameStore())
                 .frame(width: PanelMetrics.width - 2 * PanelMetrics.margin)
                 .environment(container)
                 .environment(container.layout)
                 .environment(container.popover)
-                .environment(container.dataStore)
+                .environment(container.limitsStore)
         )
         let switches = Self.switches(in: host)
         XCTAssertEqual(switches.count, metrics.count, "every metric of the account has its own switch")

@@ -1,11 +1,12 @@
+import CrossBarAccounts
 import SwiftUI
 
 struct AccountDetailView: View {
     @Environment(AppContainer.self) private var container
     @Environment(LayoutStore.self) private var layout
     @Environment(PopoverState.self) private var popover
-    @Environment(WidgetDataStore.self) private var dataStore
-    let providerID: String
+    @Environment(LimitsStore.self) private var limitsStore
+    let cardID: String
     let reorderSpaceName: String
     @Binding var reorderLift: ReorderLift?
     let frameStore: ReorderFrameStore
@@ -16,28 +17,28 @@ struct AccountDetailView: View {
     @State private var keyAccountID: String?
 
     var body: some View {
-        if let provider = layout.provider(id: providerID) {
-            VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
-                let problem = dataStore.problem(for: providerID)
+        if let card = layout.card(id: cardID) {
+            VStack(alignment: .leading, spacing: DashboardGrid.sectionSpacing) {
+                let problem = limitsStore.problem(for: cardID)
                 if let problem {
                     ProblemCard(message: problem)
                 }
-                let account = container.accounts.account(cardID: providerID)
-                if account?.authMethod == .oauth, problem != nil || keyAccountID == providerID {
+                let account = container.accounts.account(cardID: cardID)
+                if account?.authMethod == .oauth, problem != nil || keyAccountID == cardID {
                     signInAgainRow
                 }
                 metricsCard
-                if provider.kind == .antigravity, !provider.needsAntigravitySignIn {
-                    infoRow(icon: provider.icon, "Refreshes on open, Refresh, or ⌘R.")
+                if card.kind == .antigravity, !card.needsAntigravitySignIn {
+                    infoRow(icon: card.icon, "Refreshes on open, Refresh, or ⌘R.")
                 }
-                if let domain = provider.domain {
-                    infoRow(icon: provider.icon, "Signed in at \(domain)")
+                if let domain = card.domain {
+                    infoRow(icon: card.icon, "Signed in at \(domain)")
                 }
                 VStack(spacing: 0) {
                     if let account, let field = replacedField(account) {
-                        ReplaceKeyRow(field: field) { try await container.replaceKey($0, for: providerID) }
+                        ReplaceKeyRow(field: field) { try await container.signInReplacement.replaceKey($0, for: cardID) }
                     }
-                    removeAccountRow(provider)
+                    removeAccountRow(card)
                 }
                 .cardSurface()
                 if let removalError {
@@ -45,17 +46,17 @@ struct AccountDetailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .task(id: providerID) {
-                let usesKey = await container.signsInWithKey(providerID)
+            .task(id: cardID) {
+                let usesKey = await container.signsInWithKey(cardID)
                 guard !Task.isCancelled else { return }
-                keyAccountID = usesKey ? providerID : nil
+                keyAccountID = usesKey ? cardID : nil
             }
         }
     }
 
     @ViewBuilder
     private var metricsCard: some View {
-        let metrics = layout.orderedSupportedMetrics(for: providerID)
+        let metrics = layout.orderedSupportedMetrics(for: cardID)
         if !metrics.isEmpty {
             VStack(spacing: 0) {
                 ForEach(metrics, id: \.id) { metric in
@@ -66,7 +67,7 @@ struct AccountDetailView: View {
         }
     }
 
-    private func metricRow(_ metric: WidgetDescriptor) -> some View {
+    private func metricRow(_ metric: MetricDescriptor) -> some View {
         AccountMetricRow(
             title: metric.title,
             isShown: Binding(
@@ -79,7 +80,7 @@ struct AccountDetailView: View {
         .reorderFrame(id: metric.id, in: .named(reorderSpaceName))
     }
 
-    private func metricDragGesture(for metric: WidgetDescriptor) -> some Gesture {
+    private func metricDragGesture(for metric: MetricDescriptor) -> some Gesture {
         reorderDragGesture(
             id: metric.id,
             coordinateSpaceName: reorderSpaceName,
@@ -100,8 +101,8 @@ struct AccountDetailView: View {
                     frames: frameStore.frames
                 )
             },
-            orderedIDs: { layout.orderedSupportedMetrics(for: providerID).map(\.id) },
-            reorder: { layout.reorderMetric(dragged: metric.id, target: $0, in: providerID) }
+            orderedIDs: { layout.orderedSupportedMetrics(for: cardID).map(\.id) },
+            reorder: { layout.reorderMetric(dragged: metric.id, target: $0, in: cardID) }
         )
     }
 
@@ -131,8 +132,7 @@ struct AccountDetailView: View {
 
     private var signInAgainRow: some View {
         Button {
-            popover.signingInAgainProviderID = providerID
-            popover.isAddingAccount = true
+            popover.accountSheet = .signInAgain(cardID: cardID)
         } label: {
             Text("Sign In Again…")
                 .foregroundStyle(.tint)
@@ -145,7 +145,7 @@ struct AccountDetailView: View {
         .cardSurface()
     }
 
-    private func removeAccountRow(_ provider: Provider) -> some View {
+    private func removeAccountRow(_ card: AccountCard) -> some View {
         Button(role: .destructive) {
             isConfirmingRemoval = true
         } label: {
@@ -157,8 +157,9 @@ struct AccountDetailView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(container.accounts.account(cardID: cardID).map { container.accounts.removing.contains($0.id) } == true)
         .confirmationDialog(
-            "Remove \(provider.fullName)?",
+            "Remove \(card.fullName)?",
             isPresented: $isConfirmingRemoval,
             titleVisibility: .visible
         ) {
@@ -168,13 +169,16 @@ struct AccountDetailView: View {
         }
     }
 
+    /// The page closes once its account is gone.
     private func removeAccount() {
-        guard let account = container.accounts.account(cardID: providerID) else { return }
-        container.accounts.remove(account.id)
-        if container.accounts.account(cardID: providerID) != nil {
-            removalError = container.accounts.lastError ?? "The account could not be removed."
-        } else {
-            withAnimation(Motion.navigation) { popover.customizeProviderID = nil }
+        guard let account = container.accounts.account(cardID: cardID) else { return }
+        removalError = nil
+        Task {
+            do {
+                try await container.accounts.remove(account.id)
+            } catch {
+                removalError = error.localizedDescription
+            }
         }
     }
 }
@@ -259,8 +263,7 @@ struct ReplaceKeyRow: View {
             }
             HStack {
                 if isSaving {
-                    ProgressView()
-                        .controlSize(.small)
+                    MotionAwareProgressView()
                 }
                 Spacer()
                 Button("Cancel", action: close)
@@ -274,7 +277,7 @@ struct ReplaceKeyRow: View {
     }
 
     private var canSave: Bool {
-        !isSaving && !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSaving && !key.trimmed.isEmpty
     }
 
     private func save() {

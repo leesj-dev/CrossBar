@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarSeats
 import SwiftUI
 
@@ -5,11 +6,13 @@ import SwiftUI
 struct MacSeatsCard: View {
     @Environment(AppContainer.self) private var container
     @Environment(LayoutStore.self) private var layout
-    @Environment(WidgetDataStore.self) private var dataStore
+    @Environment(LimitsStore.self) private var limitsStore
     @Environment(PopoverState.self) private var popover
     @Environment(\.macName) private var macName
     @Environment(\.concealsAccountNames) private var concealsAccountNames
-    @AppStorage("crossbar.accounts.showsUnusedApps") private var showsUnusedApps = false
+    private static let showsUnusedAppsKey = "crossbar.accounts.showsUnusedApps"
+
+    @AppStorage(Self.showsUnusedAppsKey) private var showsUnusedApps = false
     @State private var flow: SeatChangeFlow
 
     init(flow: SeatChangeFlow = SeatChangeFlow()) {
@@ -20,9 +23,9 @@ struct MacSeatsCard: View {
 
     private var content: SeatRows {
         SeatRows(
-            states: seats.states, plans: seats.plans, providers: layout.orderedProviders(), keys: container.accountKeys.keys,
+            states: seats.states, plans: seats.plans, cards: layout.orderedCards(), keys: container.accountKeys.keys,
             addresses: seats.addresses,
-            limits: { LimitSummary.text(for: $0, descriptors: layout.registry.descriptors(for:), data: dataStore.data(for:)) },
+            limits: LimitSummary.reader(layout, limitsStore),
             concealsNames: concealsAccountNames)
     }
 
@@ -61,7 +64,7 @@ struct MacSeatsCard: View {
 
     /// An app nobody uses stays out of the way unless something is going on with it.
     private func isHidden(_ app: SeatApp) -> Bool {
-        seats.state(of: app)?.presence == .unused && seats.busy != app
+        seats.state(of: app)?.presence == .unused && seats.busy?.app != app
             && seats.failures[app] == nil && seats.pendingSignIns[app] == nil
     }
 
@@ -130,26 +133,15 @@ struct SeatRowView: View {
 
     @Environment(AppContainer.self) private var container
 
-    /// The notes under an app line up with its name.
-    static let iconSide: CGFloat = 18
-    static let iconGap = Theme.Spacing.m
-
     private var seats: SeatStore { container.seats }
 
     private var hasNote: Bool { row.problem != nil || seats.failures[row.app] != nil || seats.pendingSignIns[row.app] != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Self.iconGap) {
-                ProviderIcon(id: row.app.provider, side: Self.iconSide)
-                    .accessibilityHidden(true)
-                Text(row.app.displayName)
-                    .lineLimit(1)
-                    .fixedSize()
-                Spacer(minLength: 0)
-                account
-            }
-            .frame(minHeight: 22)
+            SeatAppLine(
+                row: row, target: seats.busy.flatMap { $0.app == row.app ? content.title(for: $0.account) : nil },
+                hasMenu: row.hasMenu, isMenuDisabled: seats.isBusy, choose: choose)
             if let problem = row.problem {
                 SeatNotice(app: row.app, text: problem)
             }
@@ -173,59 +165,6 @@ struct SeatRowView: View {
             // The menu is about to open, so what it turns off because of running sessions should be true now.
             if inside, row.hasMenu, !seats.isBusy { Task { await seats.refreshPlans() } }
         }
-    }
-
-    @ViewBuilder
-    private var account: some View {
-        if seats.busy == row.app, let target = seats.busyAccount {
-            HStack(spacing: Theme.Spacing.s) {
-                MotionAwareProgressView(controlSize: .mini)
-                Text(content.title(for: target))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .accessibilityElement()
-            .accessibilityLabel("Changing \(row.app.displayName) to \(content.title(for: target))")
-        } else if row.hasMenu {
-            Menu {
-                SeatMenuItems(row: row, choose: choose)
-            } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    SeatAccountName(row: row)
-                    AccountRowChevron(symbol: "chevron.down", size: 9)
-                        .foregroundStyle(.secondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            // One change runs at a time.
-            .disabled(seats.isBusy)
-            .accessibilityLabel("\(row.app.displayName) Account")
-            .accessibilityValue(row.currentText)
-        } else {
-            SeatAccountName(row: row)
-        }
-    }
-}
-
-struct SeatAccountName: View {
-    let row: SeatRow
-
-    var body: some View {
-        Text(row.currentText)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(row.currentText.contains("@") ? .middle : .tail)
-            .concealingAccountName(row.current.contains(where: \.isPrivate))
-    }
-}
-
-extension SeatRow {
-    var currentText: String {
-        guard current.isEmpty else { return current.map(\.text).joined(separator: ", ") }
-        return problem == nil ? "Not signed in" : "Unknown"
     }
 }
 
@@ -254,7 +193,7 @@ struct SeatMenuItems: View {
         }
         if row.offersAdding {
             Divider()
-            Button("Add New Account…") { popover?.isAddingAccount = true }
+            Button("Add New Account…") { popover?.accountSheet = .add }
         }
     }
 
@@ -285,9 +224,9 @@ private struct SeatNote<Mark: View, Action: View>: View {
     @ViewBuilder let action: Action
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: SeatRowView.iconGap) {
+        HStack(alignment: .firstTextBaseline, spacing: SeatAppLine.iconGap) {
             mark
-                .frame(width: SeatRowView.iconSide)
+                .frame(width: SeatAppLine.iconSide)
                 .accessibilityHidden(true)
             Text(text)
                 .accessibilityLabel(spokenText ?? text)

@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import Observation
 import ServiceManagement
 
@@ -14,6 +15,7 @@ final class LaunchAtLoginSetting {
     @ObservationIgnored private let backgroundStatus: (@Sendable () -> Bool)?
     @ObservationIgnored private let backgroundSetEnabled: (@Sendable (Bool) throws -> Void)?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var isChanging = false
     @ObservationIgnored private var activeTask: Task<Void, Never>?
 
     /// System-backed instance that avoids synchronous `SMAppService` XPC on the main thread during init.
@@ -63,10 +65,15 @@ final class LaunchAtLoginSetting {
             refreshStatus()
             return
         }
+        // A change reads the status itself once it is done, and must be able to say that it failed.
+        guard !isChanging else { return }
         generation += 1
         let expected = generation
-        activeTask?.cancel()
+        let previous = activeTask
+        previous?.cancel()
         activeTask = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled else { return }
             let enabled = await Task.detached(priority: .userInitiated) {
                 backgroundStatus()
             }.value
@@ -79,7 +86,8 @@ final class LaunchAtLoginSetting {
         guard enabled != isEnabled else { return }
         generation += 1
         let expected = generation
-        activeTask?.cancel()
+        let previous = activeTask
+        previous?.cancel()
 
         guard let backgroundSetEnabled, let backgroundStatus else {
             do {
@@ -99,7 +107,10 @@ final class LaunchAtLoginSetting {
 
         isEnabled = enabled
         errorMessage = nil
+        isChanging = true
         activeTask = Task { [weak self] in
+            // Cancelling the parent cannot stop a registration already running in XPC.
+            await previous?.value
             let outcome: (enabled: Bool, failed: String?) = await Task.detached(priority: .userInitiated) {
                 do {
                     try backgroundSetEnabled(enabled)
@@ -109,6 +120,7 @@ final class LaunchAtLoginSetting {
                 }
             }.value
             guard !Task.isCancelled, let self, generation == expected else { return }
+            isChanging = false
             if let failure = outcome.failed {
                 AppLog.error(
                     .config,

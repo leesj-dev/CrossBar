@@ -1,36 +1,38 @@
+import CrossBarAccounts
+
 extension LayoutStore {
-    func provider(id: String) -> Provider? { registry.provider(id: id) }
+    func card(id: String) -> AccountCard? { registry.card(id: id) }
 
-    var visibleDescriptors: [WidgetDescriptor] { displayGroups.flatMap(\.metrics) }
+    var visibleDescriptors: [MetricDescriptor] { displayGroups.flatMap(\.metrics) }
 
-    func orderedProviderIDs() -> [String] {
-        registry.orderedProviderIDs(savedOrder: state.providerOrder)
+    func orderedCardIDs() -> [String] {
+        registry.orderedCardIDs(savedOrder: state.cardOrder)
     }
 
-    func orderedProviders() -> [Provider] {
-        orderedProviderIDs().compactMap { registry.provider(id: $0) }
+    func orderedCards() -> [AccountCard] {
+        orderedCardIDs().compactMap { registry.card(id: $0) }
     }
 
-    var displayGroups: [ProviderMetrics] {
-        orderedProviders().compactMap { provider in
-            let metrics = orderedSupportedMetrics(for: provider.id).filter { isMetricShown($0.id) }
-            return metrics.isEmpty ? nil : ProviderMetrics(provider: provider, metrics: metrics)
+    var displayGroups: [CardMetrics] {
+        orderedCards().compactMap { card in
+            let metrics = orderedSupportedMetrics(for: card.id).filter { isMetricShown($0.id) }
+            return metrics.isEmpty ? nil : CardMetrics(card: card, metrics: metrics)
         }
     }
 
-    func orderedSupportedMetrics(for providerID: String) -> [WidgetDescriptor] {
-        metricOrder(for: providerID).compactMap { registry.descriptor(id: $0) }
+    func orderedSupportedMetrics(for cardID: String) -> [MetricDescriptor] {
+        metricOrder(for: cardID).compactMap { registry.descriptor(id: $0) }
     }
 
     @discardableResult
-    func reorderProvider(dragged: String, target: String) -> Bool {
-        guard let from = provider(id: dragged)?.kind, let to = provider(id: target)?.kind,
-              from == to || registry.providers.count(where: { $0.kind == from || $0.kind == to }) == 2
+    func reorderCard(dragged: String, target: String) -> Bool {
+        guard let from = card(id: dragged)?.kind, let to = card(id: target)?.kind,
+              from == to || registry.cards.count(where: { $0.kind == from || $0.kind == to }) == 2
         else { return false }
         return recordingUndoStep {
-            let ordered = orderedProviderIDs()
+            let ordered = orderedCardIDs()
             guard let next = Self.reordered(ordered, dragged: dragged, target: target) else { return false }
-            state.providerOrder = next
+            state.cardOrder = next
             return true
         }
     }
@@ -40,24 +42,24 @@ extension LayoutStore {
         recordingUndoStep {
             var families: [String] = []
             var members: [String: [String]] = [:]
-            for provider in orderedProviders() {
-                let family = provider.kind.rawValue
+            for card in orderedCards() {
+                let family = card.kind.rawValue
                 if members[family] == nil { families.append(family) }
-                members[family, default: []].append(provider.id)
+                members[family, default: []].append(card.id)
             }
             guard let next = Self.reordered(families, dragged: dragged, target: target) else { return false }
-            state.providerOrder = next.flatMap { members[$0] ?? [] }
+            state.cardOrder = next.flatMap { members[$0] ?? [] }
             return true
         }
     }
 
     @discardableResult
-    func reorderMetric(dragged: String, target: String, in providerID: String) -> Bool {
+    func reorderMetric(dragged: String, target: String, in cardID: String) -> Bool {
         recordingUndoStep {
-            guard let next = Self.reordered(metricOrder(for: providerID), dragged: dragged, target: target) else {
+            guard let next = Self.reordered(metricOrder(for: cardID), dragged: dragged, target: target) else {
                 return false
             }
-            state.metricOrderByProvider[providerID] = next
+            state.metricOrderByCard[cardID] = next
             return true
         }
     }

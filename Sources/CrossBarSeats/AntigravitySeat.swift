@@ -205,7 +205,7 @@ struct AntigravitySeat: SeatAdapter {
         return running.refusal == nil && running.appServer == 0
     }
 
-    func change(to account: AccountKey) async throws -> SeatState {
+    func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
         let before = try current()
         if before?.key == account {
             try await capture()
@@ -216,7 +216,7 @@ struct AntigravitySeat: SeatAdapter {
         }
         guard let target = AntigravityLogin(copy.payload), target.session != nil, target.session == note.marks.session,
               target.email.map({ app.key($0) == account }) != false else { throw SeatError.damagedCopy }
-        let (closed, previous) = try await replaceSignIn(from: before, to: account, with: copy.payload) { refusal(for: note) }
+        let (closed, previous) = try await replaceSignIn(from: before, to: account, with: copy.payload, ending: limit) { refusal(for: note) }
         if !closed.isEmpty {
             do {
                 try await reopen(closed, note.marks)
@@ -230,11 +230,11 @@ struct AntigravitySeat: SeatAdapter {
 
     /// Opens Antigravity signed out, so another account can sign in. The sign-in is only taken out of the
     /// Keychain item, never ended on the server, so its saved copy keeps working.
-    func beginSignIn(_ account: AccountKey) async throws {
+    func beginSignIn(_ account: AccountKey, ending limit: SessionLimit) async throws {
         if let refusal = refusal() { throw SeatError(refusal) }
         var closed: [AppInstance] = []
         if let before = try current() {
-            closed = try await replaceSignIn(from: before, to: nil, with: nil) { nil }.closed
+            closed = try await replaceSignIn(from: before, to: account, with: nil, ending: limit) { nil }.closed
         }
         do {
             try await desktop.open(closed.first?.bundle)
@@ -247,13 +247,13 @@ struct AntigravitySeat: SeatAdapter {
     /// copies of the app that were open, now closed, and the value that was replaced. When something fails
     /// the app is opened again as it was.
     private func replaceSignIn(
-        from before: Current?, to account: AccountKey?, with value: Data?, refusing extra: () -> String?
+        from before: Current?, to account: AccountKey, with value: Data?, ending limit: SessionLimit, refusing extra: () -> String?
     ) async throws -> (closed: [AppInstance], previous: Data?) {
         // Before quitting: a renewal on the way out leaves the item without a trace of its account, and this
         // copy is what recognizes it then.
         try saveOutgoing(before)
         if let refusal = refusal() ?? extra() { throw SeatError(refusal) }
-        let closed = try await quit()
+        let closed = try await quit(account, ending: limit, reopenOnFailure: true)
         do {
             let previous = try current()
             guard previous?.key == before?.key else {
@@ -265,7 +265,7 @@ struct AntigravitySeat: SeatAdapter {
             guard await desktop.instances().isEmpty else {
                 throw SeatError("Antigravity was reopened before the account was changed. Try again.")
             }
-            try journal.begin(app, from: previous?.key, to: account, now: now())
+            try journal.begin(app, from: previous?.key, to: value == nil ? nil : account, now: now())
             do {
                 try write(value)
             } catch {
@@ -273,20 +273,22 @@ struct AntigravitySeat: SeatAdapter {
             }
             return (closed, previous?.value)
         } catch {
-            await desktop.reopen(closed)
+            if (error as? SeatError)?.leftChanged != true { await desktop.reopen(closed) }
             throw error
         }
     }
 
     /// Quits the app and waits for its server, which holds the sign-in and could write it back.
-    private func quit() async throws -> [AppInstance] {
-        let closed = try await desktop.quitAll(timing, name: "Antigravity")
+    private func quit(_ account: AccountKey, ending limit: SessionLimit, reopenOnFailure: Bool) async throws -> [AppInstance] {
+        let closed = try await desktop.quitAll(timing, name: "Antigravity", reopenOnFailure: reopenOnFailure) {
+            try limit.check(ChangePlan(app: app, account: account, effect: .restartsApp))
+        }
         let deadline = ContinuousClock.now + timing.quit
         while true {
             // An unreadable process list counts as still running.
             if let found = try? processes.all(), AntigravityProcesses(found, ownPID: getpid()).appServer == 0 { return closed }
             guard ContinuousClock.now < deadline else {
-                await desktop.reopen(closed)
+                if reopenOnFailure { await desktop.reopen(closed) }
                 throw SeatError("Antigravity is still running in the background. Quit it, then try again.")
             }
             try? await Task.sleep(for: timing.poll)
@@ -333,7 +335,7 @@ struct AntigravitySeat: SeatAdapter {
     ) async -> SeatError {
         do {
             // The app has to be closed first: it would write its own sign-in over the one put back.
-            _ = try await quit()
+            _ = try await quit(app.key(copy.identity), ending: .upTo(0), reopenOnFailure: false)
         } catch {
             return app.failed(cause, putBack: false)
         }
@@ -342,7 +344,7 @@ struct AntigravitySeat: SeatAdapter {
             try? store.save(app, identity: copy.identity, payload: value, marks: marks, now: now())
         }
         let back = restore(previous)
-        await desktop.reopen(closed)
+        if back { await desktop.reopen(closed) }
         return app.failed(cause, putBack: back)
     }
 }

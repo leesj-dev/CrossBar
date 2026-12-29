@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// Anthropic budgets its usage endpoint per account and answers frequent reset-grants reads with 429s, so
@@ -14,16 +15,16 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         let clock = TestClock(Self.start)
         let http = Self.anthropic()
         let runtime = try makeRuntime(http: http, clock: clock)
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
 
         await store.refreshAll()
         XCTAssertEqual(kinds(http), ["usage", "grants"])
-        XCTAssertEqual(resetsAvailable(store.snapshots[runtime.provider.id]?.lines ?? []), 1, "the launch pass shows the grants")
+        XCTAssertEqual(resetsAvailable(store.snapshots[runtime.card.id]?.lines ?? []), 1, "the launch pass shows the grants")
 
         clock.set(Self.start.addingTimeInterval(RefreshSetting.interval / 2))
         await store.refreshHourlyReads()
         XCTAssertEqual(kinds(http), ["usage", "grants", "profile"])
-        XCTAssertEqual(store.snapshots[runtime.provider.id]?.plan, "Max")
+        XCTAssertEqual(store.snapshots[runtime.card.id]?.plan, "Max")
     }
 
     func testTheGrantsAndTheProfileAreReadHourly() async throws {
@@ -48,7 +49,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         let clock = TestClock(Self.start)
         let http = Self.anthropic()
         let runtime = try makeRuntime(http: http, clock: clock)
-        let cached = ProviderSnapshot(providerID: runtime.provider.id, displayName: runtime.provider.displayName, lines: [])
+        let cached = AccountSnapshot(cardID: runtime.card.id, displayName: runtime.card.displayName, lines: [])
         runtime.restore(cached)
 
         _ = await runtime.refreshHourlyReads(of: cached)
@@ -127,11 +128,11 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         let account = Account(kind: .claude, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "token-a")), for: account.id)
-        func launch() -> WidgetDataStore {
-            let runtime = AccountProviderRuntime(
+        func launch() -> LimitsStore {
+            let runtime = AccountRuntime(
                 account: account, vault: vault, http: http, now: { clock.now }, claudeSessions: ClaudeSessions(defaults: defaults)
             )
-            return WidgetDataStore.forTesting([runtime], defaults: defaults, now: { clock.now })
+            return LimitsStore.forTesting([runtime], defaults: defaults, now: { clock.now })
         }
         await launch().refreshAll()
         XCTAssertEqual(http.requests.count, 1)
@@ -159,9 +160,9 @@ final class ClaudeRequestCadenceTests: XCTestCase {
             let account = Account(kind: .claude, label: label)
             let vault = InMemoryCredentialVault()
             try vault.save(.oauth(OAuthTokens(accessToken: "token-\(label)", extras: [OAuthTokens.identityKey: "acct/org"])), for: account.id)
-            return AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.now }, claudeSessions: sessions)
+            return AccountRuntime(account: account, vault: vault, http: http, now: { clock.now }, claudeSessions: sessions)
         }
-        let store = WidgetDataStore.forTesting(runtimes, defaults: isolatedDefaults(), now: { clock.now })
+        let store = LimitsStore.forTesting(runtimes, defaults: isolatedDefaults(), now: { clock.now })
 
         await store.refreshAll()
 
@@ -169,7 +170,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         XCTAssertEqual(http.requests.filter(\.isClaudeResetGrantsCheck).count, 1, "the second card waits for the first card's grants read")
         for runtime in runtimes {
             XCTAssertEqual(
-                store.snapshots[runtime.provider.id]?.line(label: "Session"),
+                store.snapshots[runtime.card.id]?.line(label: "Session"),
                 .percent("Session", 42, resetsAt: Self.farFuture, periodMs: MetricPeriod.sessionMs))
         }
     }
@@ -199,7 +200,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         let clock = TestClock(Self.start)
         let http = Self.anthropic()
         let runtime = try makeRuntime(http: http, clock: clock)
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
         await store.refreshAll()
         await store.refreshHourlyReads()
 
@@ -216,13 +217,13 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         let clock = TestClock(Self.start)
         let http = Self.anthropic(claim: { .json(#"{"result":"reset","resets_left":0,"cleared":["five_hour"]}"#) })
         let runtime = try makeRuntime(http: http, clock: clock)
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
         await store.refreshAll()
         await store.refreshHourlyReads()
         let refreshed = expectation(description: "the post-claim refresh")
         let service = try XCTUnwrap(runtime.resetClaimService {
             defer { refreshed.fulfill() }
-            return await store.refresh(providerID: runtime.provider.id, force: true)
+            return await store.refresh(cardID: runtime.card.id, force: true)
         })
         let sentBefore = http.requests.count
 
@@ -231,7 +232,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
 
         XCTAssertEqual(outcome, .success)
         XCTAssertEqual(kinds(http).dropFirst(sentBefore), ["claim", "usage"])
-        XCTAssertEqual(resetsAvailable(store.snapshots[runtime.provider.id]?.lines ?? []), 0)
+        XCTAssertEqual(resetsAvailable(store.snapshots[runtime.card.id]?.lines ?? []), 0)
     }
 
     func testSpendingAGrantsLastResetLetsTheNextGrantBeClaimedAfterTheNextGrantsRead() async throws {
@@ -248,13 +249,13 @@ final class ClaudeRequestCadenceTests: XCTestCase {
             }
         )
         let runtime = try makeRuntime(http: http, clock: clock)
-        let store = WidgetDataStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults(), now: { clock.now })
         await store.refreshAll()
         await store.refreshHourlyReads()
         let refreshed = expectation(description: "the post-claim refresh")
         let service = try XCTUnwrap(runtime.resetClaimService {
             defer { refreshed.fulfill() }
-            return await store.refresh(providerID: runtime.provider.id, force: true)
+            return await store.refresh(cardID: runtime.card.id, force: true)
         })
         let outcome = await service.claim(ResetItem(kind: .full, expiresAt: Self.start, claim: .claudeGrant("a")), requestID: "redeem-1")
         await fulfillment(of: [refreshed], timeout: 1)
@@ -263,7 +264,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         clock.set(Self.start.addingTimeInterval(RefreshSetting.interval))
         await store.refreshAll()
 
-        let status = runtime.claude.session?.resetGrants.check?.status
+        let status = runtime.claudeSession?.resetGrants.check?.status
         XCTAssertNil(status?.claimableGrant("a"), "grant a's last reset is spent")
         XCTAssertNotNil(status?.claimableGrant("b"), "grant b's reset stays after the next pass's grants read")
     }
@@ -314,7 +315,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         }
         let runtime = try makeRuntime(http: http, clock: clock)
         let expiries = ["2099-01-01T00:00:00Z", "2099-02-01T00:00:00Z"].compactMap(CrossBarISO8601.date(from:))
-        let cached = ProviderSnapshot(providerID: runtime.provider.id, displayName: runtime.provider.displayName, lines: [
+        let cached = AccountSnapshot(cardID: runtime.card.id, displayName: runtime.card.displayName, lines: [
             .values(label: ClaudeResetGrantStatus.lineLabel, values: [MetricValue(number: 2, kind: .count, label: "available")], expiriesAt: expiries)
         ])
         runtime.restore(cached)
@@ -347,9 +348,9 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         let account = Account(kind: .claude, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "token-a", refreshToken: "refresh-a")), for: account.id)
-        func launch() -> (AccountProviderRuntime, WidgetDataStore) {
-            let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.now })
-            return (runtime, WidgetDataStore.forTesting([runtime], defaults: defaults, now: { clock.now }))
+        func launch() -> (AccountRuntime, LimitsStore) {
+            let runtime = AccountRuntime(account: account, vault: vault, http: http, now: { clock.now })
+            return (runtime, LimitsStore.forTesting([runtime], defaults: defaults, now: { clock.now }))
         }
         let (_, firstLaunch) = launch()
         await firstLaunch.refreshAll()
@@ -360,10 +361,10 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         XCTAssertEqual(items.map(\.kind.title), ["Weekly Reset"], "the saved kinds show before anything is read")
         XCTAssertEqual(items.map(\.usable), [true], "and so does Use")
 
-        let offline = await relaunched.claimClaudeResetGrant("w", redeemRequestID: "redeem-1")
+        let offline = await relaunched.claim(.claudeGrant("w"), requestID: "redeem-1")
         reachable.value = true
         left.value = 0
-        let spentElsewhere = await relaunched.claimClaudeResetGrant("w", redeemRequestID: "redeem-2")
+        let spentElsewhere = await relaunched.claim(.claudeGrant("w"), requestID: "redeem-2")
 
         XCTAssertEqual(offline, .failed(.connection), "the saved answer alone spends nothing")
         XCTAssertEqual(spentElsewhere, .noCredit, "a fresh check that finds the reset gone spends nothing")
@@ -382,9 +383,9 @@ final class ClaudeRequestCadenceTests: XCTestCase {
         let account = Account(kind: .claude, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "token-a", refreshToken: "refresh-a")), for: account.id)
-        func launch() -> (AccountProviderRuntime, WidgetDataStore) {
-            let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.now })
-            return (runtime, WidgetDataStore.forTesting([runtime], defaults: defaults, now: { clock.now }))
+        func launch() -> (AccountRuntime, LimitsStore) {
+            let runtime = AccountRuntime(account: account, vault: vault, http: http, now: { clock.now })
+            return (runtime, LimitsStore.forTesting([runtime], defaults: defaults, now: { clock.now }))
         }
         let (_, firstLaunch) = launch()
         await firstLaunch.refreshAll()
@@ -396,7 +397,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
 
         let items = relaunched.resetClaimService(refreshAccount: { .refreshed })?.items ?? []
         XCTAssertEqual(items.map(\.kind.title), ["Weekly Reset"], "the saved kinds stay after the read fails")
-        XCTAssertNotNil(store.snapshots[relaunched.provider.id]?.resetGrants, "and are saved again for the next launch")
+        XCTAssertNotNil(store.snapshots[relaunched.card.id]?.resetGrants, "and are saved again for the next launch")
     }
 
     func testEachLoginReadsItsOwnGrants() async throws {
@@ -411,7 +412,7 @@ final class ClaudeRequestCadenceTests: XCTestCase {
             let account = Account(kind: .claude, label: token)
             let vault = InMemoryCredentialVault()
             try vault.save(.oauth(OAuthTokens(accessToken: token)), for: account.id)
-            return AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.now }, claudeSessions: sessions)
+            return AccountRuntime(account: account, vault: vault, http: http, now: { clock.now }, claudeSessions: sessions)
         }
 
         var rows: [Double?] = []
@@ -430,10 +431,10 @@ final class ClaudeRequestCadenceTests: XCTestCase {
 
     private func makeRuntime(
         http: RoutingHTTPClient, clock: TestClock, vault: any CredentialVault = InMemoryCredentialVault()
-    ) throws -> AccountProviderRuntime {
+    ) throws -> AccountRuntime {
         let account = Account(kind: .claude, label: "Work")
         try vault.save(.oauth(OAuthTokens(accessToken: "token-a", refreshToken: "refresh-a")), for: account.id)
-        return AccountProviderRuntime(account: account, vault: vault, http: http, now: { clock.now })
+        return AccountRuntime(account: account, vault: vault, http: http, now: { clock.now })
     }
 
     private func kinds(_ http: RoutingHTTPClient) -> [String] {

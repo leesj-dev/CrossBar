@@ -1,3 +1,4 @@
+import CrossBarSessions
 import Foundation
 import os
 
@@ -14,42 +15,43 @@ struct ClaudeCodeSessions: Sendable {
     let folder: URL
     let processes: any ProcessList
 
+    private static let unreadable = SeatError("CrossBar couldn't check Claude Code sessions. Try again.")
+
     func running() throws -> Running {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch CocoaError.fileReadNoSuchFile {
+            files = []
+        } catch {
+            throw Self.unreadable
+        }
         let table = ProcessTable(try processes.all())
         var running = Running()
         for file in files where file.pathExtension == "json" {
-            let session = (try? Data(contentsOf: file))
-                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-            // A home folder shared with a virtual machine can hold that machine's sessions.
-            if let domain = nonEmpty(session["pidDomain"]), domain != "darwin" { continue }
-            guard let pid = (session["pid"] as? NSNumber)?.int32Value ?? Int32(file.deletingPathExtension().lastPathComponent),
-                  let process = table[pid], Self.started(process, matches: nonEmpty(session["procStart"])),
+            let filePID = Int32(file.deletingPathExtension().lastPathComponent)
+            guard let data = try? Data(contentsOf: file),
+                  let session = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                if let filePID, let process = table[filePID], !Self.isDaemon(process) { throw Self.unreadable }
+                continue
+            }
+            // A start time that can't be compared counts, so a doubt refuses a change instead of allowing it.
+            guard let pid = (session["pid"] as? NSNumber)?.int32Value ?? filePID,
+                  let process = table[pid], claudeSession(session, canBelongToProcessStartedAt: process.started),
                   !Self.isDaemon(process) else { continue }
             // Programs started from a session of the app inherit its entrypoint, so the process has to come
             // from the app as well. A session with no entrypoint uses the terminal's sign-in.
             if nonEmpty(session["entrypoint"]) == "claude-desktop", table.isStarted(process, by: ["Claude.app"]) {
                 running.claudeApp += 1
+            } else if nonEmpty(session["entrypoint"]) == "claude-desktop",
+                      table.ancestors(of: process).contains(where: { $0.executable.isEmpty }) {
+                // It may be the app's, and a change would end it without having counted it.
+                throw Self.unreadable
             } else {
                 running.terminal += 1
             }
         }
         return running
-    }
-
-    /// A file outlives its process, whose number another program can then have. A start time that can't be
-    /// compared counts as the same process, so a doubt refuses a change instead of allowing it.
-    private static func started(_ process: RunningProcess, matches text: String?) -> Bool {
-        guard let started = process.started, let text else { return true }
-        // Claude Code writes the time in UTC. The local time is accepted in case that changes.
-        let dates = [TimeZone(identifier: "UTC")!, .current].compactMap { zone -> Date? in
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = zone
-            formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-            return formatter.date(from: text.split(separator: " ").joined(separator: " "))
-        }
-        return dates.isEmpty || dates.contains { abs($0.timeIntervalSince(started)) < 2 }
     }
 
     /// `claude daemon run` never ends and renews the terminal's sign-in every few hours. Waiting for it would

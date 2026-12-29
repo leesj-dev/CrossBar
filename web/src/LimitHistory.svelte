@@ -252,11 +252,6 @@
     color: var(--am-muted);
   }
 
-  .num {
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
-  }
-
   .chart {
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr);

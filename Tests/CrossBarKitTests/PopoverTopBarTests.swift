@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -8,7 +9,7 @@ final class PopoverTopBarTests: QuietWindowTestCase {
     func testTheAddNewAccountButtonOpensAddAccount() async throws {
         let defaults = isolatedDefaults()
         let container = AppContainer.forTesting(
-            accounts: AccountStore(defaults: defaults, vault: InMemoryCredentialVault()),
+            accounts: AccountStore.forTesting(defaults: defaults),
             defaults: defaults
         )
         let popover = container.popover
@@ -19,7 +20,7 @@ final class PopoverTopBarTests: QuietWindowTestCase {
             .environment(container)
             .environment(container.layout)
             .environment(popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
             .environment(container.renaming)
         let (window, host) = show(view, in: .titled, size: CGSize(width: PanelMetrics.width, height: 400))
         XCTAssertNil(window.attachedSheet)
@@ -29,7 +30,7 @@ final class PopoverTopBarTests: QuietWindowTestCase {
         pressAccessibly(try XCTUnwrap(accessibleButton("Add New Account", in: host)))
         try await waitUntil { window.attachedSheet != nil }
 
-        XCTAssertTrue(popover.isAddingAccount)
+        XCTAssertEqual(popover.accountSheet, .add)
         let sheet = try XCTUnwrap(window.attachedSheet, "the button didn't present the Add Account sheet")
         XCTAssertFalse(QuietTestProcess.onAScreen(sheet), "the sheet shows on a screen")
     }

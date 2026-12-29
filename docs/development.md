@@ -13,14 +13,16 @@ This page is for working on CrossBar itself. To install or build the app for eve
 
 ```text
 Sources/CrossBarApp/       App entry point and the Sparkle updater (the only target that links Sparkle)
-Sources/CrossBarKit/       Menu bar panel, tabs, settings, providers and stores
+Sources/CrossBarKit/       Menu bar panel, tabs, settings and stores
+Sources/CrossBarAccounts/  Accounts, providers, sign-ins and the last readings; nothing that draws
 Sources/CrossBarUsage/     Reads the engine's report and turns it into costs, models and sessions
 Sources/CrossBarSessions/  Claude desktop session list sync and the session catalog
 Sources/CrossBarSeats/     Which account each app on this Mac is signed in to, and changing it
 Sources/CrossBarLink/      Runs the server in the app, talks to it or to another Mac's, and publishes it with Tailscale
 Sources/CrossBarServer/    The server: the limit history, the phone's API and the API of other Macs (SwiftNIO, SQLite)
 Sources/CrossBarMessages/  What the app, the server and the servers of other Macs say to each other
-Sources/CrossBarFiles/     Private file helpers that CrossBarSeats and CrossBarSessions share
+Sources/CrossBarLinkLines/ JSON lines for crossbar-server and tests
+Sources/CrossBarSystem/    File, process and encoding helpers
 Sources/CrossBarCLI/       The `crossbar` command line tool
 Sources/CrossBarServerTool/ `crossbar-server`, the server as a program of its own for work on the page; it never ships
 engine/                    Rust usage engine (`crossbar-engine`) built on tokscale-core
@@ -47,10 +49,14 @@ Running the development build next to an installed copy is not supported, becaus
 ## Tests
 
 ```sh
-script/test_quiet.sh
+script/check.sh
 ```
 
-runs the whole suite without letting test windows take the keyboard. `swift test --filter CrossBarUsageTests` runs only the usage tests. The engine and the page have their own tests:
+This builds the engine for the CLI tests, checks that each Swift target declares the CrossBar modules it imports, runs the Swift and engine tests, lints the app and page, and runs the page tests. It lists any failures at the end. GitHub Actions runs the same command on macOS 26 for pull requests and pushes to `main`.
+
+On a Mac someone is using, `script/test_quiet.sh` checks the frontmost app five times a second and fails if a test took the keyboard. On the runner, `CI=true` turns off that watch. The checks leave out tests that need the keyboard. Run them on an idle Mac with `CROSSBAR_FOCUS_TESTS=1 script/test_quiet.sh --filter 'InlineRenameFocusTests|MetricMenuTests'`.
+
+To run just the Swift tests, use `script/test_quiet.sh`, or `script/test_quiet.sh --filter CrossBarUsageTests` for the usage tests. Without a built engine, that suite skips `UsageCommandTests.testCollectsThroughTheEngine`; `script/check.sh` builds the engine first. The engine and the page have their own tests:
 
 ```sh
 (cd engine && cargo test --locked)
@@ -61,18 +67,33 @@ runs the whole suite without letting test windows take the keyboard. `swift test
 
 `script/compare_chronicles.py` checks that CrossBar and a local checkout of [Chronicles](https://github.com/leesj-dev/Chronicles), a separate dashboard by the same author, count and price usage the same way. It is optional; neither app needs the other.
 
-`script/check_removed.sh` looks for code that the original port was meant to leave out. Some provider names it bans were later brought back on purpose, so it currently reports them.
-
 ## Lint and format
 
 `script/lint.sh` checks the Swift code with SwiftFormat and SwiftLint and the page with oxfmt, oxlint and svelte-check, and changes nothing. `script/lint.sh swift` and `script/lint.sh web` check only one of them, and `script/lint.sh format` rewrites the sources in the format. The first run downloads the pinned SwiftFormat and SwiftLint into `.build/lint-tools`.
+
+## Accounts and providers
+
+`CrossBarAccounts` is what the app and `crossbar` share, so the command line tool links no view. Its declarations are `package` only where another target uses them. In `CrossBarKit`, `Support`, `Models` and `Services` use nothing from `Stores`, `Views` or `App`, and `Stores` nothing from `Views` or `App`; views read the app's parts from `AppContainer`. The tests of both targets are in `CrossBarKitTests`.
+
+- An `Account` is what is stored, and an `AccountCard` what the app shows it as. A card has an `id` such as `claude@1a2b3c4d` (`cardID`), which the settings and `crossbar` use too. "Provider" always means the company, `ProviderKind`.
+- `AccountRuntime` reads one account: `AccountSignIn` loads, renews and saves its sign-in, and the provider's `UsageSource` reads the usage. The result is an `AccountSnapshot` of labelled lines. A `MetricDescriptor` says which line a row shows, and a `MetricReading` is that row with its values.
+- `LimitsStore` has the runtimes and the snapshots. `LimitsRefresher` decides when they are read, and `SignInReplacement` is the only way to give an account another sign-in.
+- `AccountStore` changes one account at a time. It writes the Keychain item first and the list after it, both off the main actor, and quitting waits for them.
+- The names of types and properties are free to change, but not what is stored or sent: settings keys, JSON fields, raw values, the lines' labels and the plan names. `CodingKeys` keep the old field where a property has another name.
+- To add a provider, make a folder in `Providers` with its client, mapper, metrics, source and sign-in, and add a case to `ProviderKind`. The compiler names the switches that need it, and a test asks for its mark in `web/src/marks.ts`.
+- A request that spends a reset calls `AccountSignIn.requireAccount` right before it is sent, and keeps its request id until the provider has said what became of it.
+
+## The session list and the sync
+
+`SessionCatalog` in `CrossBarSessions/Catalog` has one reader for each tool. `listing()` looks at the folders once, and `next(_:)` opens only the files the next page needs, so a page never misses or repeats a session. The sync (`SessionSyncEngine`) shares the record parser with it and nothing else, because it deletes.
 
 ## Changing accounts
 
 `SeatController` in `CrossBarSeats` is the only code that changes the account of an app. It has one adapter per app, and one change runs at a time across every process, under the lock file `SignIns/.lock` that earlier versions use too.
 
-- `SeatController.live()` reaches this Mac's real sign-ins and stops a test that calls it. `AppContainer` has no default for its controller; tests pass `.isolated(home:)`, or one made of fake adapters.
+- `SeatController.live()` reaches this Mac's real sign-ins and stops a test that calls it. `AppContainer` has no default for its controller; tests pass `.isolated(home:)`, or one made of fake adapters. Nothing else that `AppContainer`, `AccountStore` or a login reaches this Mac or the network with has a default either: `AppContainer.live` puts the real ones together, and tests call `.forTesting`.
 - `ChangeJournal` (`SignIns/.changes.json`) records a change before the first write and until its result has been checked: the app, the two account keys and the phase, nothing secret. An entry that is still there belongs to a change that was cut short or could not be undone. `SeatController` hands it to the adapter's `recover` at launch and before every save or change. Until that succeeds, the app's sign-in is neither saved nor replaced, and the reason is its `problem`. An entry that can't be read holds up only its own app; a file that can't be read holds up all of them until the user deletes it, as the message says. `recover` quits and opens no app, and replaces nothing CrossBar has no copy of.
+- The sign-ins of Claude Code and Antigravity are written with `/usr/bin/security`, as those tools do it, so the item's access list stays as it is and macOS asks nothing. The value goes to `security -i` on standard input. One whose command line is longer than `security -i` reads (4,032 bytes, an item of about 2 KB, since it is written as hex) goes in the arguments instead. That gives programs of the same user nothing they didn't have, but other users logged in to the Mac can see it in the process list while the command runs. It is left so on purpose. Use another way only after trying it on a Keychain item made for the test.
 - Every save goes through `requireOneAccount`, which refuses a sign-in whose parts name two accounts, or whose session cookie or refresh token is the one saved for another account.
 - Don't use the apps' own Log Out while testing, or `codex login` over a sign-in you want to keep: both end the sign-in on the server, and its saved copy with it. `beginSignIn`, for the Claude app and Antigravity, therefore saves the current sign-in and takes it out of the app first, under a journal entry without a target.
 - Claude Code and Codex sign in through the browser instead, without touching the app's sign-in. `SeatController.signInWithBrowser` refuses what would be refused later, then `CommandLineSignIn` runs `claude auth login` or `codex login` with an empty folder (`Application Support/<bundle id>/SignIn/<app>`) as its `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, and hands back a `NewSignIn` that only lives in memory. Claude Code keeps the tokens in a Keychain item named after a digest of that folder's path, so the path is fixed: a crash's leftovers are cleared at the next launch or sign-in, and so is the program itself, which `<app>.json` beside the folder names. Neither the change lock nor `isBusy` is held while the browser is open.
@@ -90,7 +111,7 @@ runs the whole suite without letting test windows take the keyboard. `swift test
 
 `LocalServer` in `CrossBarServer` keeps the history of the limits and answers the phone. It is an actor in the app's own process with a thread of its own. It reads no sign-in and calls no provider, and `CrossBarServer` never depends on `CrossBarSeats`: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History** is on in **Settings → Advanced** or **Web Dashboard** in **Settings → Devices**, or while this Mac is the hub, or was it until some Macs that were off have followed; all are off by default.
 
-- The app and the server exchange the values in `CrossBarMessages`. They are JSON only between Macs, and between a test program and `crossbar-server`, which reads and writes one object per line.
+- The app and the server exchange the values in `CrossBarMessages`. They are JSON only between Macs, and between a test program and `crossbar-server`, which reads and writes one object per line using `CrossBarLinkLines`.
 - Requests come from other devices, and a trap in the server would end the whole app. Arithmetic on numbers from outside therefore reports its overflow or stays within bounds, and nothing from outside is force-unwrapped or used as an index unchecked.
 - `LinkServer` starts and stops the server, and tries again after longer and longer waits when it can't start. A newer database, unreadable data and missing page files are final.
 - `LinkBridge` turns the stores into messages. It collects changes for 200 ms and sends whole states, and everything again once a server is ready. Never send it `SeatStore.addresses`, or a text that still has an address in it.
@@ -99,12 +120,18 @@ runs the whole suite without letting test windows take the keyboard. `swift test
 - Another Mac's app connects to the server of the hub (`MainMac` in the code), which never connects to it. `MainMacLink` takes the same messages as `LinkServer`, so `LinkBridge` doesn't know which one it feeds. It reports with `PUT /api/v1/mac/state` and waits for news with `GET /api/v1/mac/updates`, which answers as soon as something is new, or after 25 seconds. A Mac that hasn't asked for 40 seconds counts as off.
 - Usage travels in parts (`UsagePart`): what one session used with one model in a quarter of an hour, with no title, path or text. Each app sends the UTC days that changed, the server keeps them by Mac and day and passes them on unread, and `UsageReport.adding` adds them up in each app. Of a part that several Macs have, the one with the most tokens counts. A connected Mac keeps the others' usage in `OtherMacsUsage.json`, for when it can't reach the hub.
 - A Mac's name goes with the time it was chosen (`named_at`), and the latest one counts, so it can be changed on any Mac.
-- The next hub does the work of a move (`LinkStore+Hub.swift`, `Hub.swift` in `CrossBarServer`). It starts its server, copies `GET /api/v1/mac/hub/archive` page by page, and only then sends `POST /api/v1/mac/hub/hand-over`, which can be repeated. From then on the hub so far answers every Mac with 410 `moved` and the new address. The archive holds the hashes of the Macs' tokens, so each Mac keeps its own. The hub so far runs that way until every Mac has left it, or for 30 days (`moved` in its database).
+- The next hub does the work of a move (`LinkStore+Hub.swift`, `Hub.swift` in `CrossBarServer`). It starts its server, copies `GET /api/v1/mac/hub/archive` page by page, and only then sends `POST /api/v1/mac/hub/hand-over`, which can be repeated. From then on the hub so far answers every Mac with 410 `moved` and the new address. The archive holds the hashes of the Macs' tokens, so each Mac keeps its own. `HubTakeOver` holds everything about a move on the next hub, and what is left to do is saved, so CrossBar goes on with it after a restart. The hub so far runs that way until every Mac has left it, or for 30 days (`moved` in its database).
 - A Mac asks the server before it carries out a request, and the server agrees once and in time, so a Mac that wakes up later changes nothing. Its token is good only for its own state, and is kept in its Keychain.
 - `ServerFolders.live()` and `Tailscale.live()` stop a test that calls them. `AppContainer` gets a `LinkStore` that does nothing unless it is given another; tests use `FakeServers`.
 - The development build has its own history, in `~/Library/Application Support/io.github.leesj-dev.crossbar.dev/Server/`.
 
 To work on the page, `(cd web && npm run dev:mock)` serves it with invented answers. `python3 -I script/fake_app.py` plays the app for `crossbar-server` (build it with `swift build --product crossbar-server`) and prints a local address and a code. With `--second-mac` an invented Mac mini is connected as well, and Return turns it off and on.
+
+`THIRD_PARTY_NOTICES.md` lists the Rust code linked into `crossbar-engine`, with the license texts, and the app carries the file in `Contents/Resources`. Update it when `engine/Cargo.lock` or the toolchain changes. This lists what is linked for one target (run it for `x86_64-apple-darwin` too):
+
+```sh
+(cd engine && cargo tree --locked --target aarch64-apple-darwin -e normal,no-proc-macro --prefix none --format '{p} {l}' | sed 's/ (\*)//' | sort -u)
+```
 
 `web/public/licenses.txt` lists the work of others in the page and the server, with SwiftNIO and the packages it brings. Update it when their versions in `Package.resolved`, a font or an icon changes.
 
@@ -134,8 +161,9 @@ Back both up: Keychain Access exports the certificate with its private key as .p
 
 To release:
 
-1. Set the version in `VERSION`.
-2. Run `script/build_dmg.sh`. It builds the universal app into `dist/release/`, packs `CrossBar-<version>.dmg`, and writes `appcast.xml` pointing at that release's download.
-3. Tag the commit `v<version>`, create a GitHub release for the tag, and attach the `.dmg` and `appcast.xml`. Installed copies read the appcast of the latest release.
+1. Look at what changed in [OpenUsage](https://github.com/robinebers/openusage) since the commit named in `docs/provenance.md`, port only fixes to a provider's API, a sign-in or security, and note the last commit you looked at. The `*UsageClient` and `*UsageMapper` files have the same names there.
+2. Set the version in `VERSION`.
+3. Run `script/build_dmg.sh`. It builds the universal app into `dist/release/`, packs `CrossBar-<version>.dmg`, and writes `appcast.xml` pointing at that release's download.
+4. Tag the commit `v<version>`, create a GitHub release for the tag, and attach the `.dmg` and `appcast.xml`. Installed copies read the appcast of the latest release.
 
 A release is not notarized and is signed without the hardened runtime: without a Team ID, library validation would refuse Sparkle.

@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class CodexUsageClientAndMapperTests: XCTestCase {
@@ -54,8 +55,8 @@ final class CodexUsageClientAndMapperTests: XCTestCase {
     @MainActor
     func testExtraUsageCreditsHideWhileCreditsAreOffAndShowAtZeroWhileOn() throws {
         let account = Account(kind: .codex, label: "ChatGPT")
-        let provider = AccountProviderRuntime.provider(for: account)
-        let descriptor = try XCTUnwrap(AccountProviderRuntime.widgetDescriptors(for: account).first { $0.key == "credits" })
+        let card = AccountCard(account: account)
+        let descriptor = try XCTUnwrap(account.metricDescriptors.first { $0.key == "credits" })
         let cases: [(String, Double?)] = [(#"{ "has_credits": false, "balance": "0" }"#, nil), (#"{ "has_credits": false }"#, nil),
                                           (#"{ "has_credits": true, "balance": "0" }"#, 0), (#"{ "balance": 0 }"#, 0),
                                           (#"{ "has_credits": true, "balance": "1" }"#, 1)]
@@ -63,13 +64,13 @@ final class CodexUsageClientAndMapperTests: XCTestCase {
             let body = Data(#"{ "credits": \#(credits) }"#.utf8)
             let response = HTTPResponse(statusCode: 200, headers: [:], body: body)
             let usage = try CodexUsageMapper.mapUsageResponse(response)
-            let snapshot = ProviderSnapshot(provider: provider, plan: usage.plan, lines: usage.lines)
+            let snapshot = AccountSnapshot(card: card, plan: usage.plan, lines: usage.lines)
             let defaults = isolatedDefaults()
-            let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots")
-            cache.save([provider.id: snapshot])
-            let runtime = StubRuntime(provider: provider, descriptors: [descriptor], snapshot: snapshot)
-            let store = WidgetDataStore.forTesting([runtime], cache: cache, defaults: defaults)
-            let accounts = store.accounts(in: [ProviderMetrics(provider: provider, metrics: [descriptor])])
+            let cache = AccountSnapshotCache(userDefaults: defaults, storageKey: "snapshots")
+            cache.save([card.id: snapshot])
+            let runtime = StubRuntime(card: card, descriptors: [descriptor], snapshot: snapshot)
+            let store = LimitsStore.forTesting([runtime], cache: cache, defaults: defaults)
+            let accounts = store.accounts(in: [CardMetrics(card: card, metrics: [descriptor])])
 
             let data = store.data(for: descriptor)
             let left = descriptor.limitResources.first { $0.kind == .balance }?.value(in: data.values)?.number

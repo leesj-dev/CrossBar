@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -24,7 +25,7 @@ final class MenuBarStripGateTests: XCTestCase {
 
     private func makeContent(value: String, badge: String? = nil) -> MenuBarContent {
         MenuBarContent(accounts: [MenuBarContent.Account(
-            provider: Provider(id: "claude", kind: .claude, badge: badge),
+            card: AccountCard(id: "claude", kind: .claude, badge: badge),
             values: [MenuBarContent.Value(id: "claude.session", label: "Session", value: value)]
         )])
     }

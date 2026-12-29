@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -10,7 +11,7 @@ final class ResetClaimServiceTests: XCTestCase {
 
     private func makeService(
         outcome: ResetClaimOutcome,
-        refreshOutcomes: [WidgetDataStore.RefreshOutcome] = [.refreshed],
+        refreshOutcomes: [RefreshOutcome] = [.refreshed],
         recorder: Recorder,
         refreshed: XCTestExpectation
     ) -> ResetClaimService {
@@ -45,7 +46,7 @@ final class ResetClaimServiceTests: XCTestCase {
     }
 
     func testThePostClaimRefreshRunsOnceWhateverItReturns() async {
-        for refresh in [WidgetDataStore.RefreshOutcome.skipped, .failed, .backedOff] {
+        for refresh in [RefreshOutcome.skipped, .failed, .backedOff] {
             let recorder = Recorder()
             let refreshed = expectation(description: "the post-claim refresh answering \(refresh)")
             let service = makeService(outcome: .success, refreshOutcomes: [refresh], recorder: recorder, refreshed: refreshed)
@@ -59,7 +60,7 @@ final class ResetClaimServiceTests: XCTestCase {
 
     func testOnlyClaudeCodexAndZAIAccountsGetAClaimService() {
         for kind in ProviderKind.allCases {
-            let runtime = AccountProviderRuntime(account: Account(kind: kind, label: "Work"), vault: InMemoryCredentialVault())
+            let runtime = AccountRuntime(account: Account(kind: kind, label: "Work"), vault: InMemoryCredentialVault())
             let service = runtime.resetClaimService { .refreshed }
             switch kind {
             case .claude, .codex, .zai:
@@ -73,12 +74,13 @@ final class ResetClaimServiceTests: XCTestCase {
 
     func testContainerServesTheCardsClaimAndForcesItsRefreshPastTheBackoff() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let container = AppContainer.forTesting(accounts: accounts, defaults: defaults)
-        let codex = accounts.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "key")))
+        let accounts = AccountStore.forTesting(defaults: defaults)
+        let http = RoutingHTTPClient { _ in .json("", status: 500) }
+        let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
+        let codex = await accounts.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "key")))
         var backedOff = false
         for _ in 0..<200 where !backedOff {
-            backedOff = await container.dataStore.refresh(providerID: codex.cardID) == .backedOff
+            backedOff = await container.limitsStore.refresh(cardID: codex.cardID) == .backedOff
             if !backedOff { try await Task.sleep(for: .milliseconds(5)) }
         }
         XCTAssertTrue(backedOff, "the account's failed refresh puts it in the failure backoff")
@@ -86,12 +88,14 @@ final class ResetClaimServiceTests: XCTestCase {
 
         let service = try XCTUnwrap(container.resetClaim(for: codex.cardID))
         XCTAssertEqual(service.accountID, codex.cardID)
+        let before = http.requests.count
         let refresh = await service.refreshAccount()
         XCTAssertEqual(refresh, .failed, "the post-claim refresh runs despite the backoff")
+        XCTAssertGreaterThan(http.requests.count, before)
     }
 
     func testChatGPTCreditsListAsFullResetsWhateverTheirType() {
-        let runtime = AccountProviderRuntime(account: Account(kind: .codex, label: "Work"), vault: InMemoryCredentialVault())
+        let runtime = AccountRuntime(account: Account(kind: .codex, label: "Work"), vault: InMemoryCredentialVault())
         let expiries = [Date(timeIntervalSince1970: 1_800_000_000), Date(timeIntervalSince1970: 1_800_100_000)]
         let items = runtime.resetClaimService(expiries: expiries) { .refreshed }?.items ?? []
         XCTAssertEqual(items.map(\.kind), [.full, .full])
@@ -108,7 +112,6 @@ final class ResetClaimServiceTests: XCTestCase {
         XCTAssertEqual(ResetClaimFailure(ProviderError.signInExpired(.codex)), .signInExpired)
         XCTAssertEqual(ResetClaimFailure(URLError(.timedOut)), .connection)
         XCTAssertEqual(ResetClaimFailure(ProviderError.connectionFailed), .connection)
-        XCTAssertEqual(ResetClaimFailure(ProviderError.unreachable("Can't reach the server.")), .connection)
         XCTAssertEqual(ResetClaimFailure(ProviderError.requestFailed(500)), .refused)
     }
 
@@ -117,8 +120,8 @@ final class ResetClaimServiceTests: XCTestCase {
         let http = Self.codexHTTP(expiry: expiry, claimed: TestSwitch(false))
         let runtime = try makeCodexRuntime(http: http)
         let defaults = isolatedDefaults()
-        let store = WidgetDataStore.forTesting([runtime], defaults: defaults)
-        let descriptor = try XCTUnwrap(runtime.widgetDescriptors.first { $0.sample.showsResetExpiries })
+        let store = LimitsStore.forTesting([runtime], defaults: defaults)
+        let descriptor = try XCTUnwrap(runtime.metricDescriptors.first { $0.sample.showsResetExpiries })
         await store.refreshAll()
         XCTAssertEqual(store.data(for: descriptor).unboundedDetail, "1 available")
         XCTAssertEqual(store.data(for: descriptor).expiriesAt, [expiry])
@@ -126,7 +129,7 @@ final class ResetClaimServiceTests: XCTestCase {
         let refreshed = expectation(description: "the post-claim refresh")
         let service = try XCTUnwrap(runtime.resetClaimService {
             defer { refreshed.fulfill() }
-            return await store.refresh(providerID: runtime.provider.id, force: true)
+            return await store.refresh(cardID: runtime.card.id, force: true)
         })
         let sentBefore = http.requests.count
         let outcome = await service.claim(Self.credit(expiringAt: expiry), requestID: "redeem-1")
@@ -180,11 +183,11 @@ final class ResetClaimServiceTests: XCTestCase {
         }
     }
 
-    private func makeCodexRuntime(http: RoutingHTTPClient) throws -> AccountProviderRuntime {
+    private func makeCodexRuntime(http: RoutingHTTPClient) throws -> AccountRuntime {
         let account = Account(kind: .codex, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "token")), for: account.id)
-        return AccountProviderRuntime(account: account, vault: vault, http: http)
+        return AccountRuntime(account: account, vault: vault, http: http)
     }
 
     private static func codexHTTP(expiry: Date, claimed: TestSwitch<Bool>) -> RoutingHTTPClient {

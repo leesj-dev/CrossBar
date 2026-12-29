@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -8,8 +9,8 @@ final class AccountRemovalTests: XCTestCase {
     func testRemovingAnAccountDiscardsItsInFlightTokenRefresh() async throws {
         let defaults = isolatedDefaults()
         let vault = InMemoryCredentialVault()
-        let accounts = AccountStore(defaults: defaults, vault: vault)
-        let account = accounts.add(
+        let accounts = AccountStore.forTesting(defaults: defaults, vault: vault)
+        let account = await accounts.added(
             kind: .claude,
             label: "Personal",
             credential: .oauth(OAuthTokens(accessToken: "old-access", refreshToken: "old-refresh", expiresAt: .distantPast))
@@ -24,39 +25,40 @@ final class AccountRemovalTests: XCTestCase {
             )
         }
         let container = AppContainer.forTesting(accounts: accounts, defaults: defaults, http: http)
-        let dataStore = container.dataStore
+        let limitsStore = container.limitsStore
 
-        let refresh = Task { await dataStore.refresh(providerID: account.cardID, force: true) }
+        let refresh = Task { await limitsStore.refresh(cardID: account.cardID, force: true) }
         await network.waitUntilHeld()
-        XCTAssertEqual(dataStore.refreshingProviderIDs, [account.cardID])
+        XCTAssertEqual(limitsStore.refreshingCardIDs, [account.cardID])
         XCTAssertEqual(http.requests.map(\.url.absoluteString), ["https://platform.claude.com/v1/oauth/token"])
 
-        accounts.remove(account.id)
+        try await accounts.remove(account.id)
 
-        XCTAssertTrue(dataStore.refreshingProviderIDs.isEmpty, "removal cancels the refresh before remove returns")
+        XCTAssertTrue(limitsStore.refreshingCardIDs.isEmpty, "removal cancels the refresh before remove returns")
         await network.release()
         let outcome = await refresh.value
 
         XCTAssertEqual(outcome, .skipped)
         XCTAssertNil(try vault.load(account.id), "the late token response must not recreate the credential")
-        XCTAssertNil(dataStore.snapshots[account.cardID])
-        XCTAssertNil(dataStore.errorMessage(for: account.cardID))
-        XCTAssertTrue(dataStore.refreshingProviderIDs.isEmpty)
-        XCTAssertNil(ProviderSnapshotCache(userDefaults: defaults).load()[account.cardID])
+        XCTAssertNil(limitsStore.snapshots[account.cardID])
+        XCTAssertNil(limitsStore.errorMessage(for: account.cardID))
+        XCTAssertTrue(limitsStore.refreshingCardIDs.isEmpty)
+        XCTAssertNil(AccountSnapshotCache(userDefaults: defaults).load()[account.cardID])
         XCTAssertTrue(accounts.accounts.isEmpty)
         XCTAssertTrue(container.layout.displayGroups.isEmpty)
     }
 
-    func testAFailedRemovalKeepsTheAccountAndExplainsTheKeychainError() throws {
+    func testAFailedRemovalKeepsTheAccountAndExplainsTheKeychainError() async throws {
         let vault = FailingVault()
         vault.deleteError.value = KeychainVaultError.status(errSecInteractionNotAllowed)
-        let accounts = AccountStore(defaults: isolatedDefaults(), vault: vault)
-        let account = accounts.add(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "key")))
+        let accounts = AccountStore.forTesting(defaults: isolatedDefaults(), vault: vault)
+        let account = await accounts.added(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "key")))
 
-        accounts.remove(account.id)
+        var problem: String?
+        do { try await accounts.remove(account.id) } catch { problem = error.localizedDescription }
 
         XCTAssertEqual(accounts.accounts.map(\.id), [account.id])
         let keychainReason = try XCTUnwrap(SecCopyErrorMessageString(errSecInteractionNotAllowed, nil) as String?)
-        XCTAssertEqual(accounts.lastError, "CrossBar couldn't use its Keychain item for this account (\(keychainReason)).")
+        XCTAssertEqual(problem, "CrossBar couldn't use its Keychain item for this account (\(keychainReason)).")
     }
 }

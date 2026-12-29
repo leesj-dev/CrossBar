@@ -30,16 +30,19 @@ struct AppTiming: Sendable {
 
 extension ManagedApp {
     /// Quits every running copy and returns them, so the same ones can be opened again. When one stays open,
-    /// those that did quit are opened again and the change stops.
-    func quitAll(_ timing: AppTiming, name: String) async throws -> [AppInstance] {
+    /// the change stops. During undo, leave closed copies closed.
+    func quitAll(
+        _ timing: AppTiming, name: String, reopenOnFailure: Bool = true, beforeQuit: () throws -> Void
+    ) async throws -> [AppInstance] {
         let running = await instances()
+        if !running.isEmpty { try beforeQuit() }
         for instance in running { await requestQuit(instance) }
         let deadline = ContinuousClock.now + timing.quit
         while true {
             let left = await instances()
             if left.isEmpty { return running }
             guard ContinuousClock.now < deadline else {
-                await reopen(running.filter { !left.contains($0) })
+                if reopenOnFailure { await reopen(running.filter { !left.contains($0) }) }
                 throw SeatError("\(name) couldn't quit. Close any open dialogs in it, then try again.")
             }
             try? await Task.sleep(for: timing.poll)

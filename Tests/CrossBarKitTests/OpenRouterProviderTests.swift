@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// `/api/v1/key` and `/api/v1/credits` shaped as OpenRouter's API reference documents them. Ported from
@@ -40,19 +41,19 @@ final class OpenRouterProviderTests: XCTestCase {
     private static let now = ISO8601DateFormatter().date(from: "2026-10-29T11:00:00Z")!
 
     private func runtime(_ handler: @escaping @Sendable (HTTPRequest) async throws -> HTTPResponse) throws
-        -> (AccountProviderRuntime, RoutingHTTPClient) {
+        -> (AccountRuntime, RoutingHTTPClient) {
         let account = Account(kind: .openrouter, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(.apiKey("key"), for: account.id)
         let http = RoutingHTTPClient(handler: handler)
-        return (AccountProviderRuntime(account: account, vault: vault, http: http, now: { Self.now }), http)
+        return (AccountRuntime(account: account, vault: vault, http: http, now: { Self.now }), http)
     }
 
-    private func shownRows(_ snapshot: ProviderSnapshot, _ runtime: AccountProviderRuntime) -> [String] {
-        runtime.widgetDescriptors.filter { snapshot.line(label: $0.metricLabel) != nil }.map(\.key)
+    private func shownRows(_ snapshot: AccountSnapshot, _ runtime: AccountRuntime) -> [String] {
+        runtime.metricDescriptors.filter { snapshot.line(label: $0.metricLabel) != nil }.map(\.key)
     }
 
-    private func dollars(_ snapshot: ProviderSnapshot, _ label: String) -> Double? {
+    private func dollars(_ snapshot: AccountSnapshot, _ label: String) -> Double? {
         guard case .values(_, let values, _) = snapshot.line(label: label) else { return nil }
         return values.first?.number
     }
@@ -108,9 +109,9 @@ final class OpenRouterProviderTests: XCTestCase {
     }
 
     func testRestoredRowsKeepTheirOrder() {
-        let runtime = AccountProviderRuntime(account: Account(kind: .openrouter, label: "Work"), vault: InMemoryCredentialVault())
+        let runtime = AccountRuntime(account: Account(kind: .openrouter, label: "Work"), vault: InMemoryCredentialVault())
 
-        XCTAssertEqual(runtime.widgetDescriptors.map(\.title), [
+        XCTAssertEqual(runtime.metricDescriptors.map(\.title), [
             "Balance", "Key Limit", "Budget", "Free Requests"
         ])
     }

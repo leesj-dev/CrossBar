@@ -1,3 +1,4 @@
+import CrossBarSystem
 import Foundation
 
 extension SeatController {
@@ -101,7 +102,7 @@ extension CommandLineSignIn {
         return CommandLineSignIn(
             // The development and the released app each have a folder, and so a Keychain item, of their own.
             root: URL.applicationSupportDirectory
-                .appendingPathComponent(Bundle.main.bundleIdentifier ?? "io.github.leesj-dev.crossbar.dev", isDirectory: true)
+                .appendingPathComponent(Bundle.main.bundleIdentifier ?? developmentBundleIdentifier, isDirectory: true)
                 .appendingPathComponent("SignIn", isDirectory: true),
             finder: ProgramFinder(
                 codexApps: { RunningAppControl.codex.locations() }, folders: ProgramFinder.folders(home: home),

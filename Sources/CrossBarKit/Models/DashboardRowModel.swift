@@ -1,9 +1,10 @@
+import CrossBarAccounts
 import Foundation
 
 struct DashboardRowModel: Equatable {
     enum Mark: Equatable {
-        case bar(fill: Double, severity: WidgetData.MeterSeverity, value: String, reset: String?, isUsedUp: Bool = false)
-        case value(String, detail: String? = nil, severity: WidgetData.MeterSeverity = .normal)
+        case bar(fill: Double, severity: MetricReading.MeterSeverity, value: String, reset: String?, isUsedUp: Bool = false)
+        case value(String, detail: String? = nil, severity: MetricReading.MeterSeverity = .normal)
     }
 
     var label: String
@@ -20,7 +21,7 @@ struct DashboardRowModel: Equatable {
     }
 }
 
-extension WidgetData {
+extension MetricReading {
     func dashboardRow(now: Date = Date()) -> DashboardRowModel {
         guard hasData, isBounded else {
             let figures = unboundedFigures
@@ -62,7 +63,7 @@ extension WidgetData {
     var meterStyleTooltip: String? {
         guard hasMeterStyleToggle, let limit else { return nil }
         let other = displayMode == .remaining ? used : max(0, limit - used)
-        let word = (displayMode == .remaining ? WidgetDisplayMode.used : .remaining).label.lowercased()
+        let word = (displayMode == .remaining ? MeterStyle.used : .remaining).label.lowercased()
         return "\(MetricFormatter.number(other, kind: kind, style: .row, currencyCode: currencyCode)) \(word)"
     }
 }

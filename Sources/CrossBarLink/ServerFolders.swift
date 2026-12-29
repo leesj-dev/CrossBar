@@ -1,3 +1,4 @@
+import CrossBarSystem
 import Foundation
 
 /// The folders this Mac's server works with.
@@ -13,7 +14,7 @@ public struct ServerFolders: Sendable {
     public static func live() -> ServerFolders {
         requireRealUse()
         return ServerFolders(
-            dataFolder: dataFolder(bundleIdentifier: Bundle.main.bundleIdentifier ?? "io.github.leesj-dev.crossbar.dev"))
+            dataFolder: dataFolder(bundleIdentifier: Bundle.main.bundleIdentifier ?? developmentBundleIdentifier))
     }
 
     /// The development and the released app each have a data folder of their own.

@@ -1,7 +1,7 @@
 import CrossBarSeats
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarCLI
-@testable import CrossBarKit
 
 /// Answers a request the way the test says the app does.
 @MainActor
@@ -53,12 +53,10 @@ final class SwitchCommandTests: XCTestCase {
     }
 
     func testParsesSwitchArguments() throws {
-        XCTAssertEqual(try CLIArguments.parse(["switch"]), CLIArguments(switchSignIn: true))
-        XCTAssertEqual(
-            try CLIArguments.parse(["switch", "Claude@AAAA1111"]),
-            CLIArguments(providerID: "claude@aaaa1111", switchSignIn: true))
-        XCTAssertThrowsError(try CLIArguments.parse(["switch", "claude"]))
-        XCTAssertThrowsError(try CLIArguments.parse(["switch", "claude@a", "codex@b"]))
+        XCTAssertEqual(try CLICommand.parse(["switch"]), .switchSignIn(account: nil))
+        XCTAssertEqual(try CLICommand.parse(["switch", "Claude@AAAA1111"]), .switchSignIn(account: "claude@aaaa1111"))
+        XCTAssertThrowsError(try CLICommand.parse(["switch", "claude"]))
+        XCTAssertThrowsError(try CLICommand.parse(["switch", "claude@a", "codex@b"]))
     }
 
     func testListsActiveAndSwitchableAccounts() async throws {

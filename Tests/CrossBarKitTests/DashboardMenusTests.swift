@@ -1,24 +1,25 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class DashboardMenusTests: XCTestCase {
-    private let claude = Provider(id: "claude@1", kind: .claude, accountLabel: "Personal")
+    private let claude = AccountCard(id: "claude@1", kind: .claude, accountLabel: "Personal")
     private let claudeLinks: [DashboardCommand?] = ProviderKind.claude.links.map { .open($0.url) }
 
     private func commands(_ sections: DashboardMenus.Sections) -> [[DashboardCommand?]] {
         sections.map { $0.map(\.command) }
     }
 
-    private var account: DashboardAccount { DashboardAccount(provider: claude, lines: []) }
+    private var account: DashboardAccount { DashboardAccount(card: claude, lines: []) }
 
     func testTheProviderMenuRefreshesManagesEveryAccountAndOpensTheLinks() {
-        let sole = DashboardMenus.provider(DashboardFamily(id: "claude", provider: claude, accounts: [account]))
+        let sole = DashboardMenus.provider(DashboardFamily(id: "claude", card: claude, accounts: [account]))
         XCTAssertEqual(commands(sole), [[.refresh(["claude@1"])], [.manageAccounts], claudeLinks],
                        "a one-account card's header has the provider's menu too")
 
-        let other = Provider(id: "claude@2", kind: .claude, accountLabel: "AM 1")
-        let family = DashboardFamily(id: "claude", provider: claude, accounts: [account, DashboardAccount(provider: other, lines: [])])
+        let other = AccountCard(id: "claude@2", kind: .claude, accountLabel: "AM 1")
+        let family = DashboardFamily(id: "claude", card: claude, accounts: [account, DashboardAccount(card: other, lines: [])])
 
         XCTAssertEqual(commands(DashboardMenus.provider(family)), [
             [.refresh(["claude@1", "claude@2"])],

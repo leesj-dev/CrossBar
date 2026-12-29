@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarSeats
 import Foundation
 import Observation
@@ -19,10 +20,9 @@ final class SeatStore {
 
     /// In a fixed order. Empty until the first read.
     private(set) var states: [SeatState] = []
-    /// The app whose account is being changed, or that is being opened to sign in. Only one at a time.
-    private(set) var busy: SeatApp?
-    /// The account the busy app is going to.
-    private(set) var busyAccount: AccountKey?
+    /// The app whose account is being changed, or that is being opened to sign in, and the account it is going
+    /// to. Only one at a time.
+    private(set) var busy: (app: SeatApp, account: AccountKey)?
     /// Why each app's last change failed, until its next one.
     private(set) var failures: [SeatApp: String] = [:]
     /// Kept here rather than in a view, because the panel closes while the user signs in.
@@ -36,7 +36,7 @@ final class SeatStore {
 
     var isBusy: Bool { busy != nil }
 
-    @ObservationIgnored private let controller: SeatController
+    @ObservationIgnored let controller: SeatController
     @ObservationIgnored private let keys: AccountKeyStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let captureInterval: Duration
@@ -93,7 +93,7 @@ final class SeatStore {
         startedReads += 1
         let read = startedReads
         let changesBefore = changes
-        let busyBefore = busy
+        let busyBefore = busy?.app
         let found = await controller.states()
         // A change replaces files one by one, so what a read saw of that app in the meantime can be half done.
         guard read > shownRead else { return }
@@ -152,8 +152,6 @@ final class SeatStore {
 
     // MARK: Changing
 
-    private static let otherChange = "Another account is being changed. Wait a moment, then try again."
-
     func plan(_ app: SeatApp, to account: AccountKey) async -> ChangePlan {
         await prepared()
         return await controller.plan(app, to: account)
@@ -161,63 +159,22 @@ final class SeatStore {
 
     /// Changes one app and returns why that failed, or nil when it is done.
     @discardableResult
-    func change(_ app: SeatApp, to account: AccountKey) async -> String? {
+    func change(_ app: SeatApp, to account: AccountKey, ending limit: SessionLimit, suggestYes: Bool = false) async -> String? {
         let controller = controller
         // Choosing an account is giving up on signing in to another one.
         while !isBusy, browserSignIn?.app == app { await endBrowserSignIn() }
         do {
-            try await apply(app, account) { try await controller.change(app, to: account) }
+            try await apply(app, account) { try await controller.change(app, to: account, ending: limit) }
         } catch {
             AppLog.error(.auth, "\(app.displayName) could not be changed to \(logName(account)): \(Self.logText(error))")
             await refresh()
+            if suggestYes, let running = error as? SessionsRunning, running.plan.runningSessions > 0 { return confirmationMessage(running.plan) }
             return error.localizedDescription
         }
         return nil
     }
 
-    enum PhoneChange: Equatable, Sendable {
-        case done
-        case needsConfirmation(ChangePlan)
-        case failed(String)
-    }
-
-    /// Changes one app for a phone. An app that has to quit is confirmed there first, with the number of sessions
-    /// that would end; `confirmedSessions` is what the user agreed to.
-    func changeForPhone(_ app: SeatApp, to account: AccountKey, confirmedSessions: Int?) async -> PhoneChange {
-        func failed(_ message: String) -> PhoneChange { .failed(SeatsReport.withoutAddresses(message)) }
-        let signingIn = "Someone is signing in to \(app.displayName) on this Mac."
-        guard account.provider == app.provider else { return failed("\(app.displayName) can't use this account.") }
-        guard !isBusy else { return failed(Self.otherChange) }
-        // A change would give up that sign-in.
-        guard pendingSignIns[app] == nil else { return failed(signingIn) }
-        let plan = await plan(app, to: account)
-        if let refusal = plan.refusal { return failed(refusal) }
-        if plan.isCurrent {
-            await refresh()
-            return .done
-        }
-        if plan.effect == .restartsApp, confirmedSessions.map({ plan.runningSessions > $0 }) ?? true {
-            return .needsConfirmation(plan)
-        }
-        // One can have begun meanwhile.
-        guard pendingSignIns[app] == nil else { return failed(signingIn) }
-        do {
-            try await apply(app, account) { [controller] in
-                try await controller.change(app, to: account, endingAtMost: confirmedSessions ?? 0)
-            }
-            return .done
-        } catch let error as SessionsRunning {
-            // The phone asks again, so there is nothing to tell the user of this Mac.
-            failures[app] = nil
-            return .needsConfirmation(error.plan)
-        } catch {
-            AppLog.error(.auth, "\(app.displayName) could not be changed to \(logName(account)) from a phone: \(Self.logText(error))")
-            await refresh()
-            return failed(error.localizedDescription)
-        }
-    }
-
-    private func apply(_ app: SeatApp, _ account: AccountKey, _ body: @escaping @Sendable () async throws -> SeatState) async throws {
+    func apply(_ app: SeatApp, _ account: AccountKey, _ body: @escaping @Sendable () async throws -> SeatState) async throws {
         let state = try await whileBusy(app, account, body)
         AppLog.info(.auth, "\(app.displayName) changed to \(logName(account))")
         show(states.map { $0.app == app ? state : $0 })
@@ -227,15 +184,15 @@ final class SeatStore {
     // MARK: Signing in
 
     /// Has the user sign an app in to an account, in the browser or on the app's own screen. It returns once
-    /// that is up to them. `email` is filled in for them, and with `mayQuit` the app may quit when the browser
+    /// that is up to them. `email` is filled in for them, and with confirmation the app may quit when the browser
     /// is done.
-    func beginSignIn(_ app: SeatApp, _ account: AccountKey, email: String? = nil, mayQuit: Bool = false) async throws {
+    func beginSignIn(_ app: SeatApp, _ account: AccountKey, email: String? = nil, ending limit: SessionLimit) async throws {
         try requireIdle()
         // Another one can have started while the first was ending. The last one asked for stays.
         while browserSignIn != nil { await endBrowserSignIn() }
         guard !app.signsInWithBrowser else {
             try requireIdle()
-            return startBrowserSignIn(app, account, email: email, mayQuit: mayQuit)
+            return startBrowserSignIn(app, account, email: email, mayQuit: limit != .none)
         }
         let controller = controller
         // An earlier sign-in that is still open has signed the app out, and only it knows who was there before.
@@ -244,7 +201,7 @@ final class SeatStore {
         do {
             let previous = try await whileBusy(app, account) {
                 let previous = await controller.state(of: app)?.current.first
-                try await controller.beginSignIn(app, account)
+                try await controller.beginSignIn(app, account, ending: limit)
                 return previous
             }
             pendingSignIns[app] = PendingSignIn(account: account, previous: previous ?? earlier?.previous)
@@ -306,7 +263,7 @@ final class SeatStore {
         await refresh()
         guard pendingSignIns[app]?.id == pending.id, !isBusy else { return }
         if let previous = pending.previous {
-            await change(app, to: previous)
+            await change(app, to: previous, ending: .upTo(0))
         } else {
             pendingSignIns[app] = nil
         }
@@ -315,17 +272,19 @@ final class SeatStore {
     /// The user has read why the last change failed.
     func dismissFailure(of app: SeatApp) { failures[app] = nil }
 
-    /// Whether the Claude app is on this Mac and still has to be signed in to `identity` once before it can
-    /// be changed to it.
-    func claudeAppNeedsSignIn(to identity: String) async -> Bool {
+    /// The sessions to confirm if the Claude app needs a first sign-in, or nil if there is nothing to ask.
+    func claudeAppNeedsSignIn(to identity: String) async -> SessionLimit? {
         await refresh()
-        guard let state = state(of: .claudeApp), state.presence != .notInstalled else { return false }
-        return !state.ready.contains(SeatApp.claudeApp.key(identity))
+        guard let state = state(of: .claudeApp), state.presence != .notInstalled else { return nil }
+        let account = SeatApp.claudeApp.key(identity)
+        guard !state.ready.contains(account) else { return nil }
+        let plan = await plan(.claudeApp, to: account)
+        return plan.effect == .restartsApp ? .upTo(plan.runningSessions) : SessionLimit.none
     }
 
     /// Opens the Claude app on its sign-in screen for `identity`.
-    func openClaudeAppSignIn(for identity: String) async throws {
-        try await beginSignIn(.claudeApp, SeatApp.claudeApp.key(identity))
+    func openClaudeAppSignIn(for identity: String, ending limit: SessionLimit) async throws {
+        try await beginSignIn(.claudeApp, SeatApp.claudeApp.key(identity), ending: limit)
     }
 
     /// Holds quitting back while a change is under way, which would otherwise leave an app closed or its sign-in
@@ -341,7 +300,7 @@ final class SeatStore {
     private func quitIfIdle() { if !isBusy, browserSignIn == nil { quit?() } }
 
     private func requireIdle() throws {
-        guard !isBusy else { throw SeatError(Self.otherChange) }
+        guard !isBusy else { throw SeatError.otherChange }
         guard quit == nil else { throw SeatError("CrossBar is quitting.") }
     }
 
@@ -351,8 +310,7 @@ final class SeatStore {
         _ app: SeatApp, _ account: AccountKey, _ body: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         try requireIdle()
-        busy = app
-        busyAccount = account
+        busy = (app, account)
         lastChanged = app
         changes += 1
         failures[app] = nil
@@ -361,7 +319,6 @@ final class SeatStore {
         didChange?()
         defer {
             busy = nil
-            busyAccount = nil
             didChange?()
             quitIfIdle()
         }
@@ -374,62 +331,6 @@ final class SeatStore {
             pendingSignIns[app] = pending
             throw error
         }
-    }
-
-    // MARK: Command line
-
-    /// Does what the command line tool asked, and answers with the state after it.
-    func answer(_ request: SeatsRequest) async -> SeatsReply {
-        switch request {
-        case .state:
-            await refresh()
-            return reply()
-        case .use(let app, let account, let endsSessions):
-            return await use(app, account, endsSessions: endsSessions)
-        case .useEverywhere(let kind, let account):
-            return await useEverywhere(kind, account)
-        }
-    }
-
-    private func use(_ app: SeatApp, _ account: AccountKey, endsSessions: Bool) async -> SeatsReply {
-        guard !isBusy else { return reply(error: Self.otherChange) }
-        let plan = await plan(app, to: account)
-        if plan.isCurrent, plan.refusal == nil {
-            await refresh()
-            return reply(.alreadyActive)
-        }
-        if plan.refusal == nil, plan.runningSessions > 0, !endsSessions {
-            await refresh()
-            let sessions = plan.runningSessions == 1 ? "1 Code session" : "\(plan.runningSessions) Code sessions"
-            return reply(error: "\(app.displayName) has to quit and reopen, which ends \(sessions) running in it. Add --yes to go ahead.")
-        }
-        if let failure = await change(app, to: account) { return reply(error: failure) }
-        return reply(.changed)
-    }
-
-    /// An app that refuses doesn't hold up the others, and an app with no saved sign-in for the account keeps
-    /// the one it has.
-    private func useEverywhere(_ kind: SignInKind, _ account: AccountKey) async -> SeatsReply {
-        guard !isBusy else { return reply(error: Self.otherChange) }
-        await refresh()
-        let apps = kind.apps.filter { state(of: $0)?.ready.contains(account) == true }
-        guard !apps.isEmpty else {
-            let places = kind.apps.map(\.displayName).joined(separator: " or ")
-            return reply(error: "You haven't signed in to this account on this Mac. Sign in to it in \(places).")
-        }
-        var changed: [SeatApp] = []
-        var failed: [(app: SeatApp, reason: String)] = []
-        for app in apps where state(of: app)?.current.contains(account) != true {
-            if let reason = await change(app, to: account) { failed.append((app, reason)) } else { changed.append(app) }
-        }
-        guard !failed.isEmpty else { return reply(changed.isEmpty ? .alreadyActive : .changed) }
-        let reasons = failed.map(\.reason).joined(separator: " ")
-        guard let first = changed.first else { return reply(error: reasons) }
-        return reply(error: "\(first.displayName) changed to this account, but \(failed[0].app.displayName) did not. \(reasons)")
-    }
-
-    private func reply(_ outcome: SeatsReply.Outcome? = nil, error: String? = nil) -> SeatsReply {
-        SeatsReply(report: SeatsReport(savedAt: Date(), states: states), outcome: outcome, error: error)
     }
 
     // MARK: Helpers
@@ -485,9 +386,9 @@ final class SeatStore {
         }
     }
 
-    private static func logText(_ error: any Error) -> String {
+    static func logText(_ error: any Error) -> String {
         error.localizedDescription + ((error as? SeatError)?.cause.map { " (\($0))" } ?? "")
     }
 
-    private func logName(_ account: AccountKey) -> String { keys.cardIDs(for: account).first ?? account.shortName }
+    func logName(_ account: AccountKey) -> String { keys.cardIDs(for: account).first ?? account.shortName }
 }

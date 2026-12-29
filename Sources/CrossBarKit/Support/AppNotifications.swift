@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import Foundation
 import UserNotifications
 
@@ -26,7 +27,11 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     func post(idPrefix: String, title: String, subtitle: String, body: String) async -> Bool {
         guard !Self.isRunningUnderTests else { return false }
-        guard await requestAuthorization() else {
+        switch await authorizationStatus() {
+        case .authorized, .provisional, .ephemeral: break
+        case let status:
+            // Nobody waits for the answer, which may never come. The next refresh tries the alert again.
+            if status == .notDetermined { Task { await requestAuthorization() } }
             AppLog.debug(.notifications, "skip \(idPrefix): not authorized")
             return false
         }
@@ -48,6 +53,7 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    @discardableResult
     func requestAuthorization() async -> Bool {
         switch await authorizationStatus() {
         case .authorized, .provisional, .ephemeral:

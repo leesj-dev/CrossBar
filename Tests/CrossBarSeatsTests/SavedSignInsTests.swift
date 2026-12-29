@@ -1,3 +1,4 @@
+import CrossBarSystem
 import Foundation
 import os
 import XCTest

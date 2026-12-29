@@ -116,15 +116,15 @@ public final class SeatController: Sendable {
     /// Signs one app in as `account`, saving the sign-in it replaces first. A failure puts the previous one
     /// back; when that fails too, the app's `problem` says so.
     ///
-    /// With `endingAtMost`, an app that has to quit is left alone when more sessions than that are running in it
+    /// An app that has to quit is left alone when more sessions than allowed are running in it
     /// by now, and `SessionsRunning` is thrown.
     @discardableResult
-    public func change(_ app: SeatApp, to account: AccountKey, endingAtMost sessions: Int? = nil) async throws -> SeatState {
+    public func change(_ app: SeatApp, to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
         let state = try await write(app, account) { adapter in
             let plan = await adapter.plan(account)
             if let refusal = plan.refusal { throw SeatError(refusal) }
-            if let sessions, plan.effect == .restartsApp, plan.runningSessions > sessions { throw SessionsRunning(plan: plan) }
-            return try await adapter.change(to: account)
+            try limit.check(plan)
+            return try await adapter.change(to: account, ending: limit)
         }
         failures.withLock { $0[app] = nil }
         return state
@@ -132,8 +132,11 @@ public final class SeatController: Sendable {
 
     /// Opens `app` on its own sign-in screen for an account it has no working copy for. It is signed out on this
     /// Mac only, so changing to the previous account puts that one back.
-    public func beginSignIn(_ app: SeatApp, _ account: AccountKey) async throws {
-        try await write(app, account) { try await $0.beginSignIn(account) }
+    public func beginSignIn(_ app: SeatApp, _ account: AccountKey, ending limit: SessionLimit) async throws {
+        try await write(app, account) { adapter in
+            try limit.check(await adapter.plan(account))
+            try await adapter.beginSignIn(account, ending: limit)
+        }
     }
 
     /// Has the user sign in to `account` in the browser and returns that sign-in, which `adopt` then puts in
@@ -174,7 +177,7 @@ public final class SeatController: Sendable {
     ) async throws -> Value {
         guard let adapter = adapter(app) else { throw unsupported(app) }
         guard let lock = try await ChangeLock.acquire(lockFile, waiting: waiting ?? lockWait) else {
-            throw SeatError("Another account is being changed. Wait a moment, then try again.")
+            throw SeatError.otherChange
         }
         // Its own task: a caller that goes away must not stop a change halfway.
         return try await Task { () -> Result<Value, any Error> in

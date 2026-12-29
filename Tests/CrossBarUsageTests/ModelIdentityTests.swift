@@ -2,7 +2,13 @@ import XCTest
 @testable import CrossBarUsage
 
 final class ModelIdentityTests: XCTestCase {
-    /// Expected values were printed by Chronicles' modelId/modelName/modelColor (src/web/analytics.mjs)
+    func test_manufacturerPrefixesOnlyMatchTheirOwnModels() {
+        XCTAssertEqual(ModelIdentity.id("router/claude-sonnet-4-5"), "router/claude-sonnet-4.5")
+        XCTAssertEqual(ModelIdentity.id("openai/claude-haiku-4.5"), "openai/claude-haiku-4.5")
+        XCTAssertEqual(ModelIdentity.displayName("claude-haiku-4-123"), "Haiku 4 123")
+    }
+
+    /// Except for dated models and manufacturer prefixes, expected values were printed by Chronicles' modelId/modelName/modelColor (src/web/analytics.mjs)
     /// for every price-table key and alias plus unusual names.
     func test_matchesChroniclesWeb() {
         let cases: [(String, String, String, (Int, Int, Int))] = [
@@ -91,13 +97,13 @@ final class ModelIdentityTests: XCTestCase {
             ("deepseek-v4-flash-vision-exp", "deepseek-v4-flash-vision-exp", "DeepSeek v4 Flash vision exp", (192, 70, 55)),
             ("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017", "DeepSeek v4.1 Flash 1017", (80, 70, 55)),
             ("deepseek-v4-pro-0813", "deepseek-v4-pro-0813", "DeepSeek v4 Pro 0813", (64, 70, 55)),
-            ("Claude-3-5-Sonnet-20241022", "claude-3-5-sonnet-20241022", "Claude-3-5-Sonnet-20241022", (34, 70, 48)),
+            ("Claude-3-5-Sonnet-20241022", "claude-3-5-sonnet", "Claude-3-5-Sonnet-20241022", (34, 70, 48)),
             ("claude-opus-4-1", "claude-opus-4.1", "Opus 4.1", (276, 70, 84)),
-            ("claude-3-7-sonnet-20250219", "claude-3-7-sonnet-20250219", "claude-3-7-sonnet-20250219", (34, 70, 48)),
-            ("claude-3-haiku-20240307", "claude-haiku-3-20240307", "Haiku 3.20240307", (78, 70, 88)),
-            ("claude-haiku-4-5-20251001", "claude-haiku-4.5-20251001", "Haiku 4.5.20251001", (78, 70, 72)),
+            ("claude-3-7-sonnet-20250219", "claude-3-7-sonnet", "claude-3-7-sonnet-20250219", (34, 70, 48)),
+            ("claude-3-haiku-20240307", "claude-haiku-3", "Haiku 3", (78, 70, 88)),
+            ("claude-haiku-4-5-20251001", "claude-haiku-4.5", "Haiku 4.5", (78, 70, 72)),
             ("claude-opus-4-6[1m]", "claude-opus-4-6[1m]", "Opus 4 6[1m]", (276, 70, 84)),
-            ("anthropic/claude-sonnet-4-5", "anthropic/claude-sonnet-4.5", "anthropic/claude-sonnet-4-5", (34, 70, 72)),
+            ("anthropic/claude-sonnet-4-5", "claude-sonnet-4.5", "Sonnet 4.5", (34, 70, 72)),
             ("o3", "o3", "o3", (252, 70, 55)),
             ("gpt-4o-mini", "gpt-4o-mini", "GPT-4o mini", (218, 70, 83)),
             ("GPT-5.5", "gpt-5.5", "GPT-5.5", (218, 70, 67)),
@@ -115,15 +121,15 @@ final class ModelIdentityTests: XCTestCase {
             ("fable-5", "fable-5", "Fable 5", (322, 70, 55)),
             ("claude-fable-5-2", "claude-fable-5.2", "Fable 5.2", (322, 70, 55)),
             ("claude-mythos-5-1", "claude-mythos-5.1", "Mythos 5.1", (256, 70, 55)),
-            ("claude-opus-5-5-20261001", "claude-opus-5.5-20261001", "Opus 5.5.20261001", (276, 70, 48)),
+            ("claude-opus-5-5-20261001", "claude-opus-5.5", "Opus 5.5", (276, 70, 48)),
             ("opus-4-6", "opus-4-6", "Opus 4.6", (276, 70, 84)),
             ("sonnet", "sonnet", "sonnet", (34, 70, 84)),
-            ("claude-sonnet-4-5-20250929", "claude-sonnet-4.5-20250929", "Sonnet 4.5.20250929", (34, 70, 72)),
+            ("claude-sonnet-4-5-20250929", "claude-sonnet-4.5", "Sonnet 4.5", (34, 70, 72)),
             ("x-ai/grok-4.5", "x-ai/grok-4.5", "x-ai/grok-4.5", (208, 70, 55)),
             ("moonshotai/kimi-k2.6", "moonshotai/kimi-k2.6", "moonshotai/kimi-k2.6", (256, 70, 55)),
             ("z-ai/glm-4.7", "z-ai/glm-4.7", "z-ai/glm-4.7", (208, 70, 55)),
-            ("openai/gpt-5.4", "openai/gpt-5.4", "openai/gpt-5.4", (218, 70, 75)),
-            ("google/gemini-3.5-flash", "google/gemini-3.5-flash", "google/gemini-3.5-flash", (184, 70, 70)),
+            ("openai/gpt-5.4", "gpt-5.4", "GPT-5.4", (218, 70, 75)),
+            ("google/gemini-3.5-flash", "gemini-3.5-flash", "Gemini 3.5 Flash", (184, 70, 70)),
             ("llama-3-70b", "llama-3-70b", "llama-3-70b", (104, 70, 55)),
             (String(repeating: "b", count: 150), String(repeating: "b", count: 150), String(repeating: "b", count: 150), (312, 70, 55)),
             (

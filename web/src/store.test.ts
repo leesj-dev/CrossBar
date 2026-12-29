@@ -162,6 +162,24 @@ describe("limits", () => {
   });
 });
 
+describe("apps", () => {
+  it.each(["success", "failure"])("keeps the latest error after an older %s", async (result) => {
+    let answerOld = (_: unknown): void => {};
+    const old = new Promise((resolve) => (answerOld = resolve));
+    fakeServer({
+      "GET apps": inTurn<unknown>(old, new Refusal(500, "internal", "Latest error."), appsAnswer()),
+    });
+    const first = store.loadApps();
+    await store.loadApps();
+    answerOld(result === "success" ? appsAnswer() : new Refusal(500, "internal", "Old error."));
+    await first;
+    expect(store.apps).toEqual(result === "success" ? appsAnswer() : null);
+    expect(store.appsError).toBe("Latest error.");
+    await store.loadApps();
+    expect(store.appsError).toBeNull();
+  });
+});
+
 describe("changing an account", () => {
   it("reads the change every second and shows the apps as they are after it", async () => {
     let done = false;

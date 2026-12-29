@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// Anthropic renamed Max 5x to Max and Max 20x to Ultra on Oct 30, 2026 (#1497).

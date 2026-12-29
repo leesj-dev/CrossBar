@@ -1,7 +1,8 @@
-import CrossBarSessions
 import Foundation
+import os
 import SQLite3
 import XCTest
+@testable import CrossBarSessions
 
 final class AdditionalSessionCatalogTests: XCTestCase {
     private var tempDir: URL!
@@ -51,7 +52,7 @@ final class AdditionalSessionCatalogTests: XCTestCase {
             codexHome: tempDir.appendingPathComponent("none-codex"),
             geminiHome: geminiHome
         )
-        let sessions = SessionCatalog(sources: sources).load()
+        let sessions = SessionCatalog(sources: sources).all()
         XCTAssertEqual(sessions.map(\.sessionID), ["conv-1", "conv-2"])
         XCTAssertEqual(sessions[0].tool, .antigravity)
         XCTAssertEqual(sessions[0].title, "Fix Menu Bar")
@@ -101,7 +102,7 @@ final class AdditionalSessionCatalogTests: XCTestCase {
             opencodeDataDir: opencodeRoot,
             grokSessionsRoot: grokRoot
         )
-        let sessions = SessionCatalog(sources: sources).load()
+        let sessions = SessionCatalog(sources: sources).all()
         let byID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.sessionID, $0) })
 
         let cp = try XCTUnwrap(byID["cp-1"])
@@ -119,5 +120,74 @@ final class AdditionalSessionCatalogTests: XCTestCase {
         XCTAssertEqual(gk.tool, .grok)
         XCTAssertEqual(gk.title, "Investigate crash")
         XCTAssertEqual(gk.projectPath, "/Users/dev/GrokProj")
+    }
+
+    /// A database that can't be read isn't one without sessions.
+    func testADatabaseThatCannotBeReadKeepsItsSessions() throws {
+        let file = tempDir.appendingPathComponent("opencode.db")
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, """
+        CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER);
+        INSERT INTO session VALUES ('a', 'A', 1795000100000), ('b', 'B', 1795000200000);
+        """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+        let good = try Data(contentsOf: file)
+        let logged = OSAllocatedUnfairLock(initialState: 0)
+        let missing = tempDir.appendingPathComponent("none")
+        let catalog = SessionCatalog(
+            sources: SessionCatalogSources(
+                desktopSessionsRoot: missing, claudeConfigDir: missing, codexHome: missing, opencodeDataDir: tempDir),
+            log: { _ in logged.withLock { $0 += 1 } })
+        XCTAssertEqual(catalog.all().map(\.sessionID), ["b", "a"])
+
+        for _ in 0..<2 {
+            try Data(repeating: 7, count: good.count).write(to: file)
+            XCTAssertEqual(catalog.all().map(\.sessionID), ["b", "a"])
+        }
+        XCTAssertEqual(logged.withLock { $0 }, 1)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(catalog.all(), [])
+    }
+
+    func testALockedDatabaseIsNotOneWithoutTheTable() throws {
+        let file = tempDir.appendingPathComponent("opencode.db")
+        var writer: OpaquePointer?
+        var reader: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path, &writer), SQLITE_OK)
+        XCTAssertEqual(sqlite3_open(file.path, &reader), SQLITE_OK)
+        defer {
+            sqlite3_close(writer)
+            sqlite3_close(reader)
+        }
+        XCTAssertEqual(sqlite3_exec(writer, "CREATE TABLE session (id TEXT); BEGIN EXCLUSIVE", nil, nil, nil), SQLITE_OK)
+        XCTAssertThrowsError(try SQLiteSnapshotReader.columnNames(in: XCTUnwrap(reader), table: "session"))
+        XCTAssertEqual(sqlite3_exec(writer, "COMMIT", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(try SQLiteSnapshotReader.columnNames(in: XCTUnwrap(reader), table: "session"), ["id"])
+    }
+
+    func testASessionDeletedBeforeItsPageIsLeftOut() throws {
+        let copilot = tempDir.appendingPathComponent("copilot/abc/chatSessions", isDirectory: true)
+        let grok = tempDir.appendingPathComponent("grok", isDirectory: true)
+        for folder in [copilot, grok] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let files = [copilot.appendingPathComponent("c.json"), grok.appendingPathComponent("g.jsonl")]
+        for file in files { try Data("{}".utf8).write(to: file) }
+        let missing = tempDir.appendingPathComponent("none")
+        let catalog = SessionCatalog(sources: SessionCatalogSources(
+            desktopSessionsRoot: missing, claudeConfigDir: missing, codexHome: missing,
+            copilotWorkspaceStorage: tempDir.appendingPathComponent("copilot"), grokSessionsRoot: grok))
+        XCTAssertEqual(catalog.all().count, 2)
+        var listing = catalog.listing()
+        for file in files { try FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(listing.next(10), [])
+    }
+
+    func testAFileThatCouldNotBeReadIsReadAgain() throws {
+        let file = tempDir.appendingPathComponent("file")
+        try Data().write(to: file)
+        let cache = FileCache<String>()
+        XCTAssertNil(cache.parsed(file) { _ in throw StopReading() }.record)
+        XCTAssertEqual(cache.parsed(file) { _ in "read" }.record, "read")
+        XCTAssertEqual(cache.parsed(file) { _ in "again" }.record, "read")
     }
 }

@@ -1,20 +1,5 @@
 import AppKit
-
-/// The height each screen last measured. The dashboard's tabs differ, so each keeps its own, or the
-/// panel would reopen on one tab at another's height.
-struct MeasuredPanelHeights: Equatable {
-    private struct Key: Hashable {
-        let screen: PopoverScreen
-        let tab: DashboardTab?
-    }
-
-    private var heights: [Key: CGFloat] = [:]
-
-    subscript(screen: PopoverScreen, tab: DashboardTab) -> CGFloat? {
-        get { heights[Key(screen: screen, tab: screen == .dashboard ? tab : nil)] }
-        set { heights[Key(screen: screen, tab: screen == .dashboard ? tab : nil)] = newValue }
-    }
-}
+import CrossBarAccounts
 
 @MainActor
 final class PanelHeightController {

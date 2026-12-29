@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import CrossBarSessions
 import SwiftUI
 
@@ -15,10 +16,7 @@ struct SessionsTabActions {
     }
 
     static let system = SessionsTabActions(
-        copy: { text in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        },
+        copy: Pasteboard.copy,
         showInFinder: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
         confirmDelete: { count in
             let alert = NSAlert()
@@ -48,6 +46,8 @@ struct SessionsTabView: View {
     @AppStorage(SessionsViewOptions.showModelKey) private var showModel = true
 
     @State private var collapsedGroups: Set<String> = []
+    /// How many rows were shown when a page that was read moved nothing.
+    @State private var stalledAt: Int?
 
     private var hasOtherMacs: Bool { sessionList?.hasOtherMacs ?? false }
 
@@ -150,7 +150,7 @@ struct SessionsTabView: View {
                         showProviderOnRow: showProviderOnRow
                     )
                 }
-                loadMoreSentinel(count: sessions.count)
+                loadMoreSentinel(shown: nodes.reduce(0) { $0 + $1.shownCount(collapsed: collapsedGroups) })
             }
         } else {
             LazyVStack(alignment: .leading, spacing: 6) {
@@ -162,32 +162,42 @@ struct SessionsTabView: View {
                         showProviderOnRow: showProviderOnRow
                     )
                 }
-                loadMoreSentinel(count: sessions.count)
+                loadMoreSentinel(shown: sessions.count)
             }
         }
     }
 
-    /// Loads the next older page once it scrolls into view.
+    /// Loads the next older page once it scrolls into view. While it stays in view it asks again only when the rows
+    /// shown change: a page that lands in folded groups moves nothing, and would otherwise be followed by all the rest.
+    /// A button then asks for the next one.
     @ViewBuilder
-    private func loadMoreSentinel(count: Int) -> some View {
+    private func loadMoreSentinel(shown: Int) -> some View {
         if let sessionList, sessionList.hasMore {
             let isLoading = sessionList.isLoadingMore
             HStack(spacing: Theme.Spacing.s) {
                 Spacer(minLength: 0)
                 if isLoading {
-                    ProgressView()
-                        .controlSize(.small)
+                    MotionAwareProgressView()
                     Text("Loading older sessions…")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                } else if stalledAt == shown {
+                    Button { Task { await sessionList.loadMore() } } label: {
+                        Text("Show Older Sessions")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 } else {
                     Color.clear.frame(height: 1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, isLoading ? Theme.Spacing.s : 2)
-            .task(id: count) {
+            .padding(.vertical, isLoading || stalledAt == shown ? Theme.Spacing.s : 2)
+            .task(id: shown) {
                 await sessionList.loadMore()
+                if !Task.isCancelled { stalledAt = shown }
             }
         }
     }
@@ -273,7 +283,7 @@ struct SessionsTabView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         case .provider(let tool):
-            ProviderIcon(id: tool.iconID, side: 12, inset: 0.04)
+            ProviderIcon(id: tool.harness.rawValue, side: 12, inset: 0.04)
                 .accessibilityHidden(true)
         }
     }

@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import CrossBarLink
 import SwiftUI
 
@@ -39,7 +40,7 @@ struct DevicesSettings: View {
                 if link.servesPhone { ServerProblemNote(link: link) }
                 if link.endedGuest != .mac, let ended = endedText { SettingsNote(ended, isInfo: link.ended == .used) }
                 if link.servesPhone, !container.launchAtLogin.isEnabled {
-                    SettingsNote("Your devices can reach the web dashboard while CrossBar is open. Turn on Launch at Login to keep it available.", isInfo: true)
+                    SettingsNote("Works only while CrossBar is open. Turn on Launch at Login.", isInfo: true)
                 }
             }
         }
@@ -114,16 +115,7 @@ struct DevicesSettings: View {
         return device.name.hasPrefix("iPhone") || device.name.hasPrefix("Android") ? "iphone" : "laptopcomputer"
     }
 
-    static func lastUsed(_ device: LinkDevice, now: Date) -> String { "Last used \(ago(device.lastSeenAt, now: now))" }
-
-    /// Such as "3 hours ago".
-    static func ago(_ time: Int, now: Date) -> String {
-        let date = Date(timeIntervalSince1970: TimeInterval(time))
-        guard now.timeIntervalSince(date) >= 60 else { return "just now" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        return formatter.localizedString(for: date, relativeTo: now)
-    }
+    static func lastUsed(_ device: LinkDevice, now: Date) -> String { "Last used \(Formatters.ago(device.lastSeenAt, now: now))" }
 }
 
 /// The sentences under a section, in line with its title. Without any it takes no space.
@@ -188,7 +180,7 @@ struct LinkAddressRow: View {
         switch link.address {
         case .notInstalled:
             row(text(
-                "You need Tailscale on this Mac and on your other device to use the web dashboard.",
+                "The web dashboard needs Tailscale on this Mac and your other device.",
                 "Other Macs need Tailscale to connect, and so does this one."), "Get Tailscale…") {
                     openURL(URL(string: "https://tailscale.com/download")!)
                 }
@@ -217,10 +209,7 @@ struct LinkAddressRow: View {
                 "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
         case .working(let origin):
             LabeledContent {
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(origin, forType: .string)
-                }
+                Button("Copy") { Pasteboard.copy(origin) }
             } label: {
                 if concealsNames {
                     HiddenMark()
@@ -304,7 +293,7 @@ struct PairingCodeView: View {
             }
             Button("Cancel", action: cancel)
             BalancedLines {
-                Text("Scan the code with your phone. To keep agentsmeter on the Home Screen, add it there first, then enter the code in it.")
+                Text("Scan this with your phone. For a Home Screen app, add the page first, then enter the code there.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

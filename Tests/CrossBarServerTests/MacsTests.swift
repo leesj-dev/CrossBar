@@ -268,6 +268,26 @@ final class MacsTests: XCTestCase {
         XCTAssertEqual(noPhones.enter("x").status, 404)
     }
 
+    func testSessionDemandIsWhatTheMacsThatAreOnWant() throws {
+        let server = try TestServer()
+        let reader = try Guest.connect(server, mini, "Mini")
+        let writer = try Guest.connect(server, book, "Book")
+        server.tell(#"{"type":"sessions_wanted","count":200}"#)
+        reader.updates(server)
+        reader.report(server, ["sessions_wanted": 900])
+        reader.report(server, ["name": "Desk"])
+        func demand() -> NSObject { writer.updates(server).body["sessions_wanted"] }
+        XCTAssertEqual(demand(), object(900))
+        server.now += 41
+        XCTAssertEqual(demand(), object(200))
+        reader.updates(server)
+        XCTAssertEqual(demand(), object(900))
+        reader.report(server, ["sessions_wanted": 300])
+        XCTAssertEqual(demand(), object(300))
+        reader.report(server, ["is_all": true])
+        XCTAssertEqual(demand(), object(200))
+    }
+
     func testEveryoneSeesTheOtherMacs() throws {
         let server = try TestServer()
         let guest = try miniMac(server)
@@ -313,6 +333,10 @@ final class MacsTests: XCTestCase {
         _ = server.sent()
         server.tell(TestServer.seats.replacingOccurrences(of: "inUse", with: "unused"))
         XCTAssertEqual(server.sent(), [], "nor is the app told twice")
+    }
+
+    func testDefaultMacOnlineTimeIsFortySeconds() {
+        XCTAssertEqual(ServerTiming().macOnlineFor, 40)
     }
 
     func testAMacThatStopsAskingIsOff() throws {
@@ -443,13 +467,46 @@ final class MacsTests: XCTestCase {
         }
     }
 
+    func testClockJitterDoesNotDuplicateAReading() throws {
+        let server = try TestServer()
+        let guest = try Guest.connect(server, mini, "Mac mini")
+        for ahead in [300, 301] {
+            let got = guest.report(server, ["now": now + ahead, "accounts": [account(team, "Team", 20, now + 300)]])
+            XCTAssertEqual(got.status, 200)
+        }
+        let samples = try server.state.database.samples(account: team, resource: "weekly", from: 0, to: .max)
+        XCTAssertEqual(samples.count, 1)
+    }
+
+    func testVersionPrecedesBodyValidation() throws {
+        let server = try TestServer()
+        let body = #"{"protocol":2,"mac":false,"name":false}"#
+        let pair = server.send("POST", "/api/v1/mac/pair", [("host", TestServer.remote)], body)
+        XCTAssertEqual(pair.refusal, "409 other_version")
+        let guest = try Guest.connect(server, mini, "Mac mini")
+        XCTAssertEqual(guest.send(server, "PUT", "/state", body).refusal, "409 other_version")
+    }
+
+    func testExcessiveSessionCountIsIgnoredInBothDirections() throws {
+        let server = try TestServer()
+        let guest = try Guest.connect(server, mini, "Mac mini")
+        guest.report(server, ["sessions_wanted": 200])
+        XCTAssertEqual(guest.report(server, ["sessions_wanted": Int.max, "name": "Renamed"]).status, 200)
+        XCTAssertEqual(server.state.others[mini]?.name.name, "Renamed")
+        XCTAssertEqual(guest.updates(server).body["sessions_wanted"], object(200))
+        let news = MainMacNews(wantsState: false, macs: server.state.macsNews(for: mini, now: now), requests: [],
+                               usage: "", sessionsWanted: .max, own: LinkOwnName(name: "Mini", namedAt: 0), takeOver: false)
+        let decoded = try JSONDecoder().decode(MainMacNews.self, from: JSONEncoder().encode(news))
+        XCTAssertEqual(decoded.sessionsWanted, 0)
+    }
+
     func testAWrongClockIsSetRight() throws {
         let server = try TestServer()
         let guest = try miniMac(server)
         for (ahead, stored) in [(100, now + 100), (3600, now), (-3600, now)] {
             let got = guest.report(server, ["now": now + ahead, "accounts": [account(team, "Team", 20, now + ahead)]])
             XCTAssertEqual(got.status, 200)
-            XCTAssertEqual(server.state.others[mini]?.accounts.first?.fetchedAt, stored)
+            XCTAssertEqual(server.state.others[mini]?.report.accounts.first?.fetchedAt, stored)
         }
         guest.report(server, ["now": Int.min, "accounts": [account(team, "Team", 20, now)]])
     }
@@ -460,9 +517,9 @@ final class MacsTests: XCTestCase {
         guest.report(server, ["name": "Mini", "costs": ["claude": [[Double(now), 1.5]]]])
         XCTAssertEqual(try server.state.database.devices().first?.name, "Mini")
         let other = try XCTUnwrap(server.state.others[mini])
-        XCTAssertEqual(other.accounts.count, 1)
+        XCTAssertEqual(other.report.accounts.count, 1)
         XCTAssertEqual(other.name.name, "Mini")
-        XCTAssertNotNil(other.seats)
+        XCTAssertNotNil(other.report.seats)
         XCTAssertEqual(guest.send(server, "PUT", "/state", "{}").refusal, "400 bad_request")
         let newer = encoded(["protocol": 2, "now": now, "name": "Mini"] as [String: Any])
         XCTAssertEqual(guest.send(server, "PUT", "/state", newer).refusal, "409 other_version")
@@ -548,13 +605,13 @@ final class MacsAloneTests: XCTestCase {
         func reading(_ key: String, _ name: String, _ at: Int?) -> LinkAccount {
             LinkAccount(key: AccountKey(rawValue: key), provider: "p", providerName: "P", name: name, fetchedAt: at)
         }
-        state.accounts = [reading("a", "Own", 100), reading("b", "Never", nil)]
+        state.report.accounts = [reading("a", "Own", 100), reading("b", "Never", nil)]
         var other = OtherMac()
-        other.accounts = [reading("a", "Theirs", 200), reading("b", "Read", Int.min), reading("c", "Only", nil)]
-        other.costs = ["p": [LinkCost(start: 600, dollars: 1), LinkCost(start: Int.max, dollars: .greatestFiniteMagnitude)]]
+        other.report.accounts = [reading("a", "Theirs", 200), reading("b", "Read", Int.min), reading("c", "Only", nil)]
+        other.report.costs = ["p": [LinkCost(start: 600, dollars: 1), LinkCost(start: Int.max, dollars: .greatestFiniteMagnitude)]]
         other.askedAt = Int.max
         state.others[mini] = other
-        state.costs = ["p": [LinkCost(start: 600, dollars: 1), LinkCost(start: Int.max, dollars: 1e308)]]
+        state.report.costs = ["p": [LinkCost(start: 600, dollars: 1), LinkCost(start: Int.max, dollars: 1e308)]]
         let all = state.allAccounts()
         XCTAssertEqual(all.map(\.name), ["Own", "Never", "Only"])
         XCTAssertEqual(all.map(\.fetchedAt), [200, Int.min, nil])

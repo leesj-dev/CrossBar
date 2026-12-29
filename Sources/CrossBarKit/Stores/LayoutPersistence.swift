@@ -1,6 +1,6 @@
+import CrossBarAccounts
 import Foundation
 
-/// Saves the layout under a key 0.7.x never reads, so its own layout stays as it left it for a downgrade.
 @MainActor
 final class LayoutPersistence {
     static let key = "crossbar.layout.v2"

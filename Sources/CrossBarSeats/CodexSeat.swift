@@ -1,4 +1,4 @@
-import CrossBarFiles
+import CrossBarSystem
 import Foundation
 
 /// `auth.json` as read from disk. `raw` is kept byte for byte so putting it back never drops fields CrossBar
@@ -21,7 +21,7 @@ struct CodexAuth: Equatable, Sendable {
         // JSON null is not a string, so it does not count as an API key.
         guard idToken != nil || nonEmpty(root["OPENAI_API_KEY"]) != nil else { throw unknown }
 
-        let claims = idToken.map(jwtClaims) ?? [:]
+        let claims = idToken.flatMap { jwtPayload($0) } ?? [:]
         let auth = claims["https://api.openai.com/auth"] as? [String: Any]
         let accountID = nonEmpty(auth?["chatgpt_account_id"]) ?? nonEmpty(tokens?["account_id"])
         let email = nonEmpty(claims["email"])
@@ -49,6 +49,10 @@ struct CodexSeat: SeatAdapter {
     let check: SignInCheck
     let timing: AppTiming
     let now: @Sendable () -> Date
+
+    var replaceAuth: @Sendable (Data, URL, () throws -> Void) throws -> Void = { data, url, check in
+        try replaceAppFile(data, at: url, mode: 0o600, beforeRename: check)
+    }
 
     private var authFile: URL { folder.appendingPathComponent("auth.json") }
 
@@ -124,7 +128,7 @@ struct CodexSeat: SeatAdapter {
 
     private func refusal() -> String? {
         guard !keepsSignInElsewhere() else {
-            return "Codex is set to store its sign-in in the Keychain (cli_auth_credentials_store), which CrossBar doesn't support."
+            return "To switch Codex accounts, set cli_auth_credentials_store to \"file\"."
         }
         do {
             return CodexProcesses(try processes.all()).refusal
@@ -171,7 +175,7 @@ struct CodexSeat: SeatAdapter {
     /// names its account. Nothing has to be written.
     func recover(_ change: UnfinishedChange) async throws { _ = try current() }
 
-    func change(to account: AccountKey) async throws -> SeatState {
+    func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
         try await refuseEndedCopy(of: account)
         let before = try current()
         if let identity = before?.identity, app.key(identity) == account {
@@ -180,7 +184,7 @@ struct CodexSeat: SeatAdapter {
         }
         guard let copy = try store.load(app, account) else { throw SeatError.noCopy }
         guard let target = try? CodexAuth.parse(copy.payload), target.identity == copy.identity else { throw SeatError.damagedCopy }
-        let closed = try await replaceSignIn(from: before, to: account, with: target)
+        let closed = try await replaceSignIn(from: before, to: account, with: target, ending: limit)
         store.markUsed(copy, app, marks: SavedMarks(wasCurrent: true), now: now())
         // The new sign-in is in place either way; a desktop app that doesn't reopen is opened by hand.
         await desktop.reopen(closed)
@@ -204,7 +208,7 @@ struct CodexSeat: SeatAdapter {
             guard mayQuit || !isOpen else {
                 throw SeatError("Codex is open. Quit it, then try again.")
             }
-            closed = try await replaceSignIn(from: current(), to: signIn.account, with: target)
+            closed = try await replaceSignIn(from: current(), to: signIn.account, with: target, ending: mayQuit ? .upTo(0) : .none)
         }
         await desktop.reopen(closed)
         return await inspect()
@@ -217,7 +221,7 @@ struct CodexSeat: SeatAdapter {
         guard auth?.identity.map(app.key) != account else { return }
         guard !ended(notes, auth).contains(account) else { throw SeatError.endedCopy }
         guard let copy = try store.load(app, account), let saved = try? CodexAuth.parse(copy.payload),
-              let token = saved.accessToken, let expiry = jwtClaims(token)["exp"] as? Double,
+              let token = saved.accessToken, let expiry = jwtPayload(token)?["exp"] as? Double,
               Date(timeIntervalSince1970: expiry) > now().addingTimeInterval(60),
               await isRefused(token, saved.accountID) else { return }
         var marks = notes[account]?.marks ?? SavedMarks()
@@ -242,15 +246,17 @@ struct CodexSeat: SeatAdapter {
     }
 
     /// Quits the app, saves its sign-in and puts `target` in its place. Returns the copies of the app that were
-    /// open, now closed. When something fails they are opened again.
+    /// open, now closed. They reopen on failure only if the sign-in is safe.
     private func replaceSignIn(
-        from before: CodexAuth?, to account: AccountKey, with target: CodexAuth
+        from before: CodexAuth?, to account: AccountKey, with target: CodexAuth, ending limit: SessionLimit
     ) async throws -> [AppInstance] {
         // Before quitting anything, so a sign-in that can't be kept doesn't cost the user an app restart.
         try saveOutgoing(before, for: account, marks: SavedMarks(wasCurrent: true))
         if let refusal = refusal() { throw SeatError(refusal) }
 
-        let closed = try await desktop.quitAll(timing, name: "Codex")
+        let closed = try await desktop.quitAll(timing, name: "Codex") {
+            try limit.check(ChangePlan(app: app, account: account, effect: .restartsApp))
+        }
         do {
             try await waitForCodexToEnd()
             // Read after quitting: the desktop app may have renewed its tokens on the way out.
@@ -266,7 +272,7 @@ struct CodexSeat: SeatAdapter {
         } catch {
             // The account still in place gets its mark back, in case the app loses it next.
             try? await capture()
-            await desktop.reopen(closed)
+            if (error as? SeatError)?.leftChanged != true { await desktop.reopen(closed) }
             throw error
         }
     }
@@ -298,31 +304,36 @@ struct CodexSeat: SeatAdapter {
     /// Writes `target` and checks it; anything that goes wrong puts `previous` back.
     private func write(_ target: CodexAuth, over previous: CodexAuth?) throws {
         do {
-            try put(target)
+            try put(target, replacing: previous)
         } catch {
-            throw app.failed(error, putBack: restore(previous))
+            throw app.failed(error, putBack: restore(previous, insteadOf: target))
         }
     }
 
-    private func restore(_ previous: CodexAuth?) -> Bool {
+    private func restore(_ previous: CodexAuth?, insteadOf target: CodexAuth) -> Bool {
+        guard case .success(let found) = Result(catching: current) else { return false }
+        // A different sign-in belongs to another writer. This change has nothing left to undo.
+        guard found != previous, found == target else { return true }
         do {
-            if case .success(let found) = Result(catching: current), found == previous { return true }
-            try put(previous)
+            try put(previous, replacing: target)
             return true
         } catch {
-            return false
+            // The rename can have succeeded even when the final flush failed.
+            guard case .success(let after) = Result(catching: current) else { return false }
+            return after != target
         }
     }
 
-    /// Without a sign-in the file goes.
-    private func put(_ auth: CodexAuth?) throws {
+    private func put(_ auth: CodexAuth?, replacing expected: CodexAuth?) throws {
+        let failed = SeatError("Codex's sign-in file couldn't be updated.")
         if let auth {
-            // Not there before the first sign-in.
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try replaceAtomically(auth.raw, at: authFile, mode: 0o600)
+            try replaceAuth(auth.raw, authFile) {
+                guard try current() == expected else { throw failed }
+            }
         } else {
-            try FileManager.default.removeItem(at: authFile)
+            guard try current() == expected, unlink(authFile.path) == 0 else { throw failed }
         }
-        guard try current() == auth else { throw SeatError("Codex's sign-in file couldn't be updated.") }
+        guard try current() == auth else { throw failed }
     }
 }

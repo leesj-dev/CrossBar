@@ -1,4 +1,4 @@
-import CrossBarKit
+import CrossBarAccounts
 import CrossBarServer
 import Darwin
 import Foundation
@@ -8,108 +8,99 @@ struct CrossBarCLI {
     @MainActor
     static func main() async {
         do {
-            let arguments = try CLIArguments.parse(Array(CommandLine.arguments.dropFirst()))
-            if arguments.showHelp {
+            switch try CLICommand.parse(Array(CommandLine.arguments.dropFirst())) {
+            case .help:
                 print(help)
-                return
-            }
 
-            if arguments.usage {
-                let output = try await UsageCommand.run(json: arguments.json, timezone: arguments.timezone)
-                print(output.stdout)
-                for line in output.stderr { FileHandle.standardError.write(Data((line + "\n").utf8)) }
-                return
-            }
+            case .usage(let json, let timeZone):
+                print(try await UsageCommand.run(json: json, timezone: timeZone))
 
-            let app = AppBundleLocator.locate()
-            if arguments.showVersion {
+            case .version:
+                let app = AppBundleLocator.locate()
                 print(app.version.map { "crossbar \($0)" } ?? "crossbar (development build)")
-                return
-            }
 
-            if arguments.importHistory, let from = arguments.from, let accounts = arguments.accountsFile {
+            case .importHistory(let from, let accounts, let dryRun):
                 print(try ImportHistoryCommand.run(
-                    from: from, accounts: accounts, dryRun: arguments.dryRun, app: app))
-                return
-            }
+                    from: from, accounts: accounts, dryRun: dryRun, app: AppBundleLocator.locate()))
 
-            if arguments.refresh {
-                guard let defaults = UserDefaults(suiteName: app.bundleIdentifier) else {
-                    fail("Could not open the CrossBar settings domain.", code: ExitCode.nothingFetched)
-                }
+            case .refresh(let provider, let timeout):
+                let app = AppBundleLocator.locate()
+                let defaults = settings(of: app)
                 let output = try await RefreshCommand.run(
-                    providerID: arguments.providerID,
-                    timeout: arguments.timeout,
+                    provider: provider,
+                    timeout: timeout,
                     defaults: defaults,
                     clock: SystemRefreshClock(),
                     source: DefaultsSnapshotSource(defaults: defaults, bundleIdentifier: app.bundleIdentifier),
                     channel: DistributedRefreshChannel(bundleIdentifier: app.bundleIdentifier)
                 )
-                FileHandle.standardOutput.write(output.data)
-                FileHandle.standardOutput.write(Data("\n".utf8))
-                if let message = output.message { FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8)) }
-                exit(output.code)
-            }
+                finish(output.data, message: output.message, code: output.code)
 
-            if arguments.switchSignIn {
-                guard let defaults = UserDefaults(suiteName: app.bundleIdentifier) else {
-                    fail("Could not open the CrossBar settings domain.", code: ExitCode.nothingFetched)
-                }
+            case .switchSignIn(let account):
+                let app = AppBundleLocator.locate()
+                let defaults = settings(of: app)
                 CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
                 let output = await SwitchCommand.run(
-                    target: arguments.providerID, links: SignInLinks.read(defaults),
+                    target: account, links: SignInLinks.read(defaults),
                     lastReport: { lastReport(defaults, app) }, clock: SystemRefreshClock(),
                     channel: DistributedSeatsChannel(bundleIdentifier: app.bundleIdentifier))
-                if !output.data.isEmpty {
-                    FileHandle.standardOutput.write(output.data)
-                    FileHandle.standardOutput.write(Data("\n".utf8))
-                }
-                if let message = output.message { FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8)) }
-                exit(output.code)
-            }
+                finish(output.data, message: output.message, code: output.code)
 
-            if arguments.accounts {
-                guard let defaults = UserDefaults(suiteName: app.bundleIdentifier) else {
-                    fail("Could not open the CrossBar settings domain.", code: ExitCode.nothingFetched)
-                }
+            case .accounts(let json):
+                let app = AppBundleLocator.locate()
+                let defaults = settings(of: app)
                 CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
-                let accounts = AccountDirectory.read(defaults)
-                let channel = DistributedSeatsChannel(bundleIdentifier: app.bundleIdentifier)
-                let output = if let name = arguments.app, let account = arguments.providerID {
-                    try await AccountsCommand.use(
-                        app: name, account: account, endsSessions: arguments.endsSessions, accounts: accounts,
-                        clock: SystemRefreshClock(), channel: channel)
-                } else {
-                    await AccountsCommand.list(
-                        json: arguments.json, accounts: accounts, macID: AccountDirectory.macID(defaults),
-                        lastReport: { lastReport(defaults, app) }, clock: SystemRefreshClock(), channel: channel)
-                }
-                if !output.text.isEmpty { print(output.text) }
-                if let message = output.message { FileHandle.standardError.write(Data("crossbar: \(message)\n".utf8)) }
-                exit(output.code)
-            }
+                let output = await AccountsCommand.list(
+                    json: json, accounts: AccountDirectory.read(defaults), macID: AccountDirectory.macID(defaults),
+                    lastReport: { lastReport(defaults, app) }, clock: SystemRefreshClock(),
+                    channel: DistributedSeatsChannel(bundleIdentifier: app.bundleIdentifier))
+                finish(Data(output.text.utf8), message: output.message, code: output.code)
 
-            if arguments.force {
-                FileHandle.standardError.write(Data("crossbar: --force does nothing; use 'crossbar refresh' to have the app refresh first\n".utf8))
-            }
-            guard let defaults = UserDefaults(suiteName: app.bundleIdentifier) else {
-                fail("Could not open the CrossBar settings domain.", code: 4)
-            }
-            let result = try UsageReader.read(defaults, providerID: arguments.providerID)
-            FileHandle.standardOutput.write(result.data)
-            FileHandle.standardOutput.write(Data("\n".utf8))
-            if !result.hasSnapshots {
-                fail("nothing fetched yet; open CrossBar and add or refresh an account", code: 4)
+            case .useAccount(let name, let account, let endsSessions):
+                let app = AppBundleLocator.locate()
+                let defaults = settings(of: app)
+                CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
+                let output = try await AccountsCommand.use(
+                    app: name, account: account, endsSessions: endsSessions, accounts: AccountDirectory.read(defaults),
+                    clock: SystemRefreshClock(), channel: DistributedSeatsChannel(bundleIdentifier: app.bundleIdentifier))
+                finish(Data(output.text.utf8), message: output.message, code: output.code)
+
+            case .limits(let provider, let force):
+                let app = AppBundleLocator.locate()
+                if force {
+                    FileHandle.standardError.write(Data("crossbar: --force does nothing; use 'crossbar refresh' to have the app refresh first\n".utf8))
+                }
+                let result = try UsageReader.read(settings(of: app), token: provider)
+                finish(result.data,
+                       message: result.hasSnapshots ? nil : "nothing fetched yet; open CrossBar and add or refresh an account",
+                       code: result.hasSnapshots ? ExitCode.printed : ExitCode.nothingFetched)
             }
         } catch CLIError.usage(let message) {
-            fail("\(message)\nRun 'crossbar --help' for usage.", code: 2)
+            fail("\(message)\nRun 'crossbar --help' for usage.", code: ExitCode.badArguments)
         } catch let error as HistoryImportError {
             fail(error.message, code: ExitCode.changeFailed)
-        } catch UsageReaderError.unknownProvider(let providerID) {
-            fail("Unknown provider: \(providerID)", code: 2)
+        } catch UsageReaderError.unknownProvider(let provider) {
+            fail("Unknown provider: \(provider)", code: ExitCode.badArguments)
         } catch {
-            fail(error.localizedDescription, code: 4)
+            fail(error.localizedDescription, code: ExitCode.nothingFetched)
         }
+    }
+
+    private static func settings(of app: AppBundleLocator) -> UserDefaults {
+        guard let defaults = UserDefaults(suiteName: app.bundleIdentifier) else {
+            fail("Could not open the CrossBar settings domain.", code: ExitCode.nothingFetched)
+        }
+        return defaults
+    }
+
+    /// Prints a command's answer, then why it falls short when it does, and exits.
+    private static func finish(_ output: Data, message: String?, code: Int32) -> Never {
+        if !output.isEmpty {
+            FileHandle.standardOutput.write(output)
+            FileHandle.standardOutput.write(Data("\n".utf8))
+        }
+        if let message { fail(message, code: code) }
+        exit(code)
     }
 
     /// The state the app saved last, reread from disk.

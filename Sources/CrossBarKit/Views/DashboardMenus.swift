@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import SwiftUI
 
 enum DashboardCommand: Equatable {
@@ -22,12 +23,12 @@ enum DashboardMenus {
         [
             [DashboardMenuItem(title: "Refresh", command: .refresh(family.accountIDs))],
             [DashboardMenuItem(title: "Manage Accounts…", command: .manageAccounts)],
-            links(family.provider)
+            links(family.card)
         ].filter { !$0.isEmpty }
     }
 
-    private static func links(_ provider: Provider) -> [DashboardMenuItem] {
-        provider.links.map { DashboardMenuItem(title: $0.label, command: .open($0.url)) }
+    private static func links(_ card: AccountCard) -> [DashboardMenuItem] {
+        card.links.map { DashboardMenuItem(title: $0.label, command: .open($0.url)) }
     }
 
     static func metric(_ metricID: String) -> [DashboardMenuItem] {
@@ -42,7 +43,7 @@ enum DashboardMenus {
                 DashboardMenuItem(title: "Rename", command: .rename(account.id)),
                 DashboardMenuItem(title: "Edit Account…", command: .editAccount(account.id))
             ],
-            account.provider.organizationBillingPage.map { [DashboardMenuItem(title: "Organization Billing", command: .open($0))] } ?? []
+            account.card.organizationBillingPage.map { [DashboardMenuItem(title: "Organization Billing", command: .open($0))] } ?? []
         ].filter { !$0.isEmpty }
     }
 }

@@ -1,4 +1,4 @@
-import CrossBarFiles
+import CrossBarSystem
 import Foundation
 import os
 
@@ -55,6 +55,8 @@ struct SavedMarks: Codable, Equatable, Sendable {
 protocol SavedSignInStore: Sendable {
     func notes(_ app: SeatApp) throws -> [AccountKey: SavedNote]
     func load(_ app: SeatApp, _ key: AccountKey) throws -> SavedSignIn?
+    /// Every account's copy, read in one pass.
+    func copies(_ app: SeatApp) throws -> [SavedSignIn]
     /// Replaces the account's copy.
     func write(_ copy: SavedSignIn, _ app: SeatApp, marks: SavedMarks) throws
     func forget(_ app: SeatApp, _ key: AccountKey) throws
@@ -130,6 +132,8 @@ extension SavedSignInStore {
     }
 
     func ready(_ app: SeatApp) throws -> Set<AccountKey> { Set(try notes(app).keys) }
+
+    func copies(_ app: SeatApp) throws -> [SavedSignIn] { try notes(app).keys.compactMap { try load(app, $0) } }
 }
 
 /// One private file per account under `<root>/<folder>/`, in the format earlier versions of CrossBar wrote.

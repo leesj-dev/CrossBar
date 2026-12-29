@@ -1,3 +1,4 @@
+import CrossBarSystem
 import CryptoKit
 import Foundation
 
@@ -26,8 +27,6 @@ enum Secret {
     private static func isHexDigit(_ byte: UInt8) -> Bool {
         (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains(byte)
     }
-
-    static func hex(_ bytes: Data) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
 
     /// The 32 bytes of a hash as `hex` writes them.
     static func unhex(_ text: String) -> Data? {

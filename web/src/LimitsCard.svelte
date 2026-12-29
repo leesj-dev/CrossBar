@@ -4,7 +4,7 @@
   reported; a field that is missing is left out, never shown as zero.
 -->
 <script lang="ts">
-  import { api, type HistoryQuery, type LimitBurnRate, type LimitHistory } from "./api.js";
+  import type { HistoryQuery, LimitBurnRate, LimitHistory } from "./api.js";
   import BurnRate from "./BurnRate.svelte";
   import Icon from "./Icon.svelte";
   import {
@@ -31,10 +31,10 @@
     /** The apps that use an account, as one text by account. */
     usedBy?: ReadonlyMap<string, string>;
     /** IANA timezone the history's slots align to. */
-    timezone?: string;
+    timezone: string;
     /** How fast recorded cost uses the provider's limits, for those where it can be told. */
     burnRates?: LimitBurnRate[];
-    loadHistory?: (query: HistoryQuery) => Promise<LimitHistory>;
+    loadHistory: (query: HistoryQuery) => Promise<LimitHistory>;
   }
 
   let {
@@ -42,9 +42,9 @@
     view = "used",
     refreshing = false,
     usedBy = new Map(),
-    timezone = "UTC",
+    timezone,
     burnRates = [],
-    loadHistory = api.history,
+    loadHistory,
   }: Props = $props();
 
   // One history is open per card, so the card stays short on a phone.
@@ -67,7 +67,7 @@
   }
 </script>
 
-<section class="card" aria-label={m.limits_section_label({ provider: provider.name })}>
+<section class="card surface" aria-label={m.limits_section_label({ provider: provider.name })}>
   <div class="head">
     <ProviderMark kind={provider.kind} label={provider.name} />
     <h2>{provider.name}</h2>
@@ -170,17 +170,6 @@
 </section>
 
 <style>
-  .card {
-    position: relative;
-    overflow: hidden;
-    border-radius: 28px;
-    padding: 16px 18px 8px;
-    background: var(--am-surface);
-    box-shadow: var(--am-card-shadow);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
-  }
-
   .head {
     position: relative;
     display: flex;
@@ -364,11 +353,6 @@
     background: var(--am-pace);
   }
 
-  .num {
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
-  }
-
   .pct {
     font-size: 20px;
     font-weight: 300;
@@ -410,19 +394,7 @@
     border: 0;
   }
 
-  .spin {
-    display: flex;
-    animation: am-spin 0.9s linear infinite;
-  }
-
-  @keyframes am-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .spin,
     .updating {
       animation: none;
     }
@@ -433,10 +405,6 @@
   }
 
   @media (min-width: 1280px) {
-    .card {
-      padding: 16px 20px 8px;
-    }
-
     .row {
       grid-template-columns: 116px minmax(0, 1fr) 48px 54px;
       column-gap: 12px;

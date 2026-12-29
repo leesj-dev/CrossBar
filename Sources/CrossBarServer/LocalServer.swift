@@ -29,13 +29,15 @@ struct ServerTiming: Sendable {
     /// For the headers of a request.
     var headersWithin = Duration.seconds(10)
     /// No body gets longer than this, whatever its own limit says.
-    var longestBodyWait = Duration.seconds(60)
+    var longestBodyWait = Duration.seconds(MacTiming.report)
     /// For the rest of a refused body.
     var discardWithin = Duration.seconds(1)
     /// For a whole connection, so that one that never reads its answer doesn't keep its place.
     var connectionEndsAfter = Duration.seconds(120)
     /// How long a Mac's request for news waits for some.
-    var newsWithin = Duration.seconds(25)
+    var newsWithin = Duration.seconds(MacTiming.news)
+    /// Seconds since a Mac last asked for news. Allow more than newsWithin for the next request to arrive.
+    var macOnlineFor = MacTiming.online
     var watchEvery = Duration.seconds(5)
     var codeCheckEvery = Duration.seconds(1)
     /// How long the lock may stay with a server that is just ending.
@@ -50,8 +52,9 @@ public actor LocalServer {
     /// What the server says, for one reader. It ends after `stop`.
     public nonisolated let events: AsyncStream<LinkEvent>
     private let eventsOut: AsyncStream<LinkEvent>.Continuation
-    private nonisolated let inbox: AsyncStream<LinkMessage>.Continuation
-    private let messages: AsyncStream<LinkMessage>
+    private typealias Command = @Sendable (ServerState?, Int) -> Void
+    private nonisolated let inbox: AsyncStream<Command>.Continuation
+    private let messages: AsyncStream<Command>
     /// SQLite blocks, so the server has a thread of its own and takes none from the others.
     private nonisolated let queue = DispatchSerialQueue(label: "CrossBarServer")
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -71,7 +74,8 @@ public actor LocalServer {
     private var lock: Int32?
     /// Keeps App Nap from slowing the app down while others can ask it something. The Mac may still sleep.
     private var activity: (any NSObjectProtocol)?
-    private var tasks: [Task<Void, Never>] = []
+    private var reader: Task<Void, Never>?
+    private var watch: Task<Void, Never>?
     private var codeClock: Task<Void, Never>?
     /// The requests for news that wait for a change.
     private var newsWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
@@ -96,13 +100,11 @@ public actor LocalServer {
         (messages, inbox) = AsyncStream.makeStream()
     }
 
-    package static var version: String { ServerState.version }
-
     /// Opens the history and listens. The first event is `ready`. Call it once.
     public func start(_ hello: LinkHello) async throws(ServerFailure) {
         guard phase == .new else { return }
         phase = .starting
-        log("version \(ServerState.version), protocol \(LinkProtocol.version), started by CrossBar \(hello.appVersion)")
+        log("version \(hello.appVersion), protocol \(LinkProtocol.version)")
         do {
             try await open(hello)
         } catch {
@@ -116,7 +118,39 @@ public actor LocalServer {
     }
 
     /// Messages are handled in the order they are sent, after `start`.
-    public nonisolated func send(_ message: LinkMessage) { inbox.yield(message) }
+    public nonisolated func send(_ message: LinkMessage) {
+        inbox.yield { state, now in state?.receive(message, now: now) }
+    }
+
+    public func beginTakingOver(id: String, name: String) async throws -> String {
+        try await perform { try $0.beginTakingOver(id: id, name: name, now: $1) }
+    }
+
+    public func takePage(_ page: Data, firstFrom hub: String?) async throws {
+        try await perform { state, _ in try state.takePage(page, firstFrom: hub) }
+    }
+
+    public func stopTakingOver() async throws {
+        try await perform { state, _ in try state.stopTakingOver() }
+    }
+
+    private func perform<Value: Sendable>(_ action: @escaping @Sendable (ServerState, Int) throws -> Value) async throws -> Value {
+        guard running != nil else { throw Failure.starting }
+        return try await withCheckedThrowingContinuation { reply in
+            inbox.yield { state, now in
+                guard let state else { return reply.resume(throwing: Failure.starting) }
+                state.requests.settle(now: now)
+                do {
+                    let value = try action(state, now)
+                    state.tellMacs(now: now)
+                    reply.resume(returning: value)
+                } catch {
+                    if error is SQLiteError { state.logDatabase(error) }
+                    reply.resume(throwing: error)
+                }
+            }
+        }
+    }
 
     /// Closes every connection and the history and gives back the lock before it returns.
     public func stop() async {
@@ -164,9 +198,10 @@ public actor LocalServer {
         guard !isStopWanted else { return }
         let state = ServerState(
             database: database, macID: hello.macID, name: LinkOwnName(name: hello.macName, namedAt: hello.namedAt),
-            port: listener?.port, servesPhones: hello.phone, servesMacs: hello.macs, page: files, log: log)
+            port: listener?.port, servesPhones: hello.phone, servesMacs: hello.macs,
+            macOnlineFor: timing.macOnlineFor, page: files, log: log)
         do {
-            try state.greet(forwards: hello.forwards, now: Self.now())
+            try state.greet(hello, now: Self.now())
         } catch {
             let reason = (error as? SQLiteError)?.description ?? "unexpected error"
             throw .unreadableData("can't open the database: \(reason)")
@@ -199,21 +234,27 @@ public actor LocalServer {
         }
         publish()
         watchCode()
-        tasks.append(Task {
-            for await message in self.messages { self.receive(message) }
-        })
+        reader = Task {
+            for await command in messages {
+                command(running, Self.now())
+                if running != nil { changed() }
+            }
+        }
         guard macs else { return }
-        tasks.append(Task {
-            while (try? await Task.sleep(for: self.timing.watchEvery)) != nil { self.watchMacs() }
-        })
+        watch = Task {
+            while (try? await Task.sleep(for: timing.watchEvery)) != nil { watchMacs() }
+        }
     }
 
     private func shutDown() async {
         phase = .stopping
         inbox.finish()
-        for task in tasks { task.cancel() }
+        // Drain queued calls so their callers also learn that the server stopped.
+        await reader?.value
+        reader = nil
+        watch?.cancel()
         codeClock?.cancel()
-        tasks = []
+        watch = nil
         codeClock = nil
         wakeNews()
         await listener?.close()
@@ -248,12 +289,6 @@ public actor LocalServer {
         wakeNews()
     }
 
-    private func receive(_ message: LinkMessage) {
-        guard let running else { return }
-        running.receive(message, now: Self.now())
-        changed()
-    }
-
     /// Notices Macs that went away and requests that nobody started.
     private func watchMacs() {
         guard let running else { return }
@@ -271,7 +306,6 @@ public actor LocalServer {
             while (try? await Task.sleep(for: self.timing.codeCheckEvery)) != nil, let running = self.running, running.codes.isActive {
                 running.expireCode(now: Self.now())
                 self.publish()
-                self.wakeNews()
             }
             if !Task.isCancelled { self.codeClock = nil }
         }

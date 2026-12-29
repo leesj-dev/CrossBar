@@ -33,36 +33,10 @@ enum MenuBarStripRenderer {
     /// Trims the transparent margins, keeping the vertical middle of `reference`'s artwork in the middle
     /// of the result. Both images share one layout.
     nonisolated static func trimmedToVisibleContent(_ image: CGImage, centredOn reference: CGImage) -> CGImage? {
-        guard let bounds = visibleBounds(of: image), let middle = visibleBounds(of: reference)?.midY else { return nil }
+        guard let bounds = image.visibleBounds(), let middle = reference.visibleBounds()?.midY else { return nil }
         let reach = max(middle - bounds.minY, bounds.maxY - middle)
         let trimmed = CGRect(x: bounds.minX, y: middle - reach, width: bounds.width, height: reach * 2)
         return image.cropping(to: trimmed)
-    }
-
-    nonisolated static func visibleBounds(of image: CGImage) -> CGRect? {
-        let width = image.width
-        let height = image.height
-        guard width > 0, height > 0 else { return nil }
-        var alpha = [UInt8](repeating: 0, count: width * height)
-        guard let context = CGContext(
-            data: &alpha, width: width, height: height, bitsPerComponent: 8,
-            bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
-        ) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        var minX = width, maxX = -1, minY = height, maxY = -1
-        for y in 0..<height {
-            let row = y * width
-            for x in 0..<width where alpha[row + x] != 0 {
-                if x < minX { minX = x }
-                if x > maxX { maxX = x }
-                if y < minY { minY = y }
-                if y > maxY { maxY = y }
-            }
-        }
-        guard maxX >= minX else { return nil }
-        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
     }
 }
 
@@ -75,9 +49,9 @@ struct MenuBarTextStrip: View {
         HStack(spacing: 11) {
             ForEach(content.groups) { group in
                 HStack(spacing: markSpacing(group)) {
-                    glyph(group.provider.icon)
+                    glyph(group.card.icon)
                         .overlay(alignment: .bottomTrailing) {
-                            if drawsBadges, group.hasBadge, let badge = group.provider.badge {
+                            if drawsBadges, group.hasBadge, let badge = group.card.badge {
                                 AccountBadge(text: badge)
                                     .offset(x: AccountBadge.overhang.width, y: AccountBadge.overhang.height)
                             }

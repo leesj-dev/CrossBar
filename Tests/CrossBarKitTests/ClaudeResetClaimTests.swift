@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -78,7 +79,7 @@ final class ClaudeResetClaimTests: XCTestCase {
         XCTAssertEqual(service.items.first?.confirmDetail, "Refills your session and weekly limits now. This can't be undone.")
         let readsBefore = http.requests.count
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .success)
         let sent = http.requests.dropFirst(readsBefore)
@@ -86,7 +87,7 @@ final class ClaudeResetClaimTests: XCTestCase {
         XCTAssertEqual(sent.first?.headers["Authorization"], "Bearer token-a")
         XCTAssertEqual(try requestID(sent[sent.startIndex]), Self.requestID)
         XCTAssertEqual(runtime.resetClaimService { .refreshed }?.items, [])
-        let row = try XCTUnwrap(runtime.claude.session?.resetGrants.check?.status?.line(now: Date()))
+        let row = try XCTUnwrap(runtime.claudeSession?.resetGrants.check?.status?.line(now: Date()))
         guard case .values(_, let values, _) = row else { return XCTFail("expected the resets row") }
         XCTAssertEqual(values.first?.number, 0)
     }
@@ -96,10 +97,10 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .success)
-        let row = try XCTUnwrap(runtime.claude.session?.resetGrants.check?.status?.line(now: Date()))
+        let row = try XCTUnwrap(runtime.claudeSession?.resetGrants.check?.status?.line(now: Date()))
         guard case .values(_, let values, _) = row else { return XCTFail("expected the resets row") }
         XCTAssertEqual(values.first?.number, 0)
     }
@@ -108,10 +109,10 @@ final class ClaudeResetClaimTests: XCTestCase {
         let http = makeHTTP(claim: { _ in .json(#"{"result":"reset","resets_left":0}"#) })
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
-        runtime.claude.session?.organizationUUID = nil
+        runtime.claudeSession?.organizationUUID = nil
 
-        _ = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
-        _ = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: "second-confirm")
+        _ = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
+        _ = await runtime.claim(.claudeGrant(Self.grantID), requestID: "second-confirm")
 
         XCTAssertEqual(http.requests.filter { $0.url.path == "/api/oauth/profile" }.count, 2, "the slot's read and one at claim time")
     }
@@ -125,7 +126,7 @@ final class ClaudeResetClaimTests: XCTestCase {
         let (runtime, vault, account) = try makeRuntimeWithVault(http: http)
         await prime(runtime)
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .success)
         let claims = http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }
@@ -141,7 +142,7 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .failed(.notPermitted))
         XCTAssertEqual(outcome.message(), "This sign-in can't use resets. Remove the account and add it again.")
@@ -149,7 +150,7 @@ final class ClaudeResetClaimTests: XCTestCase {
         XCTAssertEqual(claims.map { $0.headers["Authorization"] }, ["Bearer token-a", "Bearer token-b"])
         XCTAssertEqual(try claims.map(requestID), [Self.requestID, Self.requestID])
         XCTAssertEqual(http.requests.filter { $0.url.path == "/v1/oauth/token" }.count, 1)
-        XCTAssertEqual(runtime.claude.session?.resetGrants.unsettledClaims, [:])
+        XCTAssertEqual(runtime.claudeSession?.unsettledClaims, [:])
     }
 
     func testScopeRefusedClaimSaysTheSignInCantUseResetsAndKeepsTheCheck() async throws {
@@ -158,12 +159,12 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .failed(.notPermitted))
         XCTAssertEqual(http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }.count, 1)
-        XCTAssertNotNil(runtime.claude.session?.resetGrants.check?.status)
-        XCTAssertEqual(runtime.claude.session?.resetGrants.unsettledClaims, [:])
+        XCTAssertNotNil(runtime.claudeSession?.resetGrants.check?.status)
+        XCTAssertEqual(runtime.claudeSession?.unsettledClaims, [:])
     }
 
     func testRemovedCredentialFailsWithoutSendingAClaim() async throws {
@@ -175,7 +176,7 @@ final class ClaudeResetClaimTests: XCTestCase {
         await prime(runtime)
         try vault.delete(account.id)
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .failed(.signInExpired))
     }
@@ -192,18 +193,118 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let first = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: "first-confirm")
+        let first = await runtime.claim(.claudeGrant(Self.grantID), requestID: "first-confirm")
         answer.value = "throttled"
-        let refused = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: "second-confirm")
+        let refused = await runtime.claim(.claudeGrant(Self.grantID), requestID: "second-confirm")
         answer.value = "landed"
-        let retry = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: "reopened-popover")
+        let retry = await runtime.claim(.claudeGrant(Self.grantID), requestID: "reopened-popover")
 
         XCTAssertEqual(first, .failed(.refused))
         XCTAssertEqual(refused, .failed(.refused))
         XCTAssertEqual(retry, .success)
         let claims = http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }
         XCTAssertEqual(try claims.map(requestID), ["first-confirm", "first-confirm", "first-confirm"])
-        XCTAssertEqual(runtime.claude.session?.resetGrants.unsettledClaims, [:])
+        XCTAssertEqual(runtime.claudeSession?.unsettledClaims, [:])
+    }
+
+    func testAClaimAnthropicCantConfirmKeepsItsRequestID() async throws {
+        for answer in [#"{"result":"reset_unconfirmed"}"#, #"{"result":"unavailable","reason":"stamp_indeterminate"}"#] {
+            let isKnown = TestSwitch(false)
+            let http = makeHTTP(claim: { _ in .json(isKnown.value ? #"{"result":"already_used"}"# : answer) })
+            let runtime = try makeRuntime(http: http)
+            await prime(runtime)
+
+            let first = await runtime.claim(.claudeGrant(Self.grantID), requestID: "first-confirm")
+            isKnown.value = true
+            let retry = await runtime.claim(.claudeGrant(Self.grantID), requestID: "reopened-popover")
+
+            XCTAssertEqual(first, .unconfirmed)
+            XCTAssertEqual(retry, .success)
+            let claims = http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }
+            XCTAssertEqual(try claims.map(requestID), ["first-confirm", "first-confirm"])
+            XCTAssertEqual(runtime.claudeSession?.unsettledClaims, [:])
+        }
+    }
+
+    func testAnUnsettledClaimKeepsItsRequestIDAfterAnUnreadableAnswerAndARestart() async throws {
+        let answer = TestSwitch(#"{"result":"reset_unconfirmed"}"#)
+        let http = makeHTTP(claim: { _ in .json(answer.value) })
+        let defaults = isolatedDefaults()
+        let account = Account(kind: .claude, label: "Work"), vault = InMemoryCredentialVault()
+        try vault.save(.oauth(OAuthTokens(accessToken: "token-a", refreshToken: "refresh-a")), for: account.id)
+        func launch() async -> AccountRuntime {
+            let runtime = AccountRuntime(account: account, vault: vault, http: http, claudeSessions: ClaudeSessions(defaults: defaults))
+            await prime(runtime)
+            return runtime
+        }
+        let runtime = await launch()
+        _ = await runtime.claim(.claudeGrant(Self.grantID), requestID: "first-confirm")
+        answer.value = #"{"result":null}"#
+        _ = await runtime.claim(.claudeGrant(Self.grantID), requestID: "second-confirm")
+        answer.value = #"{"result":"already_used"}"#
+        let next = await launch()
+        let retry = await next.claim(.claudeGrant(Self.grantID), requestID: "third-confirm")
+
+        XCTAssertEqual(retry, .success)
+        let claims = http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }
+        XCTAssertEqual(try claims.map(requestID), ["first-confirm", "first-confirm", "first-confirm"])
+        XCTAssertEqual(defaults.dictionary(forKey: "crossbar.claudeUnsettledClaims.v1")?.isEmpty, true)
+    }
+
+    func testAnAnswerCrossBarDoesNotKnowKeepsAnUnsettledClaimsRequestID() async throws {
+        let answer = TestSwitch(#"{"result":"reset_unconfirmed"}"#)
+        let http = makeHTTP(claim: { _ in .json(answer.value) })
+        let runtime = try makeRuntime(http: http)
+        await prime(runtime)
+        for next in [#"{"result":"something_new"}"#, #"{"result":"unavailable","reason":"something_new"}"#, #"{"result":"already_used"}"#] {
+            _ = await runtime.claim(.claudeGrant(Self.grantID), requestID: UUID().uuidString)
+            answer.value = next
+        }
+        let retry = await runtime.claim(.claudeGrant(Self.grantID), requestID: UUID().uuidString)
+
+        XCTAssertEqual(retry, .success)
+        let claims = http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }
+        XCTAssertEqual(claims.count, 4)
+        XCTAssertEqual(Set(try claims.map(requestID)).count, 1)
+    }
+
+    /// Whose login a card has can become known only during the claim, or be on another card already.
+    func testAnUnsettledClaimIsFoundWhoeverKnowsTheLogin() async throws {
+        let isKnown = TestSwitch(false)
+        let http = makeHTTP(claim: { _ in .json(isKnown.value ? #"{"result":"already_used"}"# : #"{"result":"reset_unconfirmed"}"#) })
+        let sessions = ClaudeSessions(), vault = InMemoryCredentialVault()
+        func runtime() async throws -> AccountRuntime {
+            let account = Account(kind: .claude, label: "Work")
+            try vault.save(.oauth(OAuthTokens(accessToken: "token-a", refreshToken: "refresh-a")), for: account.id)
+            let runtime = AccountRuntime(account: account, vault: vault, http: http, claudeSessions: sessions)
+            _ = await runtime.refresh()
+            return runtime
+        }
+        let first = try await runtime(), second = try await runtime()
+        _ = await first.claim(.claudeGrant(Self.grantID), requestID: "first-confirm")
+        isKnown.value = true
+        let retry = await second.claim(.claudeGrant(Self.grantID), requestID: "second-confirm")
+
+        XCTAssertEqual(retry, .success)
+        let claims = http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }
+        XCTAssertEqual(try claims.map(requestID), ["first-confirm", "first-confirm"])
+        XCTAssertEqual(second.claudeSession?.unsettledClaims, [:])
+    }
+
+    func testARenewalKeepsAnIdentityFoundDuringTheClaim() async throws {
+        let http = makeHTTP(claim: { request in
+            request.headers["Authorization"] == "Bearer token-a"
+                ? HTTPResponse(statusCode: 401, headers: [:], body: Data())
+                : .json(#"{"result":"reset","resets_left":0}"#)
+        })
+        let (runtime, vault, account) = try makeRuntimeWithVault(http: http)
+        _ = await runtime.refresh()
+
+        _ = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
+
+        guard case .oauth(let saved)? = try vault.load(account.id) else { return XCTFail("expected saved tokens") }
+        XCTAssertEqual(saved.accessToken, "token-b")
+        XCTAssertNotNil(saved.extras[OAuthTokens.identityKey])
     }
 
     func testAnotherGrantsAnswerKeepsAnUnsettledClaimsRequestID() async throws {
@@ -219,10 +320,10 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        _ = await runtime.claimClaudeResetGrant("launch-2610-fable", redeemRequestID: "fable-first")
-        _ = await runtime.claimClaudeResetGrant("free_reset_oct_2026", redeemRequestID: "weekly-request")
+        _ = await runtime.claim(.claudeGrant("launch-2610-fable"), requestID: "fable-first")
+        _ = await runtime.claim(.claudeGrant("free_reset_oct_2026"), requestID: "weekly-request")
         lost.value = false
-        let retry = await runtime.claimClaudeResetGrant("launch-2610-fable", redeemRequestID: "reopened-popover")
+        let retry = await runtime.claim(.claudeGrant("launch-2610-fable"), requestID: "reopened-popover")
 
         XCTAssertEqual(retry, .success)
         let claims = http.requests.filter { $0.url.path.hasSuffix("/reset_rate_limits") }
@@ -238,9 +339,9 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let first = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: "first-confirm")
+        let first = await runtime.claim(.claudeGrant(Self.grantID), requestID: "first-confirm")
         lost.value = false
-        let retry = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: "second-confirm")
+        let retry = await runtime.claim(.claudeGrant(Self.grantID), requestID: "second-confirm")
 
         XCTAssertEqual(first, .failed(.connection))
         XCTAssertEqual(retry, .success)
@@ -261,7 +362,7 @@ final class ClaudeResetClaimTests: XCTestCase {
             let runtime = try makeRuntime(http: http)
             await prime(runtime)
 
-            let outcome = await runtime.claimClaudeResetGrant("g", redeemRequestID: Self.requestID)
+            let outcome = await runtime.claim(.claudeGrant("g"), requestID: Self.requestID)
             XCTAssertEqual(outcome, .noCredit, grants)
         }
     }
@@ -300,12 +401,12 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let outcome = await runtime.claimClaudeResetGrant("launch-2610-fable", redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant("launch-2610-fable"), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .notNextReset(next: .weekly))
         XCTAssertEqual(outcome.message(), "Claude wants your Weekly Reset used first. Nothing was used.")
         XCTAssertEqual(runtime.resetClaimService { .refreshed }?.items.count, 3, "nothing was spent")
-        XCTAssertEqual(runtime.claude.session?.resetGrants.unsettledClaims, [:])
+        XCTAssertEqual(runtime.claudeSession?.unsettledClaims, [:])
     }
 
     func testMalformedRequestIDIsRefusedBeforeSending() async throws {
@@ -316,9 +417,9 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: "not a valid id!")
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: "not a valid id!")
         XCTAssertEqual(outcome, .failed(.refused))
-        XCTAssertNotNil(runtime.claude.session?.resetGrants.check)
+        XCTAssertNotNil(runtime.claudeSession?.resetGrants.check)
     }
 
     func testRefusedClaimKeepsTheCheck() async throws {
@@ -326,10 +427,10 @@ final class ClaudeResetClaimTests: XCTestCase {
         let runtime = try makeRuntime(http: http)
         await prime(runtime)
 
-        let outcome = await runtime.claimClaudeResetGrant(Self.grantID, redeemRequestID: Self.requestID)
+        let outcome = await runtime.claim(.claudeGrant(Self.grantID), requestID: Self.requestID)
 
         XCTAssertEqual(outcome, .nothingToReset)
-        XCTAssertNotNil(runtime.claude.session?.resetGrants.check?.status, "a refused claim changed nothing, so the hourly check stands")
+        XCTAssertNotNil(runtime.claudeSession?.resetGrants.check?.status, "a refused claim changed nothing, so the hourly check stands")
     }
 
     private func makeHTTP(
@@ -356,22 +457,22 @@ final class ClaudeResetClaimTests: XCTestCase {
         }
     }
 
-    private func prime(_ runtime: AccountProviderRuntime) async {
+    private func prime(_ runtime: AccountRuntime) async {
         guard case .success(let snapshot) = await runtime.refresh() else { return XCTFail("the priming refresh failed") }
         _ = await runtime.refreshHourlyReads(of: snapshot)
     }
 
-    private func makeRuntime(http: RoutingHTTPClient) throws -> AccountProviderRuntime {
+    private func makeRuntime(http: RoutingHTTPClient) throws -> AccountRuntime {
         try makeRuntimeWithVault(http: http).runtime
     }
 
     private func makeRuntimeWithVault(
         http: RoutingHTTPClient
-    ) throws -> (runtime: AccountProviderRuntime, vault: InMemoryCredentialVault, account: Account) {
+    ) throws -> (runtime: AccountRuntime, vault: InMemoryCredentialVault, account: Account) {
         let account = Account(kind: .claude, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "token-a", refreshToken: "refresh-a")), for: account.id)
-        return (AccountProviderRuntime(account: account, vault: vault, http: http), vault, account)
+        return (AccountRuntime(account: account, vault: vault, http: http), vault, account)
     }
 
     private func requestID(_ request: HTTPRequest) throws -> String? {

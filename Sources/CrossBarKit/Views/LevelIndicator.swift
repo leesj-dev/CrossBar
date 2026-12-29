@@ -1,10 +1,11 @@
+import CrossBarAccounts
 import SwiftUI
 
 /// A limit's level, with a tick where it would be at an even pace. Drawn here because `ProgressView`
 /// animates only when its value rises.
 struct LevelIndicator: View {
     let fill: Double
-    let severity: WidgetData.MeterSeverity
+    let severity: MetricReading.MeterSeverity
     var paceMark: Double?
 
     var body: some View {

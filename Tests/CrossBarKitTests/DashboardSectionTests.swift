@@ -1,17 +1,18 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class DashboardSectionTests: QuietWindowTestCase {
     func testTheResetsPopoverStaysOpenWhenARefreshChangesTheExpiries() async throws {
-        let provider = Provider(id: "claude", kind: .claude)
-        var data = WidgetData(title: "Limit Resets", kind: .count, used: 2, limit: nil)
+        let card = AccountCard(id: "claude", kind: .claude)
+        var data = MetricReading(title: "Limit Resets", kind: .count, used: 2, limit: nil)
         data.showsResetExpiries = true
         data.values = [MetricValue(number: 2, kind: .count, label: "available")]
         data.expiriesAt = [Date().addingTimeInterval(86_400), Date().addingTimeInterval(7 * 86_400)]
-        let descriptor = WidgetDescriptor(provider: provider, key: "resets", metricLabel: data.title, sample: data)
+        let descriptor = MetricDescriptor(card: card, key: "resets", metricLabel: data.title, sample: data)
         let live = LiveLine(DashboardLine(descriptor: descriptor, data: data))
         let view = ResetRow(live: live).frame(width: PanelMetrics.width - 2 * PanelMetrics.margin).animationReduction(true)
         let (window, host) = show(view)

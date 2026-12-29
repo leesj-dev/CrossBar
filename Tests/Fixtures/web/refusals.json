@@ -1,0 +1,93 @@
+{
+  "bad_request" : {
+    "body" : {
+      "code" : "bad_request",
+      "error" : "This request can't be read."
+    },
+    "status" : 400
+  },
+  "busy" : {
+    "body" : {
+      "code" : "busy",
+      "error" : "This app's account is already being changed."
+    },
+    "status" : 409
+  },
+  "id_reused" : {
+    "body" : {
+      "code" : "id_reused",
+      "error" : "This change was already sent."
+    },
+    "status" : 409
+  },
+  "internal" : {
+    "body" : {
+      "code" : "internal",
+      "error" : "Something went wrong."
+    },
+    "status" : 500
+  },
+  "no_code" : {
+    "body" : {
+      "code" : "no_code",
+      "error" : "This code no longer works. Create a new one on your Mac."
+    },
+    "status" : 410
+  },
+  "not_found" : {
+    "body" : {
+      "code" : "not_found",
+      "error" : "This isn't there any more."
+    },
+    "status" : 404
+  },
+  "not_paired" : {
+    "body" : {
+      "code" : "not_paired",
+      "error" : "This device isn't connected."
+    },
+    "status" : 401
+  },
+  "not_ready" : {
+    "body" : {
+      "code" : "not_ready",
+      "error" : "Sign in to this account on your Mac first."
+    },
+    "status" : 422
+  },
+  "offline" : {
+    "body" : {
+      "code" : "offline",
+      "error" : "That Mac isn't connected now."
+    },
+    "status" : 409
+  },
+  "starting" : {
+    "body" : {
+      "code" : "starting",
+      "error" : "CrossBar is still starting. Try again in a moment."
+    },
+    "status" : 503
+  },
+  "unknown_path" : {
+    "body" : {
+      "code" : "unknown_path",
+      "error" : "There is nothing at this address."
+    },
+    "status" : 404
+  },
+  "view_only" : {
+    "body" : {
+      "code" : "view_only",
+      "error" : "This device can only view."
+    },
+    "status" : 403
+  },
+  "wrong_code" : {
+    "body" : {
+      "code" : "wrong_code",
+      "error" : "That code isn't right. Check it on your Mac."
+    },
+    "status" : 403
+  }
+}

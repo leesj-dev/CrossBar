@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
-  bucketRange,
+  clockRange,
+  dayLabel,
   formatAxisTick,
   formatCost,
   formatTokens,
@@ -74,24 +75,23 @@ describe("formatAxisTick", () => {
   });
 });
 
-describe("bucketRange", () => {
+describe("clockRange", () => {
   it("reads hourly buckets as clock ranges with an en dash", () => {
-    expect(bucketRange("2026-12-11T15:00:00+09:00", "2026-12-11T16:00:00+09:00", "hour")).toBe(
+    expect(clockRange("2026-12-11T15:00:00+09:00", "2026-12-11T16:00:00+09:00")).toBe(
       "15:00 – 16:00",
     );
   });
 
   it("ends the last hour of the day at 24:00", () => {
-    expect(bucketRange("2026-12-11T23:00:00+09:00", "2026-12-12T00:00:00+09:00", "hour")).toBe(
+    expect(clockRange("2026-12-11T23:00:00+09:00", "2026-12-12T00:00:00+09:00")).toBe(
       "23:00 – 24:00",
     );
-    expect(bucketRange("2026-12-11T23:00:00+09:00", undefined, "hour")).toBe("23:00 – 24:00");
   });
+});
 
+describe("dayLabel", () => {
   it("reads a daily bucket as its date", () => {
-    expect(bucketRange("2026-12-11T00:00:00+09:00", "2026-12-12T00:00:00+09:00", "day")).toBe(
-      "Dec 11",
-    );
+    expect(dayLabel("2026-12-11T00:00:00+09:00")).toBe("Dec 11");
   });
 });
 

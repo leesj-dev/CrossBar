@@ -1,5 +1,6 @@
 import CrossBarUsage
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class CostSummaryTests: XCTestCase {

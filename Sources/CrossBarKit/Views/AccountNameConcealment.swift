@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import SwiftUI
 
 extension EnvironmentValues {
@@ -8,8 +9,8 @@ extension EnvironmentValues {
 extension View {
     /// Blurs the account's own name in place while \`concealsAccountNames\` is on. The provider's name,
     /// shown for an account without one, stays readable.
-    func concealingAccountName(of provider: Provider) -> some View {
-        concealingAccountName(provider.labelBesideName != nil)
+    func concealingAccountName(of card: AccountCard) -> some View {
+        concealingAccountName(card.labelBesideName != nil)
     }
 
     func concealingAccountName(_ isNamed: Bool) -> some View {

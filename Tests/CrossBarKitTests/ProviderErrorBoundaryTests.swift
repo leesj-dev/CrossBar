@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -12,11 +13,11 @@ final class ProviderErrorBoundaryTests: XCTestCase {
     private func refresh(
         _ kind: ProviderKind, credential: AccountCredential = .oauth(.init(accessToken: "key")),
         handler: @escaping @Sendable (HTTPRequest) async throws -> HTTPResponse
-    ) async throws -> Result<ProviderSnapshot, RefreshFailure> {
+    ) async throws -> Result<AccountSnapshot, RefreshFailure> {
         let account = Account(kind: kind, label: "Work")
         let vault = InMemoryCredentialVault()
         try vault.save(credential, for: account.id)
-        return await AccountProviderRuntime(account: account, vault: vault, http: RoutingHTTPClient(handler: handler)).refresh()
+        return await AccountRuntime(account: account, vault: vault, http: RoutingHTTPClient(handler: handler)).refresh()
     }
 
     func testAnUnauthorizedResponseIsARefusedCredentialWhateverTheBodySays() async throws {
@@ -32,7 +33,7 @@ final class ProviderErrorBoundaryTests: XCTestCase {
             (Account(kind: .codex, label: "Work"), "ChatGPT sign-in expired. Sign in again to keep reading usage.")
         ]
         for (account, message) in accounts {
-            let runtime = AccountProviderRuntime(account: account, vault: InMemoryCredentialVault(), http: RoutingHTTPClient { _ in .json("") })
+            let runtime = AccountRuntime(account: account, vault: InMemoryCredentialVault(), http: RoutingHTTPClient { _ in .json("") })
             let snapshot = await runtime.refresh()
             XCTAssertEqual(snapshot.failure?.message, message)
         }

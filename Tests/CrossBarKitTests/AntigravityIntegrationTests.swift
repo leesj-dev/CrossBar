@@ -1,6 +1,7 @@
 import CrossBarUsage
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -15,14 +16,7 @@ final class AntigravityIntegrationTests: XCTestCase {
         _ accounts: AccountStore, _ defaults: UserDefaults, history: UsageHistoryStore? = nil,
         usage: @escaping @Sendable (UUID) async throws -> Data
     ) -> AppContainer {
-        AppContainer.forTesting(accounts: accounts, defaults: defaults, usageHistory: history) { current, existing in
-            let runtimes = ProviderCatalog.make(
-                accounts: current, vault: accounts.credentialVault,
-                reusing: existing.compactMap { $0 as? AccountProviderRuntime }
-            )
-            for runtime in runtimes { runtime.antigravityUsage = usage }
-            return runtimes
-        }
+        AppContainer.forTesting(accounts: accounts, defaults: defaults, usageHistory: history, antigravityUsage: usage)
     }
 
     /// Signs in to `profile`, once `gate` lets the sign-in finish.
@@ -35,18 +29,19 @@ final class AntigravityIntegrationTests: XCTestCase {
         }
         let flow = AddAccountFlow(
             store: app.accounts, login: { _, _, _, _ in login },
-            replaceCredential: app.replaceCredential(_:for:), signingInAgainTo: account
+            replaceCredential: app.signInReplacement.replace(with:for:), signingInAgainTo: account
         )
         if account == nil { flow.choose(.antigravity) } else { flow.startSigningInAgain() }
         return flow
     }
 
     func testAddReadsOnceAndRelaunchAndScheduledPassesUseOnlyTheCache() async throws {
-        XCTAssertTrue(ProviderLoginCatalog.login(for: .antigravity, method: .oauth, organization: "", domain: .github) is AntigravityLogin)
+        let logins = ProviderLogins.forTesting(http: RoutingHTTPClient.signedOut, home: TemporaryHome().url)
+        XCTAssertTrue(logins.login(for: .antigravity, method: .oauth, organization: "", domain: .github) is AntigravityLogin)
         let defaults = isolatedDefaults()
         let vault = InMemoryCredentialVault()
-        var removed: [UUID] = []
-        let accounts = AccountStore(defaults: defaults, vault: vault, removeProfile: { removed.append($0) })
+        let removed = TestSwitch<[UUID]>([])
+        let accounts = AccountStore.forTesting(defaults: defaults, vault: vault, removeProfile: { removed.value.append($0) })
         let reads = TestSwitch<[UUID]>([])
         let read: @Sendable (UUID) async throws -> Data = { id in
             reads.value.append(id)
@@ -55,37 +50,36 @@ final class AntigravityIntegrationTests: XCTestCase {
         let app = container(accounts, defaults, usage: read)
         let profile = AntigravityProfile(id: UUID(), email: "work@example.test")
         let flow = signIn(profile, in: app)
-        try await waitUntil { flow.isFinished && !app.dataStore.snapshots.isEmpty }
+        try await waitUntil { flow.isFinished && !app.limitsStore.snapshots.isEmpty }
         let account = try XCTUnwrap(accounts.accounts.first)
         XCTAssertNil(try vault.load(account.id))
-        XCTAssertEqual(removed, [])
+        XCTAssertEqual(removed.value, [])
         accounts.rename(account.id, to: "Work")
-        let restored = AccountStore(defaults: defaults, vault: vault, removeProfile: { removed.append($0) })
+        let restored = AccountStore.forTesting(defaults: defaults, vault: vault, removeProfile: { removed.value.append($0) })
         let relaunched = container(restored, defaults, usage: read)
         XCTAssertEqual(restored.accounts.first?.antigravityProfile, profile)
-        XCTAssertTrue(try UsageReader.read(defaults, providerID: "antigravity").hasSnapshots)
-        XCTAssertNotNil(relaunched.dataStore.snapshots[account.cardID])
-        await relaunched.dataStore.refreshAll()
-        await relaunched.dataStore.refreshHourlyReads()
+        XCTAssertTrue(try UsageReader.read(defaults, token: "antigravity").hasSnapshots)
+        XCTAssertNotNil(relaunched.limitsStore.snapshots[account.cardID])
+        await relaunched.limitsStore.refreshAll()
+        await relaunched.limitsStore.refreshHourlyReads()
         XCTAssertEqual(reads.value, [profile.id])
-        await relaunched.refreshNow()
+        await relaunched.limits.refreshNow()
         XCTAssertEqual(reads.value, [profile.id, profile.id])
-        restored.remove(account.id)
-        XCTAssertEqual(removed, [profile.id])
+        try await restored.remove(account.id)
+        XCTAssertEqual(removed.value, [profile.id])
     }
 
     func testNoSnapshotRequestsManualRefreshAndOfflineFailureNeverRetries() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = AccountStore.forTesting(defaults: defaults)
         let profile = AntigravityProfile(id: UUID(), email: nil)
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
-        let runtime = AccountProviderRuntime(account: account, vault: accounts.credentialVault)
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(profile))
         let reads = TestSwitch(0)
-        runtime.antigravityUsage = { _ in
+        let runtime = AccountRuntime(account: account, vault: accounts.credentialVault, antigravityUsage: { _ in
             reads.value += 1
             throw URLError(.notConnectedToInternet)
-        }
-        let store = WidgetDataStore.forTesting([runtime], defaults: defaults)
+        })
+        let store = LimitsStore.forTesting([runtime], defaults: defaults)
         await store.refreshAll()
         XCTAssertEqual(reads.value, 0)
         XCTAssertNil(store.problem(for: account.cardID))
@@ -99,10 +93,10 @@ final class AntigravityIntegrationTests: XCTestCase {
     func testLegacyRequiresSignInAndKeepsItsPlaceWithoutUsingOldTokensOrReadings() async throws {
         let defaults = isolatedDefaults()
         let vault = AntigravityHookedVault()
-        let accounts = AccountStore(defaults: defaults, vault: vault)
-        let account = accounts.add(kind: .antigravity, label: "My Google", credential: .oauth(.init(accessToken: "old")))
-        ProviderSnapshotCache(userDefaults: defaults).save([
-            account.cardID: ProviderSnapshot(providerID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 94)])
+        let accounts = AccountStore.forTesting(defaults: defaults, vault: vault)
+        let account = await accounts.added(kind: .antigravity, label: "My Google", credential: .oauth(.init(accessToken: "old")))
+        AccountSnapshotCache(userDefaults: defaults).save([
+            account.cardID: AccountSnapshot(cardID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 94)])
         ])
         vault.onLoad.value = { _ in throw ProviderError.invalidResponse }
         let reads = TestSwitch<[UUID]>([])
@@ -110,33 +104,33 @@ final class AntigravityIntegrationTests: XCTestCase {
             reads.value.append(id)
             return Self.usage
         }
-        XCTAssertTrue(app.dataStore.problem(for: account.cardID)?.contains("Sign in again") == true)
-        XCTAssertNil(app.dataStore.snapshots[account.cardID])
-        XCTAssertFalse(try UsageReader.read(defaults, providerID: "antigravity").hasSnapshots)
-        await app.dataStore.refreshAll(includeManual: true, maxAge: RefreshSetting.panelOpenMaxAge)
-        XCTAssertTrue(app.dataStore.backoffs.isEmpty)
-        await app.refreshNow()
-        XCTAssertTrue(app.dataStore.problem(for: account.cardID)?.contains("Sign in again") == true)
+        XCTAssertTrue(app.limitsStore.problem(for: account.cardID)?.contains("Sign in again") == true)
+        XCTAssertNil(app.limitsStore.snapshots[account.cardID])
+        XCTAssertFalse(try UsageReader.read(defaults, token: "antigravity").hasSnapshots)
+        await app.limitsStore.refreshManualCards()
+        XCTAssertTrue(app.limitsStore.backoffs.isEmpty)
+        await app.limits.refreshNow()
+        XCTAssertTrue(app.limitsStore.problem(for: account.cardID)?.contains("Sign in again") == true)
         XCTAssertEqual(reads.value, [])
         let profile = AntigravityProfile(id: UUID(), email: "work@example.test")
         let sync = accounts.didChange
         accounts.didChange = {
             sync?()
-            XCTAssertEqual(try? UsageReader.read(defaults, providerID: account.cardID).hasSnapshots, false)
+            XCTAssertEqual(try? UsageReader.read(defaults, token: account.cardID).hasSnapshots, false)
         }
         let flow = signIn(profile, to: account, in: app)
         try await waitUntil { flow.isFinished }
         XCTAssertEqual(reads.value, [profile.id])
         XCTAssertEqual(accounts.accounts.map(\.id), [account.id])
         XCTAssertEqual(accounts.accounts.first?.label, "My Google")
-        XCTAssertFalse(try XCTUnwrap(app.layout.provider(id: account.cardID)).needsAntigravitySignIn)
-        XCTAssertNil(app.dataStore.problem(for: account.cardID))
-        XCTAssertTrue(try UsageReader.read(defaults, providerID: account.cardID).hasSnapshots)
+        XCTAssertFalse(try XCTUnwrap(app.layout.card(id: account.cardID)).needsAntigravitySignIn)
+        XCTAssertNil(app.limitsStore.problem(for: account.cardID))
+        XCTAssertTrue(try UsageReader.read(defaults, token: account.cardID).hasSnapshots)
         vault.onLoad.value = nil
         XCTAssertNil(try vault.load(account.id))
     }
 
-    func testSharedProfileRequiresBothAccountsToSignInAgain() throws {
+    func testSharedProfileRequiresBothAccountsToSignInAgain() async throws {
         let defaults = isolatedDefaults()
         let profile = AntigravityProfile(id: UUID(), email: nil)
         var first = Account(kind: .antigravity, label: "First")
@@ -144,15 +138,17 @@ final class AntigravityIntegrationTests: XCTestCase {
         first.antigravityProfile = profile
         second.antigravityProfile = profile
         defaults.set(try JSONEncoder().encode([first, second]), forKey: AccountStore.storageKey)
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: { _ in XCTFail("The profile must stay") })
+        let store = AccountStore.forTesting(defaults: defaults, removeProfile: { _ in XCTFail("The profile must stay") })
         XCTAssertEqual(store.accounts.map(\.id), [first.id, second.id])
-        XCTAssertNil(try store.credential(for: first.id))
-        XCTAssertNil(try store.credential(for: second.id))
-        store.remove(second.id)
+        for id in [first.id, second.id] {
+            let credential = try await store.credential(for: id)
+            XCTAssertNil(credential)
+        }
+        try await store.remove(second.id)
         XCTAssertNil(AccountStore.load(from: defaults).accounts.first?.antigravityProfile)
     }
 
-    func testForeignProfileFieldCannotRedirectKeychainRemoval() throws {
+    func testForeignProfileFieldCannotRedirectKeychainRemoval() async throws {
         let defaults = isolatedDefaults()
         let vault = InMemoryCredentialVault()
         var google = Account(kind: .antigravity, label: "Google")
@@ -161,18 +157,18 @@ final class AntigravityIntegrationTests: XCTestCase {
         ollama.antigravityProfile = google.antigravityProfile
         try vault.save(.apiKey("test"), for: ollama.id)
         defaults.set(try JSONEncoder().encode([google, ollama]), forKey: AccountStore.storageKey)
-        let store = AccountStore(defaults: defaults, vault: vault, removeProfile: { _ in XCTFail("The profile must stay") })
-        store.remove(ollama.id)
+        let store = AccountStore.forTesting(defaults: defaults, vault: vault, removeProfile: { _ in XCTFail("The profile must stay") })
+        try await store.remove(ollama.id)
         XCTAssertNil(try vault.load(ollama.id))
         XCTAssertEqual(store.accounts, [google])
     }
 
     func testRejectedDuplicateAndFailedReplacementDiscardOnlyTheCandidate() async throws {
         let defaults = isolatedDefaults()
-        var removed: [UUID] = []
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: { removed.append($0) })
+        let removed = TestSwitch<[UUID]>([])
+        let accounts = AccountStore.forTesting(defaults: defaults, removeProfile: { removed.value.append($0) })
         let current = AntigravityProfile(id: UUID(), email: "work@example.test")
-        let account = accounts.add(kind: .antigravity, label: "Renamed", credential: .antigravity(current))
+        let account = await accounts.added(kind: .antigravity, label: "Renamed", credential: .antigravity(current))
         let failed = AntigravityProfile(id: UUID(), email: current.email)
         let app = container(accounts, defaults) { id in
             if id == failed.id { throw ProviderError.invalidResponse }
@@ -187,21 +183,21 @@ final class AntigravityIntegrationTests: XCTestCase {
         let invalid = signIn(failed, to: account, in: app)
         try await waitUntil { invalid.errorMessage != nil }
         XCTAssertEqual(accounts.accounts, [account])
-        XCTAssertEqual(removed, [duplicate.id, other.id, failed.id])
+        XCTAssertEqual(removed.value, [duplicate.id, other.id, failed.id])
 
         let valid = AntigravityProfile(id: UUID(), email: current.email)
         let replacement = signIn(valid, to: account, in: app)
         try await waitUntil { replacement.isFinished }
-        XCTAssertEqual(removed.last, current.id)
+        XCTAssertEqual(removed.value.last, current.id)
         XCTAssertEqual(accounts.accounts.first?.antigravityProfile, valid)
     }
 
     func testSlowerReplacementCannotOverwriteOrDeleteTheWinningProfile() async throws {
         let defaults = isolatedDefaults()
-        var removed: [UUID] = []
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: { removed.append($0) })
+        let removed = TestSwitch<[UUID]>([])
+        let accounts = AccountStore.forTesting(defaults: defaults, removeProfile: { removed.value.append($0) })
         let original = AntigravityProfile(id: UUID(), email: nil)
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(original))
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(original))
         let slow = AntigravityProfile(id: UUID(), email: nil)
         let fast = AntigravityProfile(id: UUID(), email: nil)
         let validation = HeldResponse()
@@ -215,36 +211,38 @@ final class AntigravityIntegrationTests: XCTestCase {
         try await waitUntil { second.isFinished }
         await validation.release()
         try await waitUntil { first.errorMessage != nil }
-        XCTAssertEqual(removed, [original.id, slow.id])
+        XCTAssertEqual(removed.value, [original.id, slow.id])
         XCTAssertEqual(accounts.accounts.first?.antigravityProfile, fast)
-        XCTAssertNotNil(app.dataStore.snapshots[account.cardID])
+        XCTAssertNotNil(app.limitsStore.snapshots[account.cardID])
     }
 
     func testFailedRetirementKeepsTheOldProfileAndDiscardsTheCandidate() async throws {
         let defaults = isolatedDefaults()
         let old = AntigravityProfile(id: UUID(), email: nil)
-        var removed: [UUID] = []
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: { id in
+        let removed = TestSwitch<[UUID]>([])
+        let accounts = AccountStore.forTesting(defaults: defaults, removeProfile: { id in
             if id == old.id { throw ProviderError.unavailable("Cannot remove the sign-in.") }
-            removed.append(id)
+            removed.value.append(id)
         })
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(old))
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(old))
         let app = container(accounts, defaults) { _ in Self.usage }
         let candidate = AntigravityProfile(id: UUID(), email: nil)
         let replacement = signIn(candidate, to: account, in: app)
         try await waitUntil { replacement.errorMessage != nil }
-        XCTAssertEqual(removed, [candidate.id])
-        accounts.remove(account.id)
-        XCTAssertNotNil(accounts.lastError)
+        XCTAssertEqual(removed.value, [candidate.id])
+        do {
+            try await accounts.remove(account.id)
+            XCTFail("The profile could not be removed")
+        } catch {}
         XCTAssertEqual(AccountStore.load(from: defaults).accounts, [account])
     }
 
     func testCancellationAfterLoginAndRemovalDuringValidationLeaveNoProfiles() async throws {
         let defaults = isolatedDefaults()
-        var removed: [UUID] = []
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault(), removeProfile: { removed.append($0) })
+        let removed = TestSwitch<[UUID]>([])
+        let accounts = AccountStore.forTesting(defaults: defaults, removeProfile: { removed.value.append($0) })
         let current = AntigravityProfile(id: UUID(), email: nil)
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(current))
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(current))
         let validation = HeldResponse()
         let app = container(accounts, defaults) { _ in
             await validation.hold()
@@ -256,27 +254,27 @@ final class AntigravityIntegrationTests: XCTestCase {
         await login.waitUntilHeld()
         add.cancel()
         await login.release()
-        try await waitUntil { removed == [cancelled.id] }
+        try await waitUntil { removed.value == [cancelled.id] }
 
         let candidate = AntigravityProfile(id: UUID(), email: nil)
         let replacement = signIn(candidate, to: account, in: app)
         await validation.waitUntilHeld()
-        accounts.remove(account.id)
+        try await accounts.remove(account.id)
         await validation.release()
         try await waitUntil { !replacement.isWorking }
-        XCTAssertEqual(removed, [cancelled.id, current.id, candidate.id])
+        XCTAssertEqual(removed.value, [cancelled.id, current.id, candidate.id])
         XCTAssertTrue(accounts.accounts.isEmpty)
-        XCTAssertTrue(app.dataStore.snapshots.isEmpty)
+        XCTAssertTrue(app.limitsStore.snapshots.isEmpty)
     }
 
     func testOpeningThePanelRefreshesStaleAntigravity() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = AccountStore.forTesting(defaults: defaults)
         let profile = AntigravityProfile(id: UUID(), email: "work@example.test")
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
-        ProviderSnapshotCache(userDefaults: defaults).save([
-            account.cardID: ProviderSnapshot(
-                providerID: account.cardID, displayName: "Antigravity",
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        AccountSnapshotCache(userDefaults: defaults).save([
+            account.cardID: AccountSnapshot(
+                cardID: account.cardID, displayName: "Antigravity",
                 lines: [.percent("Session", 10)],
                 refreshedAt: Date().addingTimeInterval(-(RefreshSetting.panelOpenMaxAge + 5))
             )
@@ -287,28 +285,29 @@ final class AntigravityIntegrationTests: XCTestCase {
             return Self.usage
         }
 
-        app.startRefreshing()
-        try await waitUntil { app.dataStore.lastRefreshAt != nil }
+        app.start()
+        defer { app.stop() }
+        try await waitUntil { app.limitsStore.lastRefreshAt != nil }
         XCTAssertEqual(reads.value, [], "launch should not spawn the Antigravity CLI automatically")
 
-        app.refreshLimitsIfStale(now: app.dataStore.lastRefreshAt ?? Date())
-        try await waitUntil { reads.value == [profile.id] && app.dataStore.refreshingProviderIDs.isEmpty }
-        XCTAssertEqual(app.dataStore.snapshots[account.cardID]?.line(label: "Session"),
+        app.limits.refreshIfStale(now: app.limitsStore.lastRefreshAt ?? Date())
+        try await waitUntil { reads.value == [profile.id] && app.limitsStore.refreshingCardIDs.isEmpty }
+        XCTAssertEqual(app.limitsStore.snapshots[account.cardID]?.line(label: "Session"),
                        .percent("Session", 25, periodMs: MetricPeriod.sessionMs))
     }
 
     private func saveReading(of account: Account, _ profile: AntigravityProfile, at time: Date, in defaults: UserDefaults) {
-        var reading = ProviderSnapshot(
-            providerID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 10)], refreshedAt: time)
+        var reading = AccountSnapshot(
+            cardID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 10)], refreshedAt: time)
         reading.antigravityProfileID = profile.id
-        ProviderSnapshotCache(userDefaults: defaults).save([account.cardID: reading])
+        AccountSnapshotCache(userDefaults: defaults).save([account.cardID: reading])
     }
 
     func testAPassReadsAntigravityOnlyAfterNewUse() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = AccountStore.forTesting(defaults: defaults)
         let profile = AntigravityProfile(id: UUID(), email: nil)
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(profile))
         let readAt = Date().addingTimeInterval(-600)
         saveReading(of: account, profile, at: readAt, in: defaults)
         let lastUse = TestSwitch<[Harness: Date]>([:])
@@ -321,9 +320,9 @@ final class AntigravityIntegrationTests: XCTestCase {
         func pass(_ use: [Harness: Date]) async throws {
             lastUse.value = use
             await history.refresh()
-            app.refreshManualLimitsIfUsed()
+            app.limits.refreshManualLimitsIfUsed()
             try await Task.sleep(for: .milliseconds(50))
-            try await waitUntil { app.dataStore.refreshingProviderIDs.isEmpty }
+            try await waitUntil { app.limitsStore.refreshingCardIDs.isEmpty }
         }
 
         try await pass([:])
@@ -340,9 +339,9 @@ final class AntigravityIntegrationTests: XCTestCase {
 
     func testTheRefreshLoopReadsAntigravityThatWasUsedWhileCrossBarWasClosed() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = AccountStore.forTesting(defaults: defaults)
         let profile = AntigravityProfile(id: UUID(), email: nil)
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(profile))
         saveReading(of: account, profile, at: Date().addingTimeInterval(-600), in: defaults)
         let lastUse = TestSwitch<[Harness: Date]>([.antigravity: Date().addingTimeInterval(-60)])
         let reads = TestSwitch(0)
@@ -350,18 +349,19 @@ final class AntigravityIntegrationTests: XCTestCase {
             reads.value += 1
             return Self.usage
         }
-        app.startRefreshing()
-        try await waitUntil { reads.value == 1 && app.dataStore.refreshingProviderIDs.isEmpty }
+        app.start()
+        defer { app.stop() }
+        try await waitUntil { reads.value == 1 && app.limitsStore.refreshingCardIDs.isEmpty }
     }
 
     func testSlowAntigravityDoesNotHoldThePanelRefreshPass() async throws {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = AccountStore.forTesting(defaults: defaults)
         let profile = AntigravityProfile(id: UUID(), email: nil)
-        let account = accounts.add(kind: .antigravity, label: "Work", credential: .antigravity(profile))
-        ProviderSnapshotCache(userDefaults: defaults).save([
-            account.cardID: ProviderSnapshot(
-                providerID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 10)],
+        let account = await accounts.added(kind: .antigravity, label: "Work", credential: .antigravity(profile))
+        AccountSnapshotCache(userDefaults: defaults).save([
+            account.cardID: AccountSnapshot(
+                cardID: account.cardID, displayName: "Antigravity", lines: [.percent("Session", 10)],
                 refreshedAt: Date().addingTimeInterval(-120)
             )
         ])
@@ -370,29 +370,32 @@ final class AntigravityIntegrationTests: XCTestCase {
             await gate.hold()
             return Self.usage
         }
-        app.startRefreshing()
-        try await waitUntil { app.dataStore.lastRefreshAt != nil }
-        let previousPass = try XCTUnwrap(app.dataStore.lastRefreshAt)
+        app.start()
+        defer { app.stop() }
+        try await waitUntil { app.limitsStore.lastRefreshAt != nil }
+        let previousPass = try XCTUnwrap(app.limitsStore.lastRefreshAt)
 
-        app.refreshLimitsIfStale(now: previousPass.addingTimeInterval(61))
+        app.limits.refreshIfStale(now: previousPass.addingTimeInterval(61))
         await gate.waitUntilHeld()
         do {
-            try await waitUntil { (app.dataStore.lastRefreshAt ?? previousPass) > previousPass }
-            XCTAssertTrue(app.dataStore.refreshingProviderIDs.contains(account.cardID))
+            try await waitUntil { (app.limitsStore.lastRefreshAt ?? previousPass) > previousPass }
+            XCTAssertTrue(app.limitsStore.refreshingCardIDs.contains(account.cardID))
         } catch {
             await gate.release()
             throw error
         }
         await gate.release()
-        try await waitUntil { app.dataStore.refreshingProviderIDs.isEmpty }
+        try await waitUntil { app.limitsStore.refreshingCardIDs.isEmpty }
     }
 }
 
 private struct LastUseCollector: UsageCollecting {
     let lastUse: TestSwitch<[Harness: Date]>
 
-    func collect(timeZone: TimeZone, includeEvents: Bool) async throws -> UsageReport {
-        UsageReport(rows: [], events: [], lastUse: lastUse.value, skipped: 0, timeZone: timeZone.identifier, updatedAt: Date())
+    func collect(timeZone: TimeZone, parts: Bool) async throws -> UsageCollection {
+        UsageCollection(
+            report: UsageReport(rows: [], events: [], skipped: 0, timeZone: timeZone.identifier, updatedAt: Date()),
+            local: LocalUsage(lastUse: lastUse.value))
     }
 }
 

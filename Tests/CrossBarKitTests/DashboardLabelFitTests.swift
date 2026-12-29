@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -34,8 +35,8 @@ final class DashboardLabelFitTests: XCTestCase {
         let plan = "Team 5x"
         let planTextWidth = NSHostingView(rootView: Text(plan).font(DashboardGrid.planFont).fixedSize()).fittingSize.width
         func planInk(beside label: String) throws -> Int {
-            let provider = Provider(id: "claude", kind: .claude, accountLabel: label)
-            let caption = DashboardAccountCaption(account: DashboardAccount(provider: provider, lines: []), plan: plan)
+            let card = AccountCard(id: "claude", kind: .claude, accountLabel: label)
+            let caption = DashboardAccountCaption(account: DashboardAccount(card: card, lines: []), plan: plan)
                 .environment(AccountRenameStore?.none)
                 .padding(.leading, 8) // Keep InkMap's reference column outside the text.
             let map = try InkMap(rendering: caption, width: width + 8, scale: 2)

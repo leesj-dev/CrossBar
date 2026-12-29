@@ -1,24 +1,29 @@
 import CrossBarMessages
 import Foundation
 
-/// A move under way, or how the last one failed.
-struct HubMove {
-    var shown: LinkHubMove
-    /// When it has failed unless the new hub was heard from.
-    var until: Int
+enum HubPhase {
+    case here
+    case moving(id: String, to: String, until: Int)
+    case failed(id: String, to: String, problem: String)
+    case moved(MacAPI.Hub)
+    case forwarding(MacAPI.Hub)
+
+    var shown: LinkHubMove? {
+        switch self {
+        case .moving(let id, let mac, _): LinkHubMove(id: id, to: mac)
+        case .failed(let id, let mac, let problem): LinkHubMove(id: id, to: mac, problem: problem)
+        case .here, .moved, .forwarding: nil
+        }
+    }
+
+    var destination: MacAPI.Hub? {
+        switch self {
+        case .moved(let hub), .forwarding(let hub): hub
+        case .here, .moving, .failed: nil
+        }
+    }
 }
 
-/// Where the hub is now.
-struct MovedHub: Codable, Equatable {
-    var id: String
-    var name: String
-    var origin: String
-    /// What this Mac connects to it with, until the app has it.
-    var token: String?
-}
-
-/// How long the new hub may be silent.
-private let moveWithin = 300
 /// How long the way to the new hub is kept for Macs that were off.
 private let forwardFor = 30 * 86_400
 /// The last copy goes back this far before the first one, because a reading can arrive late.
@@ -35,8 +40,8 @@ extension Int {
 extension ServerState {
     /// Looks up where the hub went, once this server starts. `forwards` says that the app knows it.
     func findMoved(forwards: Bool, now: Int) throws {
-        guard let (found, at) = try database.movedHub() else { return }
-        let isTold = found.token == nil
+        guard let (found, token, at) = try database.movedHub() else { return }
+        let isTold = token == nil
         if servesMacs, !forwards, isTold {
             // The user made this Mac a hub of its own again.
             return try database.startOver()
@@ -46,19 +51,23 @@ extension ServerState {
                 try database.removeDevice(device.id)
             }
         }
-        moved = found
-        tellMoved()
+        if let token {
+            moved(to: found, token: token)
+        } else {
+            hubPhase = .forwarding(found)
+        }
     }
 
-    private func tellMoved() {
-        guard let moved, let token = moved.token else { return }
-        events.append(.moved(MainMac(origin: moved.origin, id: moved.id, name: moved.name, token: token)))
+    private func moved(to hub: MacAPI.Hub, token: String) {
+        hubPhase = .moved(hub)
+        events.append(.moved(MainMac(origin: hub.origin, id: hub.id, name: hub.name, token: token)))
     }
 
     /// The app has connected this Mac to the new hub.
     func followed() throws {
-        moved?.token = nil
+        guard case .moved(let hub) = hubPhase else { return }
         try database.connection.run("UPDATE moved SET token = NULL")
+        hubPhase = .forwarding(hub)
     }
 
     // MARK: On the hub so far
@@ -66,12 +75,15 @@ extension ServerState {
     /// Throws a `Failure`.
     func moveHub(to mac: String, now: Int) throws {
         settleMove(now: now)
-        if let hubMove, hubMove.shown.problem == nil { throw Failure.alreadyMoving }
+        switch hubPhase {
+        case .here, .failed: break
+        case .moving, .moved, .forwarding: throw Failure.alreadyMoving
+        }
         guard let other = others[mac] else { throw Failure.notFound }
         guard other.isOnline(now: now) else { throw Failure.offline }
         guard other.canMove, !others.values.contains(where: { $0.isOnline(now: now) && !$0.canMove }) else { throw Failure.oldVersion }
         log("moving the hub")
-        hubMove = HubMove(shown: LinkHubMove(id: Secret.uuid(), to: mac), until: now.stoppingPlus(moveWithin))
+        hubPhase = .moving(id: Secret.uuid(), to: mac, until: now.stoppingPlus(MacTiming.move))
     }
 
     /// This Mac's user moves the hub. The app learns from `macs` how it goes.
@@ -81,26 +93,26 @@ extension ServerState {
         } catch {
             let failure = error as? Failure ?? .internalError
             guard failure != .alreadyMoving else { return }
-            hubMove = HubMove(shown: LinkHubMove(id: Secret.uuid(), to: mac, problem: failure.text), until: now)
+            hubPhase = .failed(id: Secret.uuid(), to: mac, problem: failure.text)
         }
     }
 
     func settleMove(now: Int) {
-        guard let hubMove, hubMove.shown.problem == nil, now >= hubMove.until else { return }
-        self.hubMove?.shown.problem = "That Mac didn't finish. The hub is where it was."
+        guard case .moving(let id, let mac, let until) = hubPhase, now >= until else { return }
+        hubPhase = .failed(id: id, to: mac, problem: "That Mac didn't finish. The hub is where it was.")
     }
 
     /// Whether the hub is on its way to this Mac.
     func isNextHub(_ mac: String) -> Bool {
-        hubMove.map { $0.shown.to == mac && $0.shown.problem == nil } ?? false
+        if case .moving(_, mac, _) = hubPhase { true } else { false }
     }
 
     /// Only the next hub gets a copy, also once more after it has taken over.
     private func checkNextHub(_ mac: String, now: Int) throws {
         settleMove(now: now)
-        if moved?.id == mac { return }
-        guard isNextHub(mac) else { throw Failure.notMoving }
-        hubMove?.until = now.stoppingPlus(moveWithin)
+        if hubPhase.destination?.id == mac { return }
+        guard case .moving(let id, mac, _) = hubPhase else { throw Failure.notMoving }
+        hubPhase = .moving(id: id, to: mac, until: now.stoppingPlus(MacTiming.move))
     }
 
     /// `after` is the place where the part before stopped, `since` the time of the oldest reading wanted.
@@ -137,71 +149,62 @@ extension ServerState {
 
     /// The other Mac is the hub from here on.
     func handOver(from device: Device, body: Data, now: Int) throws {
-        struct Offer: Decodable { var origin, token: String }
         let mac = device.mac ?? ""
         try checkNextHub(mac, now: now)
         // The answer to the first time was lost.
-        if moved != nil { return }
-        let offer = try JSON.read(Offer.self, body)
+        if hubPhase.destination != nil { return }
+        let offer = try JSON.read(MacAPI.Offer.self, body)
         guard Self.publishedHost(offer.origin) != nil else { throw Failure.badRequest }
-        let hub = MovedHub(id: mac, name: device.name, origin: offer.origin, token: offer.token)
+        let hub = MacAPI.Hub(id: mac, name: device.name, origin: offer.origin)
         try database.connection.run(
             "INSERT INTO moved(id, name, origin, token, at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            [hub.id, hub.name, hub.origin, hub.token, now])
+            [hub.id, hub.name, hub.origin, offer.token, now])
         log("the hub has moved")
-        moved = hub
-        hubMove = nil
         cancelCode()
-        tellMoved()
+        moved(to: hub, token: offer.token)
     }
 
     /// The other Mac can't be the hub.
     func giveUpMove(_ mac: String, body: Data) throws {
-        struct Reason: Decodable { var message: String }
-        let reason = try JSON.read(Reason.self, body)
-        if isNextHub(mac) { hubMove?.shown.problem = reason.message }
+        let reason = try JSON.read(MacAPI.GiveUp.self, body)
+        if case .moving(let id, mac, _) = hubPhase {
+            hubPhase = .failed(id: id, to: mac, problem: reason.message)
+        }
     }
 
-    /// What every Mac gets once the hub is elsewhere. Nil before that.
     func movedAnswer() throws -> Reply? {
-        struct Elsewhere: Encodable {
-            var code = "moved"
-            var error = "The hub is another Mac now."
-            var hub: MovedHub
-        }
-        guard var hub = moved else { return nil }
-        hub.token = nil
-        return try .json(410, Elsewhere(hub: hub))
+        guard let hub = hubPhase.destination else { return nil }
+        return try .json(410, MacAPI.Refusal(code: MacCode.moved, error: "The hub is another Mac now.", hub: hub))
     }
 
     // MARK: On the next hub
 
-    func beginTakingOver(from hub: MovedHub, now: Int) throws {
+    func beginTakingOver(id: String, name: String, now: Int) throws -> String {
         try database.startOver()
-        moved = nil
-        hubMove = nil
+        hubPhase = .here
+        departed.removeAll()
         let token = Secret.token()
-        let device = Device(id: Secret.uuid(), name: hub.name, mac: hub.id, createdAt: now, lastSeenAt: now)
+        let device = Device(id: Secret.uuid(), name: name, mac: id, createdAt: now, lastSeenAt: now, came: false)
         try database.add(device, tokenHash: Secret.hash(token))
         try knowMacs()
-        events.append(.takingOver(.begun(token: token)))
+        return token
     }
 
-    /// `archive` is the JSON that the hub so far sent.
-    func takePage(_ archive: Data) throws {
+    func takePage(_ archive: Data, firstFrom hub: String?) throws {
         guard let page = try? HubArchive(page: archive) else {
-            return log("skipped a message that can't be read")
+            log("skipped a message that can't be read")
+            throw Failure.badRequest
         }
-        for mac in page.macs where mac.id != macID {
-            guard let hash = Secret.unhex(mac.tokenHash), try database.device(tokenHash: hash) == nil else { continue }
-            let device = Device(
-                id: Secret.uuid(), name: mac.name, namedAt: mac.namedAt, mac: mac.id, createdAt: mac.createdAt, lastSeenAt: mac.lastSeenAt)
-            try database.add(device, tokenHash: hash)
+        let devices = try database.connection.transaction {
+            if let hub { try database.copyMacs(page.macs, from: hub, excluding: departed.union([macID])) }
+            let devices = try database.devices()
+            if hub != nil { try keepHistory(of: devices) }
+            let known = Set(others.filter { $0.value.isKnown }.keys).union([macID])
+            try database.takeHistory(page, devices: devices, known: known)
+            return devices
         }
-        if !page.macs.isEmpty { try knowMacs() }
-        try database.takeHistory(page, own: macID)
-        events.append(.takingOver(.tookPage))
-        if page.next == nil { try sendDevices() }
+        if hub != nil { knowMacs(devices) }
+        if page.next == nil { events.append(.devices(devices.map(\.shown))) }
     }
 
     func stopTakingOver() throws {
@@ -214,15 +217,11 @@ extension ServerState {
 
     /// Makes a code for one more Mac.
     func invite(now: Int) throws -> Reply {
-        struct Invitation: Encodable {
-            var code: String
-            var expires_at: Int
-        }
         expireCode(now: now)
         // The app shows the code before, which ends now.
         cancelCode()
         let code = codes.start(.mac, now: now)
-        return try .json(200, Invitation(code: code.text, expires_at: code.expiresAt))
+        return try .json(200, MacAPI.Invitation(code: code.text, expires_at: code.expiresAt))
     }
 
     // MARK: Names

@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// Cursor's access token is a 60-day JWT that is also its refresh token. The login poll returns the
@@ -32,7 +33,7 @@ final class CursorTokenRefreshTests: XCTestCase {
     nonisolated private static let refreshed = json(#"{"access_token":"\#(newToken)","id_token":"fake","shouldLogout":false}"#)
 
     private struct Harness {
-        let runtime: AccountProviderRuntime
+        let runtime: AccountRuntime
         let vault: InMemoryCredentialVault
         let http: RoutingHTTPClient
         let account: Account
@@ -64,7 +65,7 @@ final class CursorTokenRefreshTests: XCTestCase {
             default: return Self.json("{}", status: 404)
             }
         }
-        let runtime = AccountProviderRuntime(account: account, vault: vault, http: http, now: { now })
+        let runtime = AccountRuntime(account: account, vault: vault, http: http, now: { now })
         return Harness(runtime: runtime, vault: vault, http: http, account: account)
     }
 

@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class PaceTests: XCTestCase {
@@ -19,17 +20,17 @@ final class PaceTests: XCTestCase {
         used: Double,
         elapsed: Double = 0.5,
         period: TimeInterval? = nil
-    ) -> WidgetData {
+    ) -> MetricReading {
         let period = period ?? week
-        var data = WidgetData(title: "Weekly", kind: .percent, used: used, limit: 100)
+        var data = MetricReading(title: "Weekly", kind: .percent, used: used, limit: 100)
         data.resetsAt = resetsAt(elapsed: elapsed, period: period)
         data.periodDurationMs = Int(period * 1000)
         return data
     }
 
     func testNoPaceVerdictWithoutAResetWindow() {
-        var data = WidgetData(title: "Credits", kind: .dollars,
-                              used: 12, limit: 20)
+        var data = MetricReading(title: "Credits", kind: .dollars,
+                                 used: 12, limit: 20)
         XCTAssertEqual(data.meterState(now: now), .unpaced)
         data.resetsAt = now.addingTimeInterval(week)
         XCTAssertEqual(data.meterState(now: now), .unpaced)
@@ -49,15 +50,15 @@ final class PaceTests: XCTestCase {
 
     func testSpentOutranksThePaceVerdict() {
         XCTAssertEqual(pacedData(used: 100).meterState(now: now), .spent)
-        let nearlyEmpty = WidgetData(title: "Credits", kind: .dollars,
-                                     used: 99.999, limit: 100)
+        let nearlyEmpty = MetricReading(title: "Credits", kind: .dollars,
+                                        used: 99.999, limit: 100)
         XCTAssertEqual(nearlyEmpty.meterState(now: now), .spent)
-        let withHeadroom = WidgetData(title: "Credits", kind: .dollars,
-                                      used: 99.0, limit: 100)
+        let withHeadroom = MetricReading(title: "Credits", kind: .dollars,
+                                         used: 99.0, limit: 100)
         XCTAssertEqual(withHeadroom.meterState(now: now), .unpaced)
 
-        var data = WidgetData(title: "Weekly", kind: .percent,
-                              used: 99.6, limit: 100)
+        var data = MetricReading(title: "Weekly", kind: .percent,
+                                 used: 99.6, limit: 100)
         data.resetsAt = resetsAt(elapsed: 0.997, period: week)
         data.periodDurationMs = Int(week * 1000)
         XCTAssertEqual(data.meterState(now: now), .spent)

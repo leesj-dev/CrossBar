@@ -4,17 +4,12 @@ import Foundation
 /// `crossbar usage`: collects the local history through the engine, as the app does, with the rates the app last
 /// fetched and never the network. It needs no app bundle and never opens the Keychain.
 enum UsageCommand {
-    struct Output {
-        var stdout: String
-        var stderr: [String]
-    }
-
     static func run(
         json: Bool,
         timezone: String?,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
-    ) async throws -> Output {
+    ) async throws -> String {
         let zone: TimeZone
         if let timezone {
             guard let named = TimeZone(identifier: timezone) else {
@@ -25,37 +20,55 @@ enum UsageCommand {
             zone = .current
         }
         let collector = UsageCollector(engine: .standard(offline: true, home: home, environment: environment))
-        let report = try await collector.collect(timeZone: zone)
-        let text = json ? try encode(report) : summary(report)
-        return Output(stdout: text, stderr: [])
+        // Only the JSON lists the events.
+        let report = try await collector.collect(timeZone: zone, parts: false, includeEvents: json).report
+        return json ? try encode(report) : summary(report)
     }
 
-    /// The report as JSON, each row with its `cost` in USD (null when none of its requests was priced).
+    /// The report as JSON, each row with its `cost` in USD (null when none of its requests was priced) and its
+    /// sessions in order.
     static func encode(_ report: UsageReport) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        // The formatter is thread-safe, and nothing changes it after this.
+        nonisolated(unsafe) let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         encoder.dateEncodingStrategy = .custom { date, encoder in
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             var container = encoder.singleValueContainer()
             try container.encode(formatter.string(from: date))
         }
-        guard var object = try JSONSerialization.jsonObject(with: encoder.encode(report)) as? [String: Any],
-              var rows = object["rows"] as? [[String: Any]], rows.count == report.rows.count else {
-            return String(decoding: try encoder.encode(report), as: UTF8.self)
+        return String(decoding: try encoder.encode(PrintedReport(report: report)), as: UTF8.self)
+    }
+
+    /// The report with `PrintedRow`s written over its rows.
+    private struct PrintedReport: Encodable {
+        let report: UsageReport
+        private enum CodingKeys: String, CodingKey { case rows }
+
+        func encode(to encoder: any Encoder) throws {
+            try report.encode(to: encoder)
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(report.rows.map(PrintedRow.init), forKey: .rows)
         }
-        for index in rows.indices {
-            let row = report.rows[index]
-            rows[index]["cost"] = row.pricedRequests > 0 ? row.cost : NSNull()
+    }
+
+    private struct PrintedRow: Encodable {
+        let row: UsageRow
+        private enum CodingKeys: String, CodingKey { case cost, sessionKeys }
+
+        func encode(to encoder: any Encoder) throws {
+            try row.encode(to: encoder)
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            // An optional encoded this way is written as null rather than left out.
+            try values.encode(row.pricedRequests > 0 ? row.cost : nil, forKey: .cost)
+            try values.encode(row.sessionKeys.sorted(), forKey: .sessionKeys)
         }
-        object["rows"] = rows
-        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
-        return String(decoding: data, as: UTF8.self)
     }
 
     static func summary(_ report: UsageReport) -> String {
         var lines = [
-            "events \(report.events.count), skipped \(report.skipped)",
+            // Each event counts as one request of one row.
+            "events \(report.rows.reduce(0) { $0 + $1.requests }), skipped \(report.skipped)",
             "time zone \(report.timeZone)"
         ]
         for harness in Harness.allCases {

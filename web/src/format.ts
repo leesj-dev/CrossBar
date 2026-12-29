@@ -87,32 +87,18 @@ function clock(start: string): string {
   return start.slice(11, 16);
 }
 
-/**
- * Tooltip heading for a bucket. Hourly buckets read "15:00 – 16:00" (the
- * clock times of the bucket's start and the next bucket's start, "24:00"
- * when the next one begins the next day); daily buckets read "Dec 11".
- * `next` is the following bucket's start, absent for the last bucket.
- */
-export function bucketRange(
-  start: string,
-  next: string | undefined,
-  bucket: "hour" | "day",
-): string {
-  if (bucket === "day") {
-    const [year, month, day] = start.slice(0, 10).split("-").map(Number);
-    return new Date(Date.UTC(year!, month! - 1, day!)).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      timeZone: "UTC",
-    });
-  }
-  const from = clock(start);
-  if (next === undefined) {
-    const hour = Number(start.slice(11, 13)) + 1;
-    return `${from} – ${String(hour).padStart(2, "0")}:${start.slice(14, 16)}`;
-  }
-  const crossesMidnight = next.slice(0, 10) !== start.slice(0, 10) && clock(next) === "00:00";
-  return `${from} – ${crossesMidnight ? "24:00" : clock(next)}`;
+export function dayLabel(start: string): string {
+  const [year, month, day] = start.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, day!)).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function clockRange(start: string, end: string): string {
+  const crossesMidnight = end.slice(0, 10) !== start.slice(0, 10) && clock(end) === "00:00";
+  return `${clock(start)} – ${crossesMidnight ? "24:00" : clock(end)}`;
 }
 
 /** A YYYY-MM-DD date moved by a whole number of days. */

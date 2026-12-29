@@ -17,17 +17,20 @@ struct SyncStatusFooter: View {
             switch store.status {
             case .normal:
                 Text(Self.syncingText(accounts: store.syncingFolderCount))
-            case .unrecognized(let note):
-                Text("Session list sync stopped: Claude's session folders are not in a shape CrossBar knows.")
+            case .needsUpdate:
+                Text("Session sync stopped. Update CrossBar.")
+            case .stopped(let note):
+                Text("Session sync stopped.")
                 Text(note).foregroundStyle(.secondary)
             case .needsConfirmation(let count):
-                Text("\(count) sessions disappeared from one account at once. Delete them everywhere, or bring them back?")
+                let (held, askedAt) = (store.held, store.heldSince)
+                Text("\(count) sessions disappeared from one account at once.")
                 HStack(spacing: Theme.Spacing.l) {
                     button("Delete Everywhere", disabledWhileRunning: true) {
                         guard actions.confirmDelete(count) else { return }
-                        await store.runNow(heldResolution: .delete)
+                        await store.runNow(heldResolution: .delete(held, askedAt: askedAt))
                     }
-                    button("Bring Back", disabledWhileRunning: true) { await store.runNow(heldResolution: .restore) }
+                    button("Bring Back", disabledWhileRunning: true) { await store.runNow(heldResolution: .restore(held)) }
                     Spacer(minLength: 0)
                 }
             }

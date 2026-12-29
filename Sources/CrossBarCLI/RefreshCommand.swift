@@ -1,5 +1,5 @@
 import AppKit
-import CrossBarKit
+import CrossBarAccounts
 import Foundation
 
 /// Exit codes of the command line tool, as its help lists them.
@@ -182,14 +182,14 @@ enum RefreshCommand {
     }
 
     static func run(
-        providerID: String?,
+        provider: String?,
         timeout: TimeInterval,
         defaults: UserDefaults,
         clock: any RefreshClock,
         source: any RefreshSnapshotSource,
         channel: any RefreshChannel
     ) async throws -> Output {
-        let accountIDs = try UsageReader.accountIDs(in: defaults, providerID: providerID)
+        let accountIDs = try UsageReader.accountIDs(in: defaults, token: provider)
         guard !accountIDs.isEmpty else {
             return Output(data: UsageReader.read(defaults, accountIDs: []).data, code: ExitCode.nothingFetched,
                           message: "no accounts yet; open CrossBar and add one")

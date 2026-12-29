@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -7,16 +8,16 @@ final class UseItOrLoseItNotificationTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
     private var reset: Date { start.addingTimeInterval(day + 3600) }
 
-    private static let provider = Provider(id: "test", kind: .claude)
-    private static let descriptor = WidgetDescriptor(
-        provider: provider,
+    private static let card = AccountCard(id: "test", kind: .claude)
+    private static let descriptor = MetricDescriptor(
+        card: card,
         key: "weekly",
         metricLabel: "Weekly",
-        sample: WidgetData(title: "Weekly", kind: .percent, used: 0, limit: 100)
+        sample: MetricReading(title: "Weekly", kind: .percent, used: 0, limit: 100)
     )
 
-    private func weekly(used: Double, resetsAt: Date? = nil, periodMs: Int? = MetricPeriod.weekMs) -> WidgetData {
-        var data = WidgetData(title: "Weekly", kind: .percent, used: used, limit: 100)
+    private func weekly(used: Double, resetsAt: Date? = nil, periodMs: Int? = MetricPeriod.weekMs) -> MetricReading {
+        var data = MetricReading(title: "Weekly", kind: .percent, used: used, limit: 100)
         data.resetsAt = resetsAt ?? reset
         data.periodDurationMs = periodMs
         return data
@@ -34,14 +35,14 @@ final class UseItOrLoseItNotificationTests: XCTestCase {
     }
 
     private func evaluate(
-        _ evaluator: QuotaNotificationEvaluator, _ data: WidgetData, at now: Date, isOn: Bool = true
+        _ evaluator: QuotaNotificationEvaluator, _ data: MetricReading, at now: Date, isOn: Bool = true
     ) async {
         await evaluator.evaluate(
             [Self.descriptor],
             data: { _ in data },
             isOn: { $0 == .useItOrLoseIt && isOn },
             now: now,
-            providerName: { _ in "Claude" }
+            cardName: { _ in "Claude" }
         )
     }
 
@@ -65,7 +66,7 @@ final class UseItOrLoseItNotificationTests: XCTestCase {
     }
 
     func testSkipsDollarSpendCaps() {
-        var cap = WidgetData(title: "Key Limit", kind: .dollars, used: 20, limit: 100)
+        var cap = MetricReading(title: "Key Limit", kind: .dollars, used: 20, limit: 100)
         cap.resetsAt = reset
         cap.periodDurationMs = MetricPeriod.monthMs
         XCTAssertFalse(PaceNotificationLogic.isUnusedNearReset(cap, now: reset.addingTimeInterval(-3600)))

@@ -1,16 +1,33 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class UsageReaderTests: XCTestCase {
-    private func cache(_ snapshot: ProviderSnapshot, in defaults: UserDefaults) {
-        let cache = ProviderSnapshotCache(userDefaults: defaults)
-        cache.save(cache.load().merging([snapshot.providerID: snapshot]) { $1 })
+    func testAppSettingsDetermineExpiration() async throws {
+        XCTAssertEqual(RefreshSetting.minutesKey, "refreshIntervalMinutes")
+        XCTAssertEqual(LogLevelSetting.key, "logLevel")
+        let defaults = isolatedDefaults()
+        let store = AccountStore.forTesting(defaults: defaults)
+        let account = await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let fetched = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down) - 660)
+        cache(weekly(account, used: 20, refreshedAt: fetched), in: defaults)
+        for minutes in [1, 30] {
+            defaults.set(minutes, forKey: RefreshSetting.minutesKey)
+            let result = try providers(in: UsageReader.read(defaults))[account.cardID]
+            XCTAssertEqual(result?["stale"] as? Bool, minutes == 1)
+            XCTAssertEqual(result?["expiresAt"] as? String, CrossBarISO8601.string(from: fetched.addingTimeInterval(Double(minutes * 120))))
+        }
     }
 
-    private func weekly(_ account: Account, used: Double, refreshedAt: Date = Date()) -> ProviderSnapshot {
-        ProviderSnapshot(
-            providerID: account.cardID,
+    private func cache(_ snapshot: AccountSnapshot, in defaults: UserDefaults) {
+        let cache = AccountSnapshotCache(userDefaults: defaults)
+        cache.save(cache.load().merging([snapshot.cardID: snapshot]) { $1 })
+    }
+
+    private func weekly(_ account: Account, used: Double, refreshedAt: Date = Date()) -> AccountSnapshot {
+        AccountSnapshot(
+            cardID: account.cardID,
             displayName: account.kind.displayName,
             lines: [.progress(label: "Weekly", used: used, limit: 100, format: .percent)],
             refreshedAt: refreshedAt
@@ -22,12 +39,12 @@ final class UsageReaderTests: XCTestCase {
         return try XCTUnwrap(root["providers"] as? [String: [String: Any]])
     }
 
-    func testPrintsEveryCachedAccountFromTheAppDomain() throws {
+    func testPrintsEveryCachedAccountFromTheAppDomain() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let codex = store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
-        let claude = store.add(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
-        store.add(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        let codex = await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let claude = await store.added(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
+        await store.added(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
         cache(weekly(codex, used: 20), in: defaults)
         cache(weekly(claude, used: 30), in: defaults)
 
@@ -41,27 +58,27 @@ final class UsageReaderTests: XCTestCase {
         XCTAssertEqual(providers[codex.cardID]?["displayName"] as? String, "ChatGPT · Work")
     }
 
-    func testProviderKindNamesEveryAccountOfThatKindAndCardIDNamesOne() throws {
+    func testProviderKindNamesEveryAccountOfThatKindAndCardIDNamesOne() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let first = store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
-        let second = store.add(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
-        let claude = store.add(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        let first = await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let second = await store.added(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
+        let claude = await store.added(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
         for account in [first, second, claude] {
             cache(weekly(account, used: 10), in: defaults)
         }
 
-        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, providerID: "codex")).keys), [first.cardID, second.cardID])
-        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, providerID: "Codex")).keys), [first.cardID, second.cardID])
-        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, providerID: second.cardID)).keys), [second.cardID])
-        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, providerID: "claude")).keys), [claude.cardID])
+        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, token: "codex")).keys), [first.cardID, second.cardID])
+        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, token: "Codex")).keys), [first.cardID, second.cardID])
+        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, token: second.cardID)).keys), [second.cardID])
+        XCTAssertEqual(Set(try providers(in: UsageReader.read(defaults, token: "claude")).keys), [claude.cardID])
     }
 
-    func testAnAccountIsStaleOnlyOnceTheAppShowsItsValuesAsOld() throws {
+    func testAnAccountIsStaleOnlyOnceTheAppShowsItsValuesAsOld() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let recent = store.add(kind: .claude, label: "Recent", credential: .oauth(.init(accessToken: "k")))
-        let old = store.add(kind: .claude, label: "Old", credential: .oauth(.init(accessToken: "k")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        let recent = await store.added(kind: .claude, label: "Recent", credential: .oauth(.init(accessToken: "k")))
+        let old = await store.added(kind: .claude, label: "Old", credential: .oauth(.init(accessToken: "k")))
         let now = Date()
         cache(weekly(recent, used: 10, refreshedAt: now.addingTimeInterval(-6 * 60)), in: defaults)
         cache(weekly(old, used: 10, refreshedAt: now.addingTimeInterval(-11 * 60)), in: defaults)
@@ -70,24 +87,24 @@ final class UsageReaderTests: XCTestCase {
 
         XCTAssertEqual(providers[recent.cardID]?["stale"] as? Bool, false, "refreshed 6 minutes ago")
         XCTAssertEqual(providers[old.cardID]?["stale"] as? Bool, true, "refreshed 11 minutes ago")
-        let app = WidgetDataStore.forTesting([], defaults: defaults, now: { now })
-        app.snapshots = ProviderSnapshotCache(userDefaults: defaults).load()
+        let app = LimitsStore.forTesting([], defaults: defaults, now: { now })
+        app.snapshots = AccountSnapshotCache(userDefaults: defaults).load()
         XCTAssertNil(app.stalenessHint(for: recent.cardID))
         XCTAssertNotNil(app.stalenessHint(for: old.cardID))
     }
 
-    func testUnknownProviderThrowsEvenWhenNothingIsCached() {
+    func testUnknownProviderThrowsEvenWhenNothingIsCached() async {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
 
-        XCTAssertThrowsError(try UsageReader.read(defaults, providerID: "cursor")) { error in
+        XCTAssertThrowsError(try UsageReader.read(defaults, token: "cursor")) { error in
             guard case UsageReaderError.unknownProvider(let token) = error else {
                 return XCTFail("unexpected error \(error)")
             }
             XCTAssertEqual(token, "cursor")
         }
-        XCTAssertThrowsError(try UsageReader.read(defaults, providerID: "codex@00000000"))
+        XCTAssertThrowsError(try UsageReader.read(defaults, token: "codex@00000000"))
     }
 
     func testAnEntryThisBuildCannotReadLeavesTheOtherAccountsReadable() throws {
@@ -100,41 +117,41 @@ final class UsageReaderTests: XCTestCase {
         XCTAssertEqual(Set(try providers(in: result).keys), [StoredAccountList.claude.cardID])
     }
 
-    func testNothingFetchedYetPrintsTheEmptyEnvelope() throws {
+    func testNothingFetchedYetPrintsTheEmptyEnvelope() async throws {
         let defaults = isolatedDefaults()
         let empty = try UsageReader.read(defaults)
         XCTAssertFalse(empty.hasSnapshots)
         XCTAssertTrue(try providers(in: empty).isEmpty)
 
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
-        let unfetched = try UsageReader.read(defaults, providerID: "codex")
+        let store = AccountStore.forTesting(defaults: defaults)
+        await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let unfetched = try UsageReader.read(defaults, token: "codex")
         XCTAssertFalse(unfetched.hasSnapshots)
         XCTAssertTrue(try providers(in: unfetched).isEmpty)
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: unfetched.data) as? [String: Any])
         XCTAssertEqual(root["schema"] as? String, "crossbar.limits.v2")
     }
 
-    func testAccountIDsUseTheSameMatchingAsTheProviderArgument() throws {
+    func testAccountIDsUseTheSameMatchingAsTheProviderArgument() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let work = store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
-        let home = store.add(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
-        let claude = store.add(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        let work = await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let home = await store.added(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
+        let claude = await store.added(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
 
         XCTAssertEqual(try UsageReader.accountIDs(in: defaults), [work.cardID, home.cardID, claude.cardID])
-        XCTAssertEqual(try UsageReader.accountIDs(in: defaults, providerID: "Codex"), [work.cardID, home.cardID])
-        XCTAssertEqual(try UsageReader.accountIDs(in: defaults, providerID: home.cardID.uppercased()), [home.cardID])
-        XCTAssertThrowsError(try UsageReader.accountIDs(in: defaults, providerID: "cursor"))
+        XCTAssertEqual(try UsageReader.accountIDs(in: defaults, token: "Codex"), [work.cardID, home.cardID])
+        XCTAssertEqual(try UsageReader.accountIDs(in: defaults, token: home.cardID.uppercased()), [home.cardID])
+        XCTAssertThrowsError(try UsageReader.accountIDs(in: defaults, token: "cursor"))
         XCTAssertEqual(try UsageReader.accountIDs(in: isolatedDefaults()), [], "no accounts is not an unknown provider")
     }
 
-    func testFetchedAtGivesEachListedAccountsSavedReadingTime() throws {
+    func testFetchedAtGivesEachListedAccountsSavedReadingTime() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let codex = store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
-        let claude = store.add(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
-        let unfetched = store.add(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        let codex = await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let claude = await store.added(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
+        let unfetched = await store.added(kind: .codex, label: "Home", credential: .oauth(.init(accessToken: "k")))
         let when = Date(timeIntervalSince1970: 1_800_000_000)
         cache(weekly(codex, used: 10, refreshedAt: when), in: defaults)
         cache(weekly(claude, used: 10, refreshedAt: when.addingTimeInterval(60)), in: defaults)
@@ -144,11 +161,11 @@ final class UsageReaderTests: XCTestCase {
         XCTAssertEqual(fetched, [codex.cardID: when])
     }
 
-    func testReadingByAccountIDsPrintsOnlyThoseAccounts() throws {
+    func testReadingByAccountIDsPrintsOnlyThoseAccounts() async throws {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let codex = store.add(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
-        let claude = store.add(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        let codex = await store.added(kind: .codex, label: "Work", credential: .oauth(.init(accessToken: "k")))
+        let claude = await store.added(kind: .claude, label: "Claude", credential: .oauth(.init(accessToken: "k")))
         cache(weekly(codex, used: 10), in: defaults)
         cache(weekly(claude, used: 10), in: defaults)
 

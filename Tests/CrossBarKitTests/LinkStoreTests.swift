@@ -1,5 +1,6 @@
 import CrossBarSeats
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 @testable import CrossBarLink
 
@@ -224,6 +225,20 @@ final class LinkStoreTests: XCTestCase {
         XCTAssertEqual(store.changesElsewhere[seat]?.progress.state, .unknown, "nobody said anything")
     }
 
+    func testFailedSaveLeavesTheNewConnection() async {
+        let defaults = isolatedDefaults(), main = FakeMainMac()
+        let storage = MainMacStorage(
+            defaults: defaults, load: { _ in nil }, save: { _, _ in throw CocoaError(.fileWriteUnknown) }, delete: { _ in })
+        let store = FakeServers().store(defaults, storage: storage, transport: main)
+        defer { store.stop() }
+        store.start(macID: UUID())
+        store.typedLink = "\(origin)/#7K3M-Q9TD"
+        await store.connect()
+        XCTAssertEqual(store.connectFailure, "CrossBar couldn't save the connection in the Keychain.")
+        XCTAssertNil(storage.saved)
+        XCTAssertEqual(main.requests, ["POST /api/v1/mac/pair", "DELETE /api/v1/mac"])
+    }
+
     func testALinkConnectsThisMacUntilItDisconnects() async throws {
         let servers = FakeServers(), defaults = isolatedDefaults(), main = FakeMainMac(), storage = MainMacStorage.memory(defaults)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkStoreTests-\(UUID().uuidString)")
@@ -278,7 +293,7 @@ final class LinkStoreTests: XCTestCase {
         file.finish()
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
         XCTAssertTrue(next.otherMacs.isEmpty)
-        XCTAssertNil(storage.read())
+        XCTAssertNil(storage.saved)
         try await waitUntil { main.requests.contains { $0.hasPrefix("DELETE") } }
     }
 

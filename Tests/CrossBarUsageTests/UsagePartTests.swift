@@ -20,18 +20,21 @@ final class UsagePartTests: XCTestCase {
 
     /// What a Mac reports that used these.
     private func report(_ parts: [UsagePart], zone: String = "UTC") -> UsageReport {
-        var report = UsageReport(rows: [], events: [], skipped: 0, timeZone: zone, updatedAt: .distantPast)
-            .adding([UsagePart.byDay(parts)])
-        report.parts = UsagePart.byDay(parts)
-        return report
+        UsageReport(rows: [], events: [], skipped: 0, timeZone: zone, updatedAt: .distantPast)
+            .adding([UsagePart.byDay(parts)], ownParts: [:])
+    }
+
+    /// The report of a Mac that used `own`, with what the others tell added.
+    private func joined(_ own: [UsagePart], with macs: [[UsagePart]], zone: String = "UTC") -> UsageReport {
+        report(own, zone: zone).adding(macs.map(UsagePart.byDay), ownParts: UsagePart.byDay(own))
     }
 
     func test_theUsageOfOtherMacsIsAddedToTheHoursOfThisTimeZone() {
-        let own = report([part(hour - 900, "claude:a", tokens: 10), part(hour, "claude:a", tokens: 20)], zone: "Asia/Seoul")
-        let all = own.adding([
-            UsagePart.byDay([part(hour + 900, "claude:b", tokens: 5, cost: nil), part(hour + 1_800, "claude:b", tokens: 7, model: "n")]),
-            UsagePart.byDay([part(hour + 2_700, "claude:c", tokens: 1)])
-        ])
+        let own = [part(hour - 900, "claude:a", tokens: 10), part(hour, "claude:a", tokens: 20)]
+        let all = joined(own, with: [
+            [part(hour + 900, "claude:b", tokens: 5, cost: nil), part(hour + 1_800, "claude:b", tokens: 7, model: "n")],
+            [part(hour + 2_700, "claude:c", tokens: 1)]
+        ], zone: "Asia/Seoul")
         XCTAssertEqual(all.rows.map(\.date.rawValue), ["2026-12-27", "2026-12-28", "2026-12-28"])
         XCTAssertEqual(all.rows.map(\.model), ["m", "m", "n"])
         XCTAssertEqual(all.rows.map(\.tokens.total), [10, 26, 7])
@@ -42,21 +45,51 @@ final class UsagePartTests: XCTestCase {
         XCTAssertEqual(all.sessions["claude:b"]?.tokens.total, 12)
     }
 
+    func test_lastModelUsesTheLatestQuarterAcrossMacs() {
+        let early = part(hour, "s", tokens: 1, model: "early")
+        let later = part(hour + 900, "s", tokens: 2, model: "later")
+        let sameTime = part(hour + 900, "s", tokens: 3, model: "z")
+        XCTAssertEqual(joined([early], with: [[later]]).sessions["s"]?.lastModel, "later")
+        XCTAssertEqual(joined([later], with: [[early, sameTime]]).sessions["s"]?.lastModel, "later")
+        for parts in [[early, later, sameTime], [sameTime, later, early]] {
+            let usage = joined([], with: parts.map { [$0] }).sessions["s"]
+            XCTAssertEqual(usage?.lastModel, "z")
+            XCTAssertEqual(usage?.tokens.total, 6)
+        }
+    }
+
+    func test_rejectsInvalidPartTimes() throws {
+        for start in [Int.min, 0, 253_402_214_400, 253_402_300_800, 4_000_000_000_000, Int.max] {
+            let data = try JSONEncoder().encode(part(start, "s", tokens: 1))
+            XCTAssertThrowsError(try JSONDecoder().decode(UsagePart.self, from: data))
+        }
+    }
+
+    func test_rejectsInvalidPartCounts() throws {
+        for field in [4, 5, 6, 7, 8, 10, 11] {
+            for count in [-1, Int.max] {
+                var fields: [Any] = [hour, "claude", "m", "s", 1, 1, 1, 1, 1, 0, 1, 4]
+                fields[field] = count
+                let data = try JSONSerialization.data(withJSONObject: fields)
+                XCTAssertThrowsError(try JSONDecoder().decode(UsagePart.self, from: data))
+            }
+        }
+    }
+
     func test_copiedLogsCountOnce() {
         let same = part(hour, "claude:a", tokens: 10)
         // It went on there after the copy, and the prices were newer.
         let grown = part(hour + 900, "claude:a", tokens: 30, requests: 3, cost: 4)
         var dearer = same
         dearer.amount.cost = 9
-        let own = report([same, part(hour + 900, "claude:a", tokens: 10)])
-        let all = own.adding([UsagePart.byDay([dearer, grown]), UsagePart.byDay([same, grown])])
+        let all = joined([same, part(hour + 900, "claude:a", tokens: 10)], with: [[dearer, grown], [same, grown]])
         XCTAssertEqual(all.rows.map(\.tokens.total), [40])
         XCTAssertEqual(all.rows.map(\.requests), [4])
         XCTAssertEqual(all.rows.map(\.cost), [5])
         XCTAssertEqual(all.sessions["claude:a"]?.requests, 4)
         // Without a session nobody knows whether they are the same.
         let unknown = part(hour, "", tokens: 10)
-        XCTAssertEqual(report([unknown]).adding([UsagePart.byDay([unknown])]).rows.map(\.tokens.total), [20])
+        XCTAssertEqual(joined([unknown], with: [[unknown]]).rows.map(\.tokens.total), [20])
     }
 
     func test_partsAreTheSameHoweverTheyWereAddedUp() throws {

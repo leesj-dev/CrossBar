@@ -46,7 +46,7 @@ Then it adds what a glance at the menu bar was still missing:
 - **Prices that follow the published rates.** Every request is priced with long-context tiers, 1-hour cache writes and priority tiers. The rules tokscale-core leaves out are added on top: Claude fast mode, Codex Ultrafast and GPT-5.5 Fast, free Codex auto-review, and DeepSeek's half price outside peak hours. Usage without a known price is left out of the cost, never guessed.
 - **Many tools, one view.** Local history from Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok is counted together. Usage limits are also shown for Amp, Grok Build (formerly Cursor), Devin, Muse Code, Ollama, OpenRouter and Z.ai.
 - **One Claude session list across accounts.** While CrossBar runs, it keeps the Claude desktop app's session lists the same in every account. It backs up the folder first, moves deleted sessions to a trash folder, and holds large deletions until you confirm them.
-- **Local and private.** History is read on your Mac, credentials stay on it too, and Privacy Mode hides usage and account names from screenshots and screen recordings.
+- **Local and private.** History is read on your Mac, credentials stay on it too, and [Privacy Mode](#privacy) covers account names while your screen is shared or recorded.
 
 ## Quick start
 
@@ -154,7 +154,7 @@ Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.2:
 | OpenRouter  | API key (a Management key shows the account's balance; a standard key shows its own limits)     |
 | Z.ai        | API key                                                                                         |
 
-Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Its limits refresh when you open CrossBar, choose Refresh, or press ⌘R. In the background, CrossBar runs `agy` only after Antigravity was used on this Mac, not while it is idle.
+Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, or installed with mise. Its limits refresh when you open CrossBar, choose Refresh, or press ⌘R. In the background, CrossBar runs `agy` only after Antigravity was used on this Mac, not while it is idle.
 
 API keys and tokens are stored in the Keychain; `agy` keeps each Antigravity sign-in in a private folder under `~/Library/Application Support/io.github.leesj-dev.crossbar/`. Apart from Antigravity, these providers have not been checked with live accounts yet; their behavior is covered by the tests OpenUsage wrote against recorded responses.
 
@@ -280,10 +280,11 @@ crossbar switch [account]
 - Your coding tools' history is read on your Mac and never uploaded.
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
-- The web dashboard is off by default. When it is on, your device reads the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address you gave an account as its name.
+- The web dashboard is off by default. When it is on, your device reads the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address that is an account's name.
 - Connecting Macs is off by default. A connected Mac sends the hub its name, the limits, names and plans of its accounts, which accounts its apps use, its tokens and costs by session id, model and quarter of an hour, and the titles and project folders of its recent sessions, encrypted, over Tailscale. It sends nothing else of a conversation; a session without a title is listed by the start of its first message. The hub keeps the usage and the sessions while the Mac is connected, and passes them on to the others with the names of the Macs and accounts and which accounts the apps use. Sign-ins stay on their Mac.
+- An account's name can be an email address. When you sign in without typing a name, the account is named after the address you signed in with, if the provider reports one, and connected devices and Macs receive that name. To keep the address off them, rename the account: right-click it under **All Accounts**.
 - Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. So do the sign-ins CrossBar keeps to change the account in Claude Code, Codex and Antigravity. The Claude app's are private files, still encrypted with the app's own key.
-- Privacy Mode hides usage and account names while the screen is being captured.
+- Privacy Mode works while your screen is shared or recorded: the menu bar then shows only the app icon, and the panel blurs account names. Limits and costs in the panel stay visible. Still screenshots, such as ⌘⇧3 and ⌘⇧4, can't be detected, so they show everything.
 
 ## Development
 
@@ -300,4 +301,4 @@ CrossBar builds on these projects:
 - [Chronicles](https://github.com/leesj-dev/Chronicles) (MIT), a usage dashboard by the same author: its log parsing, model naming and Models chart were ported to CrossBar.
 - [Sparkle](https://sparkle-project.org) (MIT) installs updates.
 
-The licenses of all bundled code are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The licenses of the bundled code are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and those of the web dashboard and its server in [web/public/licenses.txt](web/public/licenses.txt). The app carries both.

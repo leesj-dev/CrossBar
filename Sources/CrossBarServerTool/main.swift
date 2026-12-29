@@ -1,3 +1,4 @@
+import CrossBarLinkLines
 import CrossBarMessages
 import CrossBarServer
 import Foundation
@@ -137,7 +138,7 @@ private func run(_ folder: URL, page: URL?) async -> Never {
 private let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "--version" where arguments.count == 1:
-    print("crossbar-server \(LocalServer.version)")
+    print("crossbar-server dev")
 case "run":
     guard let (folder, page) = options(Array(arguments.dropFirst())) else { end(ExitCode.usage, help) }
     await run(folder, page: page)

@@ -1,4 +1,5 @@
 import CrossBarMessages
+import CrossBarSystem
 import CrossBarUsage
 import Foundation
 
@@ -49,7 +50,7 @@ struct StoredShared {
 }
 
 struct StoredSharedNews {
-    /// A message to the app may have 1 MiB. Its last day goes a little over this.
+    /// Target size for the days in one HTTP response. The last day can take it over the limit.
     static let longest = 700 * 1024
 
     var revision: String
@@ -84,7 +85,7 @@ struct StoredSharedNews {
 extension Database {
     /// Names the database, so that a Mac notices when there is a new one. Does nothing once it has a name.
     func nameStore() throws {
-        let name = Secret.hex(Secret.hash(Secret.uuid()).prefix(8))
+        let name = hex(Secret.hash(Secret.uuid()).prefix(8))
         try connection.run("INSERT INTO store(id) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM store)", [name])
     }
 
@@ -96,14 +97,12 @@ extension Database {
         }
     }
 
-    /// Forgets this of all but these Macs.
+    /// Forgets this of all but these Macs. Call inside the transaction that updates the list.
     func keep(_ topic: SharedTopic, of macs: Set<String>) throws {
-        try connection.transaction {
-            let days = try connection.all("SELECT mac, day FROM \(topic.rawValue) WHERE parts <> '[]'") {
-                (mac: try $0.text(0), day: try $0.int(1))
-            }
-            for (mac, day) in days where !macs.contains(mac) { try write(topic, mac: mac, day: day, parts: "[]") }
+        let days = try connection.all("SELECT mac, day FROM \(topic.rawValue) WHERE parts <> '[]'") {
+            (mac: try $0.text(0), day: try $0.int(1))
         }
+        for (mac, day) in days where !macs.contains(mac) { try write(topic, mac: mac, day: day, parts: "[]") }
     }
 
     private func storeID() throws -> String {
@@ -145,12 +144,12 @@ extension Database {
     }
 
     /// Stores one day's JSON array under the next revision, unless it is known like this.
-    func write(_ topic: SharedTopic, mac: String, day: Int, parts: String) throws {
+    func write(_ topic: SharedTopic, mac: String, day: Int, parts: String, keepExisting: Bool = false) throws {
         try connection.run("""
         INSERT INTO \(topic.rawValue)(mac, day, parts, revision)
         VALUES (?1, ?2, ?3, (SELECT coalesce(max(revision), 0) + 1 FROM \(topic.rawValue)))
         ON CONFLICT DO UPDATE SET parts = excluded.parts, revision = excluded.revision
-        WHERE parts <> excluded.parts
-        """, [mac, day, parts])
+        WHERE ?4 = 0 AND parts <> excluded.parts
+        """, [mac, day, parts, keepExisting ? 1 : 0])
     }
 }

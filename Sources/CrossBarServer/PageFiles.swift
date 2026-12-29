@@ -1,4 +1,4 @@
-import CryptoKit
+import CrossBarSystem
 import Foundation
 
 /// The files of the phone page, which `web/` builds.
@@ -15,7 +15,7 @@ struct PageFiles: Sendable {
             self.path = path
             self.kind = kind
             self.content = content
-            etag = "\"\(Secret.hex(Data(SHA256.hash(data: content))).prefix(16))\""
+            etag = "\"\(sha256Hex(content).prefix(16))\""
         }
     }
 

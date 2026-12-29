@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -10,7 +11,7 @@ final class AddAccountSheetTests: QuietWindowTestCase {
         let defaults = isolatedDefaults()
         let url = try XCTUnwrap(URL(string: "https://example.com/authorize"))
         var opened: [URL] = []
-        let flow = AddAccountFlow(store: AccountStore(defaults: defaults, vault: InMemoryCredentialVault()), openURL: { opened.append($0) }) { _, _, _, _ in
+        let flow = AddAccountFlow(store: AccountStore.forTesting(defaults: defaults), openURL: { opened.append($0) }) { _, _, _, _ in
             SlowLogin(prompt: .browser(url, acceptsPastedCode: false))
         }
         let presentation = SheetPresentation()
@@ -20,7 +21,7 @@ final class AddAccountSheetTests: QuietWindowTestCase {
 
         press(keyCode: 125, character: "\u{F701}", in: sheet)
         press(keyCode: 125, character: "\u{F701}", in: sheet)
-        try await waitUntil { flow.selection == .provider(.codex) }
+        try await waitUntil { flow.selection == .codex }
         XCTAssertNil(flow.provider, "Moving the selection must not start sign-in")
 
         press(keyCode: 36, character: "\r", in: sheet)
@@ -34,7 +35,7 @@ final class AddAccountSheetTests: QuietWindowTestCase {
         press(keyCode: 53, character: "\u{1b}", in: sheet)
         try await waitUntil { flow.provider == nil }
         try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(flow.selection, .provider(.codex))
+        XCTAssertEqual(flow.selection, .codex)
         XCTAssertNil(flow.prompt)
         XCTAssertFalse(flow.isWorking)
         XCTAssertTrue(presentation.isPresented)
@@ -46,7 +47,7 @@ final class AddAccountSheetTests: QuietWindowTestCase {
     }
 
     func testAPastedCodeIsNotMasked() async throws {
-        let store = AccountStore(defaults: isolatedDefaults(), vault: InMemoryCredentialVault())
+        let store = AccountStore.forTesting(defaults: isolatedDefaults())
         let url = try XCTUnwrap(URL(string: "https://example.com/authorize"))
         let steps: [(provider: ProviderKind, prompt: LoginPrompt, masked: Bool)] = [
             (.claude, .browser(url, acceptsPastedCode: true), false)

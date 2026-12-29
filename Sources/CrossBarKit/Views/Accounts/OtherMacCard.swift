@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarLink
 import CrossBarSeats
 import SwiftUI
@@ -9,7 +10,7 @@ struct OtherMacCard: View {
 
     @Environment(AppContainer.self) private var container
     @Environment(LayoutStore.self) private var layout
-    @Environment(WidgetDataStore.self) private var dataStore
+    @Environment(LimitsStore.self) private var limitsStore
     @Environment(PopoverState.self) private var popover
     @Environment(\.concealsAccountNames) private var concealsAccountNames
 
@@ -17,9 +18,9 @@ struct OtherMacCard: View {
 
     private var content: SeatRows {
         SeatRows(
-            states: mac.apps.filter { $0.presence != .unused }, providers: layout.orderedProviders(), keys: container.accountKeys.keys,
+            states: mac.apps.filter { $0.presence != .unused }, cards: layout.orderedCards(), keys: container.accountKeys.keys,
             addresses: mac.names,
-            limits: { LimitSummary.text(for: $0, descriptors: layout.registry.descriptors(for:), data: dataStore.data(for:)) },
+            limits: LimitSummary.reader(layout, limitsStore),
             isElsewhere: true, concealsNames: concealsAccountNames)
     }
 
@@ -27,7 +28,9 @@ struct OtherMacCard: View {
     private var asking: (seat: OtherMacSeat, change: OtherMacChange, question: OtherMacChange.Question)? {
         for state in mac.apps {
             let seat = OtherMacSeat(mac: mac.id, app: state.app)
-            if let change = link.changesElsewhere[seat], let question = change.question { return (seat, change, question) }
+            if let change = link.changesElsewhere[seat], let question = change.question {
+                return (seat, change, Self.confirmation(question, app: state.app, account: change.account, macName: mac.name, rows: content))
+            }
         }
         return nil
     }
@@ -67,16 +70,24 @@ struct OtherMacCard: View {
                 link.change(asking.seat, to: asking.change.account, confirmedSessions: asking.question.sessions)
             }
         } message: { asking in
-            Text("On \(mac.name): \(asking.question.message)")
+            Text(asking.question.message)
         }
         .onChange(of: popover.popoverShown) { _, shown in
             if !shown, let asking = self.asking { link.dismissChange(asking.seat) }
         }
     }
 
+    static func confirmation(_ question: OtherMacChange.Question, app: SeatApp, account: AccountKey,
+                             macName: String, rows: SeatRows) -> OtherMacChange.Question {
+        let local = SeatChangeQuestion(app: app, account: account, isSignIn: false, sessions: question.sessions)
+        return .init(title: rows.concealsNames ? local.title(rows.title(for: account)) : question.title,
+                     message: "On \(rows.concealsNames ? "your other Mac" : macName): \(question.message)",
+                     confirm: question.confirm, sessions: question.sessions)
+    }
+
     static func note(_ mac: LinkMac, now: Date) -> String? {
         guard !mac.isOnline else { return nil }
-        return mac.lastSeenAt.map { "Last seen \(DevicesSettings.ago($0, now: now))" } ?? "Offline"
+        return mac.lastSeenAt.map { "Last seen \(Formatters.ago($0, now: now))" } ?? "Offline"
     }
 }
 
@@ -99,16 +110,12 @@ private struct OtherMacRow: View {
     var body: some View {
         let failure = change?.failure.map(content.shown)
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: SeatRowView.iconGap) {
-                ProviderIcon(id: row.app.provider, side: SeatRowView.iconSide)
-                    .accessibilityHidden(true)
-                Text(row.app.displayName)
-                    .lineLimit(1)
-                    .fixedSize()
-                Spacer(minLength: 0)
-                account
+            SeatAppLine(
+                row: row, target: target.map(content.title(for:)), hasMenu: mac.isOnline && row.hasMenu,
+                isMenuDisabled: mac.busy != nil, labelSuffix: " on \(mac.name)"
+            ) { choice in
+                if choice.action == .change { container.link.change(seat, to: choice.key) }
             }
-            .frame(minHeight: 22)
             // As it was when that Mac was last seen.
             .opacity(mac.isOnline ? 1 : 0.5)
             if mac.isOnline, let problem = row.problem { SeatNotice(app: row.app, text: problem) }
@@ -119,41 +126,5 @@ private struct OtherMacRow: View {
         .padding(.bottom, failure != nil || (mac.isOnline && row.problem != nil) ? Theme.Spacing.xs : 0)
         .padding(.horizontal, DashboardGrid.cardPadding)
         .padding(.vertical, PanelMetrics.controlRowPadding)
-    }
-
-    @ViewBuilder
-    private var account: some View {
-        if let target {
-            HStack(spacing: Theme.Spacing.s) {
-                MotionAwareProgressView(controlSize: .mini)
-                Text(content.title(for: target))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .accessibilityElement()
-            .accessibilityLabel("Changing \(row.app.displayName) on \(mac.name) to \(content.title(for: target))")
-        } else if mac.isOnline, row.hasMenu {
-            Menu {
-                SeatMenuItems(row: row) { choice in
-                    if choice.action == .change { container.link.change(seat, to: choice.key) }
-                }
-            } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    SeatAccountName(row: row)
-                    AccountRowChevron(symbol: "chevron.down", size: 9)
-                        .foregroundStyle(.secondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            // One change runs at a time there.
-            .disabled(mac.busy != nil)
-            .accessibilityLabel("\(row.app.displayName) Account on \(mac.name)")
-            .accessibilityValue(row.currentText)
-        } else {
-            SeatAccountName(row: row)
-        }
     }
 }

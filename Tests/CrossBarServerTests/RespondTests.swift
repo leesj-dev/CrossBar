@@ -303,7 +303,7 @@ final class RespondTests: XCTestCase {
         }
         XCTAssertEqual(
             try server.state.bodyLimit(head("POST", "/api/v1/mac/pair", [("host", TestServer.local)])),
-            BodyLimit(longest: 4096, within: .seconds(10)))
+            BodyLimit(longest: 4096, within: .seconds(10), timeout: .requestTimeout))
         XCTAssertTrue(ServerState.isForNews(head("GET", "/api/v1/mac/updates", [])))
         XCTAssertFalse(ServerState.isForNews(head("PUT", "/api/v1/mac/updates", [])))
         XCTAssertFalse(ServerState.isForNews(head("GET", "/api/v1/mac/usage", [])))
@@ -312,9 +312,11 @@ final class RespondTests: XCTestCase {
         let device = Device(id: "mac", name: "Other", mac: TestServer.id, createdAt: TestServer.now, lastSeenAt: TestServer.now)
         try server.state.database.add(device, tokenHash: Secret.hash(token))
         let mac = [("host", TestServer.local), ("authorization", "Bearer \(token)")]
-        for path in ["/api/v1/mac/state", "/api/v1/mac/usage"] {
-            XCTAssertEqual(
-                try server.state.bodyLimit(head("PUT", path, mac)), BodyLimit(longest: 2 * 1024 * 1024, within: .seconds(60)))
+        for path in ["/api/v1/mac/state", "/api/v1/mac/usage", "/api/v1/mac/sessions"] {
+            let limit = try server.state.bodyLimit(head("PUT", path, mac))
+            XCTAssertEqual(limit.longest, 2 * 1024 * 1024)
+            XCTAssertEqual(limit.within, .seconds(60))
+            XCTAssertEqual(limit.timeout.status, 408)
         }
         XCTAssertEqual(server.send("GET", "/api/v1/mac/updates", mac + [("origin", "x")]).refusal, "403 forbidden_origin")
         XCTAssertEqual(server.send("GET", "/api/v1/mac/updates", [("host", TestServer.local)]).refusal, "401 not_paired")

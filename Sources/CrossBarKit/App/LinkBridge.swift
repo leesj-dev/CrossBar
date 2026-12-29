@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarLink
 import CrossBarSeats
 import CrossBarSessions
@@ -24,7 +25,7 @@ final class LinkBridge {
     /// Something changed while the sessions were read.
     private var hasToReadAgain = false
     /// How many sessions of each other Mac the tab wants to show.
-    private var sessionsWanted = LinkSession.first
+    private var requestedSessions: Int?
     /// The last requests, oldest first, with how they ended. Nil while one is carried out.
     private var handled: [(id: String, result: LinkResult?)] = []
     private static let handledLimit = 20
@@ -34,9 +35,14 @@ final class LinkBridge {
         link = container.link
         self.now = now
         self.delay = delay
-        container.dataStore.didChange = { [weak self] in self?.note(.limits) }
+        container.limitsStore.didChange = { [weak self] in self?.note(.limits) }
+        container.layout.orderDidChange = { [weak self] in self?.note(.limits) }
         container.accountKeys.didChange = { [weak self] in self?.note(.limits) }
         container.seats.didChange = { [weak self] in self?.note(.seats) }
+        // Also while the server or the main Mac is still being reached, so the first history read has the parts.
+        container.usageHistory.sharesUsage = { [link] in
+            link.isServing || link.recordsHistory || link.isReady || link.readingID != nil
+        }
         container.usageHistory.didChange = { [weak self] in
             self?.sendCosts()
             self?.sendUsage()
@@ -45,7 +51,7 @@ final class LinkBridge {
         link.knownDidChange = { [weak self] in self?.takeKnown() }
         link.sessionsWantedDidChange = { [weak self] in self?.sendSessions() }
         container.sessionList.onWanted = { [weak self] in
-            self?.sessionsWanted = $0
+            self?.requestedSessions = $0
             self?.link.send(.sessionsWanted($0))
         }
         takeKnown()
@@ -54,9 +60,6 @@ final class LinkBridge {
     }
 
     // MARK: Sending
-
-    /// An account was renamed, which changes neither its reading nor its key.
-    func accountsChanged() { note(.limits) }
 
     /// Changes come in bursts, so they are collected for a moment.
     private func note(_ part: Part) {
@@ -80,7 +83,7 @@ final class LinkBridge {
         sendSeats()
         sendCosts()
         sendUsage()
-        if sessionsWanted > LinkSession.first { link.send(.sessionsWanted(sessionsWanted)) }
+        if let requestedSessions { link.send(.sessionsWanted(requestedSessions)) }
         sendSessions()
     }
 
@@ -92,13 +95,13 @@ final class LinkBridge {
         let seats = container.seats
         // The report takes addresses out of the apps' problems.
         let report = SeatsReport(savedAt: now(), states: seats.states)
-        let busy = seats.busy.flatMap { app in seats.busyAccount.map { LinkBusy(app: app, account: $0) } }
+        let busy = seats.busy.map { LinkBusy(app: $0.app, account: $0.account) }
         link.send(.seats(report.states, busy: busy))
     }
 
     private func sendCosts() {
         guard link.isReady, container.usageHistory.lastRefreshedAt != nil else { return }
-        let costs = Self.costs(container.usageHistory.ownReport)
+        let costs = Self.costs(container.usageHistory.local)
         guard costs != sentCosts else { return }
         sentCosts = costs
         link.send(.costs(costs))
@@ -107,7 +110,7 @@ final class LinkBridge {
     /// The days that changed since they were sent.
     private func sendUsage() {
         guard link.isReady, container.usageHistory.lastRefreshedAt != nil else { return }
-        let days = container.usageHistory.ownReport.parts
+        guard let days = container.usageHistory.local.parts else { return container.usageHistory.collectMissingParts() }
         guard days != sentUsage else { return }
         let changed = LinkUsage(days, since: sentUsage)
         sentUsage = days
@@ -143,16 +146,16 @@ final class LinkBridge {
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) })
         let online = link.onlineMacs
         container.sessionList.setOtherMacs(link.known.sessions.macs.map { id, days in
-            let device = SessionDevice(id: id, name: name(id)), isOnline = online.contains(id)
+            let device = SessionDevice(id: id, name: name(id)), isOnline = online.contains(id), told = days.values.flatMap { $0 }
             return OtherMacSessions(
-                isOnline: isOnline, sessions: days.values.joined().compactMap { $0.summary(on: device, isOnline: isOnline) })
+                isOnline: isOnline, told: told.count, sessions: told.compactMap { $0.summary(on: device, isOnline: isOnline) })
         })
     }
 
-    static func costs(_ report: UsageReport) -> [String: [LinkCost]] {
+    static func costs(_ usage: LocalUsage) -> [String: [LinkCost]] {
         var costs: [String: [LinkCost]] = [:]
-        for key in ["claude", "codex", "antigravity", "antigravityOther"] {
-            costs[key] = (report.tenMinuteCosts[key] ?? [:]).filter { $0.value > 0 }
+        for key in CostKey.allCases.map(\.rawValue) {
+            costs[key] = (usage.tenMinuteCosts[key] ?? [:]).filter { $0.value > 0 }
                 .map { LinkCost(start: $0.key, dollars: $0.value) }.sorted { $0.start < $1.start }
         }
         return costs
@@ -161,25 +164,26 @@ final class LinkBridge {
     /// CrossBar's accounts in the user's order. One whose key isn't known yet is left out. Of two cards for the same
     /// account, the one read last counts.
     private var accounts: [LinkAccount] {
-        let (layout, dataStore, keys) = (container.layout, container.dataStore, container.accountKeys.keys)
+        let (layout, limitsStore, keys) = (container.layout, container.limitsStore, container.accountKeys.keys)
         var newest: [AccountKey: (id: String, readAt: Date)] = [:]
-        let providers = layout.orderedProviders()
-        for provider in providers {
-            guard let key = keys[provider.id] else { continue }
-            let readAt = dataStore.snapshots[provider.id]?.refreshedAt ?? .distantPast
-            if newest[key].map({ readAt > $0.readAt }) ?? true { newest[key] = (provider.id, readAt) }
+        let cards = layout.orderedCards()
+        for card in cards {
+            guard let key = keys[card.id] else { continue }
+            let readAt = limitsStore.snapshots[card.id]?.refreshedAt ?? .distantPast
+            if newest[key].map({ readAt > $0.readAt }) ?? true { newest[key] = (card.id, readAt) }
         }
-        return providers.compactMap { provider in
-            guard let key = keys[provider.id], newest[key]?.id == provider.id else { return nil }
-            let snapshot = dataStore.snapshots[provider.id]
+        return cards.compactMap { card in
+            guard let key = keys[card.id], newest[key]?.id == card.id else { return nil }
+            let snapshot = limitsStore.snapshots[card.id]
+            let descriptors = layout.registry.descriptors(for: card.id)
             return LinkAccount(
-                key: key, provider: provider.kind.rawValue, providerName: provider.displayName, name: provider.accountName,
-                plan: snapshot?.plan, problem: dataStore.notice(for: provider.id).map(SeatsReport.withoutAddresses),
+                key: key, provider: card.kind.rawValue, providerName: card.displayName, name: card.accountName,
+                plan: snapshot?.plan, problem: limitsStore.notice(for: card.id).map(SeatsReport.withoutAddresses),
                 // The same for a reading that comes back from the cache, which cuts the fraction as well.
-                fetchedAt: snapshot.map { Self.seconds($0.refreshedAt) }, expiresAt: snapshot.map { Self.seconds($0.staleAt) },
-                resources: snapshot.map {
-                    LimitsEnvelope.resources(of: $0, descriptors: layout.registry.descriptors(for: provider.id))
-                } ?? [:])
+                fetchedAt: snapshot.map { Self.seconds($0.refreshedAt) },
+                expiresAt: snapshot.map { Self.seconds($0.staleAt(refreshInterval: limitsStore.refreshInterval)) },
+                resources: snapshot.map { LimitsEnvelope.resources(of: $0, descriptors: descriptors) } ?? [:],
+                titles: snapshot.map { LimitsEnvelope.titles(of: $0, descriptors: descriptors) })
         }
     }
 
@@ -212,7 +216,7 @@ final class LinkBridge {
         switch kind {
         case .refresh:
             AppLog.notice(.link, "refresh requested from another device")
-            await container.refreshForRequest(accountIDs: container.layout.orderedProviders().map(\.id))
+            await container.limits.refreshForRequest(accountIDs: container.layout.orderedCards().map(\.id))
             await container.seats.refresh()
             sendLimits()
             sendSeats()
@@ -232,10 +236,10 @@ final class LinkBridge {
         case .failed(let message):
             return .failed(message)
         case .needsConfirmation(let plan):
-            let question = SeatChangeFlow.Question(
+            let question = SeatChangeQuestion(
                 app: plan.app, account: plan.account, isSignIn: false, sessions: plan.runningSessions)
             // Without the addresses of accounts that are only in an app.
-            let names = SeatRows(states: [], providers: container.layout.orderedProviders(), keys: container.accountKeys.keys)
+            let names = SeatRows(states: [], cards: container.layout.orderedCards(), keys: container.accountKeys.keys)
             return .needsConfirmation(
                 sessions: plan.runningSessions, title: question.title(names.title(for: plan.account)), message: question.message,
                 confirm: question.confirm)

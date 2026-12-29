@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarAccounts
 import KeyboardShortcuts
 import SwiftUI
 
@@ -8,7 +9,6 @@ struct SettingsScreen: View {
 
     @Environment(AppContainer.self) private var container
     @Environment(PopoverState.self) private var popover
-    @Environment(WidgetDataStore.self) private var dataStore
     @Environment(LayoutStore.self) private var layout
     @AppStorage(AppearanceSetting.key) private var appearance = AppearanceSetting.system
     @AppStorage(TimeFormatSetting.key) private var timeFormat = TimeFormatSetting.auto
@@ -19,7 +19,7 @@ struct SettingsScreen: View {
     @AppStorage(PaceMilestone.burningFast.settingKey) private var burningFastAlert = false
     @AppStorage(PaceMilestone.useItOrLoseIt.settingKey) private var useItOrLoseIt = false
     @AppStorage(LogLevelSetting.key) private var logLevel = LogLevelSetting.info
-    @AppStorage(CostSetting.visibleKey) private var showsCost = true
+    @AppStorage(CostSetting.visibleKey) private var showsCost = CostSetting.visibleByDefault
     @State private var notificationsDenied = false
     @State private var scrollPosition = ScrollPosition(edge: .top)
 
@@ -65,7 +65,7 @@ struct SettingsScreen: View {
             ))
             picker("Default Tab", selection: $defaultTab, options: DashboardTab.DefaultSetting.allCases.map { ($0, $0.label) })
             picker("Refresh Every", selection: $refreshMinutes, options: RefreshSetting.minuteChoices.map { ($0, $0 == 1 ? "1 minute" : "\($0) minutes") })
-                .onChange(of: refreshMinutes) { container.refreshIntervalChanged() }
+                .onChange(of: refreshMinutes) { container.limits.intervalChanged() }
             LabeledContent("Global Shortcut") {
                 GlobalShortcutRecorder()
                     .disabled(popover.screen != .settings)
@@ -87,30 +87,30 @@ struct SettingsScreen: View {
 
     @ViewBuilder
     private var displayTab: some View {
-        @Bindable var dataStore = dataStore
+        @Bindable var display = container.display
         Section {
-            ForEach(layout.orderedProviders()) { provider in
+            ForEach(layout.orderedCards()) { card in
                 Toggle(isOn: Binding(
-                    get: { dataStore.showsInMenuBar(provider.id) },
-                    set: { dataStore.setShowsInMenuBar($0, providerID: provider.id) }
+                    get: { display.showsInMenuBar(card.id) },
+                    set: { display.setShowsInMenuBar($0, cardID: card.id) }
                 )) {
                     HStack(spacing: 8) {
-                        ProviderIcon(id: provider.icon, side: 16, inset: 0.04)
-                        Text(provider.accountName)
+                        ProviderIcon(id: card.icon, side: 16, inset: 0.04)
+                        Text(card.accountName)
                     }
                 }
                 .toggleStyle(.checkbox)
             }
-            Toggle(isOn: $dataStore.menuBarMergesSameKind) {
-                SettingsTitle("Merge Same Provider", info: "Accounts of one provider share a single icon, with their limits side by side")
+            Toggle(isOn: $display.menuBarMergesSameKind) {
+                SettingsTitle("Merge Same Provider", info: "Show accounts of the same provider under one icon")
             }
         } header: {
             SettingsTitle("Menu Bar Icons", info: "Each checked account shows its Session and Weekly limits")
         }
         Section("Usage") {
-            picker("Show Usage As", selection: $dataStore.meterStyle, options: WidgetDisplayMode.allCases.map { ($0, $0.label) })
-            picker("Reset Times", selection: $dataStore.resetDisplayMode, options: ResetDisplayMode.allCases.map { ($0, $0.label) })
-            Toggle(isOn: $dataStore.showsPaceMarks) {
+            picker("Show Usage As", selection: $display.meterStyle, options: MeterStyle.allCases.map { ($0, $0.label) })
+            picker("Reset Times", selection: $display.resetDisplayMode, options: ResetDisplayMode.allCases.map { ($0, $0.label) })
+            Toggle(isOn: $display.showsPaceMarks) {
                 SettingsTitle("Pace Marks", info: "Where usage would be at an even pace")
             }
         }
@@ -118,10 +118,10 @@ struct SettingsScreen: View {
 
     @ViewBuilder
     private var alertsTab: some View {
-        @Bindable var dataStore = dataStore
+        @Bindable var display = container.display
         Section("Thresholds") {
-            levelPicker("Warning", severity: .warning, selection: $dataStore.priorityLimits.warning, options: PriorityLimits.warningOptions)
-            levelPicker("Critical", severity: .critical, selection: $dataStore.priorityLimits.critical, options: PriorityLimits.criticalOptions)
+            levelPicker("Warning", severity: .warning, selection: $display.priorityLimits.warning, options: PriorityLimits.warningOptions)
+            levelPicker("Critical", severity: .critical, selection: $display.priorityLimits.critical, options: PriorityLimits.criticalOptions)
         }
         Section {
             alertRow("Warning", info: "When a limit runs low", notify: $warningAlert) {
@@ -150,7 +150,7 @@ struct SettingsScreen: View {
                     .frame(width: Self.alertColumnWidth)
             }
         } footer: {
-            if notificationsDenied {
+            if notificationsDenied, warningAlert || criticalAlert || burningFastAlert || useItOrLoseIt {
                 notificationSettingsButton
             }
         }
@@ -187,7 +187,7 @@ struct SettingsScreen: View {
         }
         Section {
             Toggle(isOn: $hideFromScreenShare.isEnabled) {
-                SettingsTitle("Privacy Mode", info: "Hide usage and account names from screenshots and recordings")
+                SettingsTitle("Privacy Mode", info: "Hide menu bar usage and blur account names while sharing or recording")
             }
             LabeledContent {
                 // The server that others use records as well.
@@ -239,7 +239,7 @@ struct SettingsScreen: View {
         }
     }
 
-    private func levelPicker(_ title: String, severity: WidgetData.MeterSeverity, selection: Binding<Int>, options: [Int]) -> some View {
+    private func levelPicker(_ title: String, severity: MetricReading.MeterSeverity, selection: Binding<Int>, options: [Int]) -> some View {
         Picker(selection: selection) {
             ForEach(options, id: \.self) { Text("\($0)% left").tag($0) }
         } label: {
@@ -250,12 +250,11 @@ struct SettingsScreen: View {
         }
     }
 
-    private func severityDot(_ severity: WidgetData.MeterSeverity) -> some View {
+    private func severityDot(_ severity: MetricReading.MeterSeverity) -> some View {
         Circle().fill(Theme.severityColor(severity)).frame(width: 8, height: 8)
     }
 
-    /// One alert condition: its mark and title, a switch that lists it in the menu bar, and one that notifies about it.
-    /// Warning and Critical always show in the menu bar, so a nil `priority` draws that switch on and dimmed.
+    /// One alert condition: its mark and title, and a switch that notifies about it.
     private func alertRow(
         _ title: String, info: String, notify: Binding<Bool>, @ViewBuilder mark: () -> some View
     ) -> some View {

@@ -1,10 +1,29 @@
 import Foundation
 
-public enum HeldResolution: String, Sendable { case delete, restore }
+public enum HeldResolution: Sendable {
+    /// `askedAt`, in milliseconds, is when the question came up: a session changed since then stays.
+    case delete([String: [String]], askedAt: Double)
+    case restore([String: [String]])
+}
 
-public enum SyncAction: Equatable, Sendable {
-    case create(folder: String, id: String, from: String, archived: Bool?)
-    case overwrite(folder: String, id: String, from: String, archived: Bool?)
+/// How a record is written differently from the copy it is written from.
+struct RecordPatch: Equatable, Sendable {
+    /// Nil keeps the copy's flag.
+    var archived: Bool?
+    /// Marked as completed.
+    var acknowledges = false
+
+    var isEmpty: Bool { self == RecordPatch() }
+
+    func apply(to bytes: Data) throws -> Data {
+        let flagged = try archived.map { try RecordJSON.withArchived(bytes, $0) } ?? bytes
+        return acknowledges ? try RecordJSON.acknowledged(flagged) : flagged
+    }
+}
+
+enum SyncAction: Equatable, Sendable {
+    case create(folder: String, id: String, from: String, patch: RecordPatch)
+    case overwrite(folder: String, id: String, from: String, patch: RecordPatch)
     case trash(folder: String, id: String)
     case hint(folder: String, ids: [String])
 
@@ -13,36 +32,37 @@ public enum SyncAction: Equatable, Sendable {
         return false
     }
 
-    public var folder: String {
+    var folder: String {
         switch self {
         case .create(let folder, _, _, _), .overwrite(let folder, _, _, _), .trash(let folder, _), .hint(let folder, _): folder
         }
     }
-}
 
-public struct SyncPlan: Equatable, Sendable {
-    public var abort: String?
-    public var actions: [SyncAction]
-    public var deferred: [SyncAction]
-    public var tombstones: [String: Double]
-    public var held: [String: [String]]
-    public var notes: [String]
-    public var archived: [String]
-    /// Sessions whose records are written as marked completed.
-    public var acknowledged: Set<String>
-
-    public init(abort: String? = nil, actions: [SyncAction] = [], deferred: [SyncAction] = [],
-                tombstones: [String: Double] = [:], held: [String: [String]] = [:],
-                notes: [String] = [], archived: [String] = [], acknowledged: Set<String> = []) {
-        self.acknowledged = acknowledged
-        self.abort = abort; self.actions = actions; self.deferred = deferred
-        self.tombstones = tombstones; self.held = held; self.notes = notes; self.archived = archived
+    /// Whether a record of `folder` is archived once this action is done. Nil for the list of archived sessions,
+    /// which changes no record.
+    func archivedAfter(_ byKey: [String: SessionFolder]) -> (id: String, isArchived: Bool)? {
+        switch self {
+        case .create(_, let id, let from, let patch), .overwrite(_, let id, let from, let patch):
+            (id, patch.archived ?? byKey[from]?.records[id]?.isArchived ?? false)
+        case .trash(_, let id): (id, false)
+        case .hint: nil
+        }
     }
 }
 
-public enum SyncPlanner {
+struct SyncPlan: Equatable, Sendable {
+    var abort: String?
+    var actions: [SyncAction] = []
+    var deferred: [SyncAction] = []
+    var tombstones: [String: Double] = [:]
+    var held: [String: [String]] = [:]
+    var notes: [String] = []
+    var archived: [String] = []
+}
+
+enum SyncPlanner {
     /// More than this many sessions vanishing from one folder in one pass looks like a reset, not a user deleting.
-    public static let bulkLimit = 5
+    static let bulkLimit = 5
 
     /// Archiving changes neither lastActivityAt nor anything else the winner is chosen by, and Claude
     /// rewrites the open account's records from memory with new file times, so the newest copy is
@@ -89,31 +109,51 @@ public enum SyncPlanner {
         _ heldResolution: HeldResolution?,
         _ tombstones: inout [String: Double], _ held: inout [String: [String]], _ notes: inout [String]
     ) {
+        // A session that came back needs no answer.
+        for (key, ids) in held { held[key] = ids.filter { byKey[key]?.records[$0] == nil } }
+        var vanished: [(key: String, ids: [String])] = []
         for key in state.known.keys.sorted() {
-            let knownIds = state.known[key] ?? []
             let folder = byKey[key]
             let already = Set(held[key] ?? [])
-            let vanished = knownIds.filter { id in
+            let ids = (state.known[key] ?? []).filter { id in
                 !(folder.map { $0.records[id] != nil || $0.invalid[id] != nil } ?? false)
                     && tombstones[id] == nil && !already.contains(id)
             }
-            if vanished.isEmpty { continue }
-            if folder == nil || vanished.count > bulkLimit {
-                held[key] = (Array(already) + vanished).sorted()
-                notes.append("\(vanished.count) sessions vanished from \(key) at once; held for review")
-            } else {
-                for id in vanished { tombstones[id] = now }
-            }
+            if !ids.isEmpty { vanished.append((key, ids)) }
+        }
+        func hold(_ ids: [String], in key: String) { held[key] = ((held[key] ?? []) + ids).sorted() }
+        func needsReview(_ key: String, _ ids: [String]) -> Bool {
+            byKey[key] == nil || ids.count > bulkLimit || heldResolution != nil
+        }
+        // Before any deletion is decided, because a tombstone affects every folder.
+        for (key, ids) in vanished where needsReview(key, ids) {
+            hold(ids, in: key)
+            notes.append("\(ids.count) sessions vanished from \(key) at once; held for review")
+        }
+        let asked = Set(held.values.joined())
+        for (key, ids) in vanished where !needsReview(key, ids) {
+            // The user is still being asked about some of them.
+            let waiting = ids.filter(asked.contains)
+            if !waiting.isEmpty { hold(waiting, in: key) }
+            for id in ids where !asked.contains(id) { tombstones[id] = now }
         }
 
         switch heldResolution {
-        case .delete:
-            for key in held.keys.sorted() { for id in held[key] ?? [] where tombstones[id] == nil { tombstones[id] = now } }
-            held = [:]
-        case .restore:
-            held = [:]
-        case nil:
-            break
+        case .restore(let shown):
+            for (key, ids) in shown { held[key]?.removeAll(where: Set(ids).contains) }
+        case .delete(let shown, let askedAt):
+            var rest = held
+            var resolved: Set<String> = []
+            for (key, ids) in shown {
+                let matches = Set(ids).intersection(held[key] ?? [])
+                rest[key]?.removeAll(where: matches.contains)
+                resolved.formUnion(matches)
+            }
+            // A tombstone affects every folder, so a session that still needs confirmation in one stays held in all.
+            resolved.subtract(rest.values.joined())
+            for id in resolved where tombstones[id] == nil { tombstones[id] = askedAt }
+            held = held.mapValues { $0.filter { !resolved.contains($0) } }
+        case nil: break
         }
 
         for (id, deletedAt) in tombstones where folders.contains(where: { ($0.records[id]?.mtimeMs ?? 0) > deletedAt }) {
@@ -146,12 +186,7 @@ public enum SyncPlanner {
             if mine.isEmpty { continue }
             var flags = f.records.mapValues(\.isArchived)
             for action in mine {
-                switch action {
-                case .trash(_, let id): flags[id] = nil
-                case .create(_, let id, let from, let flag), .overwrite(_, let id, let from, let flag):
-                    flags[id] = flag ?? byKey[from]?.records[id]?.isArchived ?? false
-                case .hint: break
-                }
+                if let after = action.archivedAfter(byKey) { flags[after.id] = after.isArchived }
             }
             let want = flags.filter(\.value).map(\.key).sorted()
             if want != f.hint.ids { hints.append(.hint(folder: f.key, ids: want)) }
@@ -160,8 +195,8 @@ public enum SyncPlanner {
     }
 
     /// Pure decision step: given what is on disk and what was remembered, say what to change.
-    public static func plan(folders unsorted: [SessionFolder], state: SyncState, protectedKeys: Set<String>,
-                            now: Double, heldResolution: HeldResolution?) -> SyncPlan {
+    static func plan(folders unsorted: [SessionFolder], state: SyncState, protectedKeys: Set<String>,
+                     now: Double, heldResolution: HeldResolution?) -> SyncPlan {
         let folders = unsorted.sorted { $0.key < $1.key }
         var actions: [SyncAction] = []
         var deferred: [SyncAction] = []
@@ -185,7 +220,6 @@ public enum SyncPlanner {
 
         let memory = Memory(state)
         var archived: [String] = []
-        var acknowledged: Set<String> = []
         let ids = Set(folders.flatMap { $0.records.keys }).sorted()
         for id in ids {
             if tombstones[id] != nil {
@@ -198,16 +232,15 @@ public enum SyncPlanner {
             let winner = newest(copies)
             let isArchived = decideArchived(id, copies, memory)
             // The winner's content, with the archive flag decided above.
-            let patch: Bool? = winner.copy.isArchived == isArchived ? nil : isArchived
+            var patch = RecordPatch(archived: winner.copy.isArchived == isArchived ? nil : isArchived)
             // Marked completed, yet the record to be kept still says it waits.
-            let acknowledge = winner.copy.waitingSince.map { (state.acknowledged?[id] ?? -.infinity) >= $0 } ?? false
+            patch.acknowledges = winner.copy.waitingSince.map { (state.acknowledged?[id] ?? -.infinity) >= $0 } ?? false
             let desired: Digest256
-            if patch != nil || acknowledge {
+            if patch.isEmpty {
+                desired = winner.copy.digest256
+            } else {
                 do {
-                    var bytes = try winner.copy.loadBytes()
-                    if let patch { bytes = try RecordJSON.withArchived(bytes, patch) }
-                    if acknowledge { bytes = try RecordJSON.acknowledged(bytes) }
-                    desired = Digest256.of(bytes)
+                    desired = Digest256.of(try patch.apply(to: winner.copy.loadBytes()))
                 } catch is SessionRecord.ChangedSinceScan {
                     notes.append("\(id): changed while it was being read; left for the next pass")
                     continue
@@ -215,17 +248,17 @@ public enum SyncPlanner {
                     notes.append("\(id): archive flag could not be applied; left alone")
                     continue
                 }
-            } else {
-                desired = winner.copy.digest256
             }
             // Only after the winner's bytes could be patched: a skipped session stays out of the consensus.
             if isArchived { archived.append(id) }
-            if acknowledge { acknowledged.insert(id) }
+            // The other folders are written from the winner's file as scanned, so its own rewrite comes last.
+            var winnerRewrite: (action: SyncAction, protected: Bool)?
             for f in folders {
                 let mine = f.records[id]
                 if f.key == winner.key {
                     if mine?.digest256 != desired {
-                        push(.overwrite(folder: f.key, id: id, from: winner.key, archived: patch), protected: protectedKeys.contains(f.key))
+                        winnerRewrite = (.overwrite(folder: f.key, id: id, from: winner.key, patch: patch),
+                                         protectedKeys.contains(f.key))
                     }
                     continue
                 }
@@ -235,16 +268,17 @@ public enum SyncPlanner {
                 }
                 if held[f.key]?.contains(id) == true { continue }
                 if mine == nil {
-                    actions.append(.create(folder: f.key, id: id, from: winner.key, archived: patch))
+                    actions.append(.create(folder: f.key, id: id, from: winner.key, patch: patch))
                 } else if mine?.digest256 != desired {
-                    push(.overwrite(folder: f.key, id: id, from: winner.key, archived: patch), protected: protectedKeys.contains(f.key))
+                    push(.overwrite(folder: f.key, id: id, from: winner.key, patch: patch), protected: protectedKeys.contains(f.key))
                 }
             }
+            if let winnerRewrite { push(winnerRewrite.action, protected: winnerRewrite.protected) }
         }
 
         actions += hints(folders, byKey, after: actions, protectedKeys)
 
         return SyncPlan(abort: nil, actions: actions, deferred: deferred, tombstones: tombstones,
-                        held: held, notes: notes, archived: archived, acknowledged: acknowledged)
+                        held: held, notes: notes, archived: archived)
     }
 }

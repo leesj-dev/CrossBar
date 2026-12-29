@@ -1,15 +1,16 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class MeterSeverityTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
-    private func percentData(used: Double, limit: Double? = 100) -> WidgetData {
-        WidgetData(title: "Session", kind: .percent, used: used, limit: limit)
+    private func percentData(used: Double, limit: Double? = 100) -> MetricReading {
+        MetricReading(title: "Session", kind: .percent, used: used, limit: limit)
     }
 
     func testTheBandsUseRoundedPercentagesLeft() {
-        let cases: [(used: Double, severity: WidgetData.MeterSeverity)] = [
+        let cases: [(used: Double, severity: MetricReading.MeterSeverity)] = [
             (69.4, .normal), (69.6, .warning), (70, .warning),
             (89.4, .warning), (89.6, .critical), (90, .critical)
         ]
@@ -20,11 +21,11 @@ final class MeterSeverityTests: XCTestCase {
     }
 
     func testNonPercentKindsBandOnTheirShareOfTheLimit() {
-        let dollars = WidgetData(title: "Credits", kind: .dollars, used: 45, limit: 50)
+        let dollars = MetricReading(title: "Credits", kind: .dollars, used: 45, limit: 50)
         XCTAssertEqual(dollars.severity, .critical)
 
-        XCTAssertEqual(WidgetData(title: "Requests", kind: .count, used: 375, limit: 500).severity, .warning)
-        XCTAssertEqual(WidgetData(title: "Requests", kind: .count, used: 240, limit: 500).severity, .normal)
+        XCTAssertEqual(MetricReading(title: "Requests", kind: .count, used: 375, limit: 500).severity, .warning)
+        XCTAssertEqual(MetricReading(title: "Requests", kind: .count, used: 240, limit: 500).severity, .normal)
     }
 
     func testUnboundedZeroLimitAndUnreportedMetricsStayNormal() {

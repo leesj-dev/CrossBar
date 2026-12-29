@@ -1,5 +1,6 @@
 import CrossBarSeats
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -10,11 +11,11 @@ final class SignInLinksTests: XCTestCase {
     func testLinksClaudeAndChatGPTAccountsToTheirPublishedKeys() async {
         let defaults = isolatedDefaults()
         let vault = InMemoryCredentialVault()
-        let store = AccountStore(defaults: defaults, vault: vault)
-        let claude = store.add(kind: .claude, label: "a@example.com", credential: .oauth(.init(accessToken: "k")))
-        let codex = store.add(kind: .codex, label: "b@example.com", credential: .oauth(.init(accessToken: "k")))
-        let unread = store.add(kind: .claude, label: "c@example.com", credential: .oauth(.init(accessToken: "k")))
-        store.add(kind: .zai, label: "Z", credential: .apiKey("key"))
+        let store = AccountStore.forTesting(defaults: defaults, vault: vault)
+        let claude = await store.added(kind: .claude, label: "a@example.com", credential: .oauth(.init(accessToken: "k")))
+        let codex = await store.added(kind: .codex, label: "b@example.com", credential: .oauth(.init(accessToken: "k")))
+        let unread = await store.added(kind: .claude, label: "c@example.com", credential: .oauth(.init(accessToken: "k")))
+        await store.added(kind: .zai, label: "Z", credential: .apiKey("key"))
         await AccountKeyStore(defaults: defaults).update(
             store.accounts, vault: vault,
             identities: [claude.cardID: "acct-a/org-a", codex.cardID: "acc-b/b@example.com"])

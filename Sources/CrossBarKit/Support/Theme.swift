@@ -1,10 +1,11 @@
 import AppKit
+import CrossBarAccounts
 import SwiftUI
 
 enum Theme {
     static let iconGray = AnyShapeStyle(.secondary)
 
-    static func severityColor(_ severity: WidgetData.MeterSeverity) -> Color {
+    static func severityColor(_ severity: MetricReading.MeterSeverity) -> Color {
         switch severity {
         case .normal: Color(nsColor: .systemBlue)
         case .warning: Color(nsColor: .systemOrange)
@@ -13,7 +14,7 @@ enum Theme {
     }
 
     /// The severity colors darkened enough to read as small text on a light panel.
-    static func severityTextColor(_ severity: WidgetData.MeterSeverity) -> Color {
+    static func severityTextColor(_ severity: MetricReading.MeterSeverity) -> Color {
         switch severity {
         case .normal: severityColor(.normal)
         case .warning: adaptive(light: NSColor(red: 0.7, green: 0.37, blue: 0, alpha: 1), dark: .systemOrange)

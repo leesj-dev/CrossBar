@@ -2,13 +2,13 @@ import CryptoKit
 import Foundation
 
 /// Inline 32-byte SHA-256 digest stored without heap allocation.
-public struct Digest256: Equatable, Hashable, Sendable {
-    public var a: UInt64
-    public var b: UInt64
-    public var c: UInt64
-    public var d: UInt64
+struct Digest256: Equatable, Hashable, Sendable {
+    var a: UInt64
+    var b: UInt64
+    var c: UInt64
+    var d: UInt64
 
-    public init(_ data: Data) {
+    init(_ data: Data) {
         assert(data.count == 32)
         (a, b, c, d) = data.withUnsafeBytes { raw in
             (raw.loadUnaligned(fromByteOffset: 0, as: UInt64.self),
@@ -18,7 +18,7 @@ public struct Digest256: Equatable, Hashable, Sendable {
         }
     }
 
-    public static func of(_ bytes: Data) -> Digest256 {
+    static func of(_ bytes: Data) -> Digest256 {
         let hash = SHA256.hash(data: bytes)
         return hash.withUnsafeBytes { raw in
             Digest256(
@@ -34,57 +34,43 @@ public struct Digest256: Equatable, Hashable, Sendable {
         self.a = a; self.b = b; self.c = c; self.d = d
     }
 
-    public var data: Data {
+    var data: Data {
         var copy = self
         return withUnsafeBytes(of: &copy) { Data($0) }
     }
 }
 
-public struct SessionRecord: Equatable, Sendable {
-    public var id: String
+struct SessionRecord: Equatable, Sendable {
+    var id: String
     /// Stored as a path string rather than `URL` to avoid retaining `NSURL` + `_FileCache` per record.
-    public var path: String
-    public var file: URL {
+    var path: String
+    var file: URL {
         get { URL(fileURLWithPath: path) }
         set { path = newValue.path }
     }
     /// Inline SHA-256 of the file's bytes, so copies are compared without heap-allocating `Data` per record.
-    public var digest256: Digest256
-    public var digest: Data {
+    var digest256: Digest256
+    var digest: Data {
         get { digest256.data }
         set { digest256 = Digest256(newValue) }
     }
     /// The bytes, only for a record built in memory; a scanned record reads its file when the bytes are needed.
-    public var contents: Data?
-    public var size: Int
-    public var mtimeMs: Double
-    public var lastActivityAt: Double
-    public var isArchived: Bool
+    var contents: Data?
+    /// The file as the scan found it.
+    var signature: SessionScanCache.Signature
+    var mtimeMs: Double
+    var lastActivityAt: Double
+    var isArchived: Bool
     /// When the record says the session waits for the user: the time (ms) an acknowledgement has to reach
     /// to cover it. Nil when it asks for nothing.
-    public var waitingSince: Double?
+    var waitingSince: Double?
 
-    public init(id: String, file: URL, bytes: Data, size: Int, mtimeMs: Double, lastActivityAt: Double, isArchived: Bool,
-                waitingSince: Double? = nil) {
-        self.init(id: id, path: file.path, digest256: .of(bytes), contents: bytes, size: size,
-                  mtimeMs: mtimeMs, lastActivityAt: lastActivityAt, isArchived: isArchived, waitingSince: waitingSince)
-    }
-
-    init(id: String, path: String, digest256: Digest256, contents: Data?, size: Int, mtimeMs: Double,
-         lastActivityAt: Double, isArchived: Bool, waitingSince: Double? = nil) {
-        self.waitingSince = waitingSince
-        self.id = id; self.path = path; self.digest256 = digest256; self.contents = contents; self.size = size
-        self.mtimeMs = mtimeMs; self.lastActivityAt = lastActivityAt; self.isArchived = isArchived
-    }
-
-    public static func digest(of bytes: Data) -> Data { Data(SHA256.hash(data: bytes)) }
-
-    public struct ChangedSinceScan: Error, CustomStringConvertible {
-        public var description: String { "changed-since-scan" }
+    struct ChangedSinceScan: Error, CustomStringConvertible {
+        var description: String { "changed-since-scan" }
     }
 
     /// The bytes the scan saw. Throws `ChangedSinceScan` when the file no longer holds them.
-    public func loadBytes() throws -> Data {
+    func loadBytes() throws -> Data {
         if let contents { return contents }
         let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
         guard Digest256.of(bytes) == digest256 else { throw ChangedSinceScan() }
@@ -94,8 +80,9 @@ public struct SessionRecord: Equatable, Sendable {
 
 /// What the last scan read from each record file, keyed by path, so a file whose metadata has not changed
 /// is not read and parsed again. A rewrite changes the inode or the change time, so it is always read.
-public struct SessionScanCache: Sendable {
-    struct Signature: Equatable {
+struct SessionScanCache: Sendable {
+    /// What a file's metadata says about it: two that are equal mean the file has not changed.
+    struct Signature: Equatable, Sendable {
         var dev: Int32, ino: UInt64, size: Int64, nlink: UInt16, mode: UInt16
         var mtime: Int, mtimeNs: Int, ctime: Int, ctimeNs: Int
 
@@ -112,67 +99,44 @@ public struct SessionScanCache: Sendable {
     /// Files the scan that filled this cache had to read.
     var parsed = 0
 
-    public init() {}
-
-    public var count: Int { entries.count }
+    var count: Int { entries.count }
 }
 
-public struct ArchiveHint: Equatable, Sendable {
-    public var exists: Bool
-    public var known: Bool
-    public var ids: [String]
-
-    public init(exists: Bool, known: Bool, ids: [String]) {
-        self.exists = exists; self.known = known; self.ids = ids
-    }
+struct ArchiveHint: Equatable, Sendable {
+    var exists: Bool
+    var known: Bool
+    var ids: [String]
 }
 
-public struct SessionFolder: Equatable, Sendable {
-    public var key: String
-    public var account: String
-    public var org: String
-    public var dir: URL
-    public var records: [String: SessionRecord]
-    public var invalid: [String: String]
-    public var hint: ArchiveHint
-
-    public init(key: String, account: String, org: String, dir: URL,
-                records: [String: SessionRecord], invalid: [String: String], hint: ArchiveHint) {
-        self.key = key; self.account = account; self.org = org; self.dir = dir
-        self.records = records; self.invalid = invalid; self.hint = hint
-    }
+struct SessionFolder: Equatable, Sendable {
+    var key: String
+    var account: String
+    var org: String
+    var dir: URL
+    var records: [String: SessionRecord]
+    var invalid: [String: String]
+    var hint: ArchiveHint
+    /// Whether it belongs to the data folder of Claude Desktop signed in with an API key.
+    var usesAPIKey = false
 }
 
-public struct SessionScan: Sendable {
-    public var folders: [SessionFolder]
-    public var fileCount: Int
-    public var validCount: Int
+struct SessionScan: Sendable {
+    var folders: [SessionFolder]
+    var fileCount: Int
+    var validCount: Int
     /// Record files read and parsed by this scan, as opposed to taken from the cache.
-    public var parsedCount: Int
-
-    public init(folders: [SessionFolder], fileCount: Int, validCount: Int, parsedCount: Int = 0) {
-        self.folders = folders; self.fileCount = fileCount; self.validCount = validCount; self.parsedCount = parsedCount
-    }
+    var parsedCount: Int = 0
 }
 
-public enum SessionScanner {
+enum SessionScanner {
     /// Claude Desktop skips record files above this size, so a larger one is not worth mirroring.
-    public static let maxRecordBytes = 10 * 1024 * 1024
-    public static let hintFile = "archived-sessions.idx"
+    static let maxRecordBytes = 10 * 1024 * 1024
+    static let hintFile = "archived-sessions.idx"
 
-    private static let uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    // The patterns are constants, so they can only fail while they are being written.
+    static let uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    // The pattern is constant, so it can only fail while they are being written.
     // swiftlint:disable:next force_try
     private static let uuidName = try! NSRegularExpression(pattern: "^\(uuid)$", options: .caseInsensitive)
-    // swiftlint:disable:next force_try
-    static let recordName = try! NSRegularExpression(pattern: "^(local_\(uuid))\\.json$", options: .caseInsensitive)
-
-    static func firstGroup(_ re: NSRegularExpression, _ s: String) -> String? {
-        let range = NSRange(s.startIndex..., in: s)
-        guard let m = re.firstMatch(in: s, range: range), let r = Range(m.range(at: 1), in: s) else { return nil }
-        return String(s[r])
-    }
-
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
         re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
     }
@@ -214,13 +178,13 @@ public enum SessionScanner {
         }.sorted()
     }
 
-    private enum Outcome {
+    enum Outcome {
         case record(SessionRecord)
         case invalid(String)
         case gone
     }
 
-    /// The `local_<uuid>` part of a record file name, as the `recordName` pattern would find it. A pass looks at
+    /// The `local_<uuid>` part of a record file name, as the regular expression would find it. A pass looks at
     /// every name in every folder, and this runs far faster than the regular expression.
     static func recordID(_ name: String) -> String? {
         let utf8 = name.utf8
@@ -313,7 +277,7 @@ public enum SessionScanner {
         }
     }
 
-    private static func parseRecord(path: String, id: String, st: stat) -> Outcome {
+    static func parseRecord(path: String, id: String, st: stat) -> Outcome {
         let bytes: Data
         do {
             bytes = try Data(contentsOf: URL(fileURLWithPath: path))
@@ -335,7 +299,7 @@ public enum SessionScanner {
         guard raw.sessionId == id else { return .invalid("id-mismatch") }
         let ts = st.st_mtimespec
         return .record(SessionRecord(
-            id: id, path: path, digest256: .of(bytes), contents: nil, size: bytes.count,
+            id: id, path: path, digest256: .of(bytes), contents: nil, signature: SessionScanCache.Signature(st),
             mtimeMs: Double(ts.tv_sec) * 1000 + Double(ts.tv_nsec) / 1_000_000,
             lastActivityAt: raw.lastActivityAt ?? 0,
             isArchived: raw.isArchived ?? false,
@@ -345,7 +309,7 @@ public enum SessionScanner {
 
     private static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
 
-    private static func readHint(_ dir: URL) -> ArchiveHint {
+    static func readHint(_ dir: URL) -> ArchiveHint {
         let file = dir.appendingPathComponent(hintFile)
         guard let st = lstat(file).stat else { return ArchiveHint(exists: false, known: false, ids: []) }
         let unknown = ArchiveHint(exists: true, known: false, ids: [])
@@ -353,20 +317,23 @@ public enum SessionScanner {
               let data = try? Data(contentsOf: file),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               (object["v"] as? NSNumber).map({ !isBool($0) && $0.intValue == 1 && $0.doubleValue == 1 }) == true,
+              // Rewriting the file would lose anything else in it.
+              Set(object.keys) == ["v", "archived"],
               let ids = object["archived"] as? [Any] else { return unknown }
         let strings = ids.compactMap { $0 as? String }
         guard strings.count == ids.count else { return unknown }
         return ArchiveHint(exists: true, known: true, ids: strings)
     }
 
-    public static func scan(root: URL, maxBytes: Int = maxRecordBytes) throws -> SessionScan {
+    static func scan(root: URL, maxBytes: Int = maxRecordBytes) throws -> SessionScan {
         var cache = SessionScanCache()
         return try scan(root: root, maxBytes: maxBytes, cache: &cache)
     }
 
     /// Reads only the record files that changed since the scan that filled `cache`, and refills it.
-    public static func scan(root: URL, keyPrefix: String = "", maxBytes: Int = maxRecordBytes,
-                            cache: inout SessionScanCache) throws -> SessionScan {
+    static func scan(root: URL, usesAPIKey: Bool = false, maxBytes: Int = maxRecordBytes,
+                     cache: inout SessionScanCache) throws -> SessionScan {
+        let keyPrefix = usesAPIKey ? SessionSyncPaths.apiKeyPrefix : ""
         var next = SessionScanCache()
         defer { cache = next }
         var folders: [SessionFolder] = []
@@ -390,7 +357,7 @@ public enum SessionScanner {
                     }
                 }
                 folders.append(SessionFolder(key: "\(keyPrefix)\(account)/\(org)", account: account, org: org, dir: dir,
-                                             records: records, invalid: invalid, hint: readHint(dir)))
+                                             records: records, invalid: invalid, hint: readHint(dir), usesAPIKey: usesAPIKey))
             }
         }
         return SessionScan(folders: folders, fileCount: fileCount, validCount: validCount, parsedCount: next.parsed)

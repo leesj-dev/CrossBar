@@ -76,6 +76,61 @@ final class AntigravitySeatTests: XCTestCase {
 
     // MARK: Whose sign-in it is
 
+    func test_noPermissionToQuitAntigravity() async throws {
+        try await signInBoth()
+        desktop = FakeApp(running: true)
+        do {
+            try await seat().beginSignIn(keyA, ending: .none)
+            XCTFail("Unexpected sign-in")
+        } catch let error as SessionsRunning {
+            XCTAssertEqual(error.plan.account, keyA)
+        }
+        XCTAssertTrue(desktop.quits.isEmpty)
+        XCTAssertEqual(try item.read(), valueB)
+    }
+
+    func test_undoPartialQuitDoesNotReopen() async throws {
+        try await signInBoth()
+        desktop = FakeApp(running: true)
+        let (item, desktop) = (item!, desktop!)
+        desktop.onOpen {
+            try? item.delete()
+            desktop.startCopy()
+            desktop.onQuit { desktop.stayOpen() }
+        }
+        let failure = await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)))
+        XCTAssertEqual(failure?.leftChanged, true)
+        XCTAssertEqual(desktop.quits, [500, 601, 999])
+        XCTAssertEqual(desktop.opened.count, 1)
+    }
+
+    func test_undoServerTimeoutDoesNotReopen() async throws {
+        try await signInBoth()
+        desktop = FakeApp(running: true)
+        let (item, processes) = (item!, processes!)
+        desktop.onOpen {
+            try? item.delete()
+            processes.makeUnreadable()
+        }
+        let failure = await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)))
+        XCTAssertEqual(failure?.leftChanged, true)
+        XCTAssertEqual(desktop.opened.count, 1)
+    }
+
+    func test_failedRestoreAfterOpeningLeavesAntigravityClosed() async throws {
+        signIn(valueA)
+        try writeScope("uaaaa")
+        try await seat().capture()
+        signIn(valueB)
+        try writeScope("ubbbb", secondsAgo: 120)
+        desktop = FakeApp(running: true)
+        let scope = paths.scope
+        desktop.onOpen { try? write(Data("ubbbb".utf8), to: scope) }
+        let failure = await assertRefused(try await seat(item: FaultyItem(item, [nil, .refuses])).change(to: keyA, ending: .upTo(0)))
+        XCTAssertEqual(failure?.leftChanged, true)
+        XCTAssertEqual(desktop.opened.count, 1)
+    }
+
     func test_aValueThatNamesItsAccountIsKnown() async throws {
         signIn(valueA)
         let state = await seat().inspect()
@@ -102,8 +157,8 @@ final class AntigravitySeatTests: XCTestCase {
         XCTAssertTrue(state.problem?.contains("Antigravity's account couldn't be determined") == true)
         await assertRefused(try await seat().capture(), "Antigravity's account couldn't be determined")
         XCTAssertEqual(Set(store.notes(.antigravity).keys), [keyA])
-        await assertRefused(try await seat().change(to: keyA), "Antigravity's account couldn't be determined")
-        await assertRefused(try await seat().beginSignIn(keyA), "Antigravity's account couldn't be determined")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "Antigravity's account couldn't be determined")
+        await assertRefused(try await seat().beginSignIn(keyA, ending: .none), "Antigravity's account couldn't be determined")
         XCTAssertEqual(try item.read(), unnamed)
         XCTAssertTrue(desktop.quits.isEmpty)
     }
@@ -244,7 +299,7 @@ final class AntigravitySeatTests: XCTestCase {
         let (item, renewed) = (item!, login("b@example.com", refresh: "rb", access: "2"))
         desktop.onQuit { item.set(renewed, at: Date()) }
 
-        let state = try await seat().change(to: keyA)
+        let state = try await seat().change(to: keyA, ending: .upTo(0))
 
         XCTAssertEqual(state.current, [keyA])
         XCTAssertEqual(state.ready, [keyA, keyB])
@@ -253,10 +308,10 @@ final class AntigravitySeatTests: XCTestCase {
         XCTAssertEqual(desktop.opened, [appBundle])
 
         // The app puts B back as it quits, so the account CrossBar was asked to replace is gone.
-        await assertRefused(try await seat().change(to: keyB), "changed in the meantime")
+        await assertRefused(try await seat().change(to: keyB, ending: .upTo(0)), "changed in the meantime")
         signIn(valueA)
         desktop.onQuit {}
-        _ = try await seat().change(to: keyB)
+        _ = try await seat().change(to: keyB, ending: .upTo(0))
         XCTAssertEqual(try item.read(), renewed)
     }
 
@@ -269,7 +324,7 @@ final class AntigravitySeatTests: XCTestCase {
         XCTAssertNil(signedOut.problem)
         XCTAssertEqual(signedOut.presence, .inUse)
 
-        _ = try await seat().change(to: keyA)
+        _ = try await seat().change(to: keyA, ending: .none)
         XCTAssertEqual(try item.read(), valueA)
     }
 
@@ -278,7 +333,7 @@ final class AntigravitySeatTests: XCTestCase {
         try await seat().capture()
         try item.delete()
 
-        await assertRefused(try await seat(item: RenamedItem(wrapped: item)).change(to: keyA), "sign-in couldn't be found")
+        await assertRefused(try await seat(item: RenamedItem(wrapped: item)).change(to: keyA, ending: .none), "sign-in couldn't be found")
         XCTAssertNil(try item.read())
     }
 
@@ -288,22 +343,22 @@ final class AntigravitySeatTests: XCTestCase {
         processes.set([.fake(20, agy)])
         let plan = await seat().plan(keyA)
         XCTAssertEqual(plan.refusal, "The Antigravity CLI (agy) is running. Quit it, then try again.")
-        await assertRefused(try await seat().change(to: keyA), "(agy)")
-        await assertRefused(try await seat().beginSignIn(keyA), "(agy)")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "(agy)")
+        await assertRefused(try await seat().beginSignIn(keyA, ending: .none), "(agy)")
 
         processes.set([.fake(21, "/Applications/Antigravity IDE.app/Contents/MacOS/Electron")])
-        await assertRefused(try await seat().change(to: keyA), "editor")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "editor")
         processes.set([.fake(22, "/opt/x/language_server_macos_arm", ["--app_data_dir", "antigravity-ide"])])
-        await assertRefused(try await seat().change(to: keyA), "editor")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "editor")
         processes.makeUnreadable()
-        await assertRefused(try await seat().change(to: keyA), "couldn't read the list")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "couldn't read the list")
         XCTAssertEqual(try item.read(), valueB)
 
         processes.set([
             .fake(30, "/Applications/CrossBar.app/Contents/MacOS/CrossBar"), .fake(31, agy, ["usage", "--json"], parent: 30),
             .fake(32, agy, ["usage", "--json"], parent: getpid())
         ])
-        _ = try await seat().change(to: keyA)
+        _ = try await seat().change(to: keyA, ending: .none)
         XCTAssertEqual(try item.read(), valueA)
     }
 
@@ -313,7 +368,7 @@ final class AntigravitySeatTests: XCTestCase {
         let processes = processes!
         desktop.onQuit { processes.set([.fake(20, "/usr/local/bin/agy")]) }
 
-        await assertRefused(try await seat().change(to: keyA), "(agy)")
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "(agy)")
         XCTAssertEqual(try item.read(), valueB)
         XCTAssertEqual(desktop.opened.count, 1)
     }
@@ -323,7 +378,7 @@ final class AntigravitySeatTests: XCTestCase {
         desktop = FakeApp(running: true)
         processes.set([.fake(20, "\(appBundle.path)/Contents/Resources/bin/language_server")])
 
-        await assertRefused(try await seat().change(to: keyA), "still running in the background")
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "still running in the background")
         XCTAssertEqual(try item.read(), valueB)
         XCTAssertEqual(desktop.opened.count, 1)
     }
@@ -334,7 +389,7 @@ final class AntigravitySeatTests: XCTestCase {
         try FileManager.default.removeItem(at: flag)
         let plan = await seat().plan(keyA)
         XCTAssertEqual(plan.refusal, "Antigravity has changed since this sign-in was saved. Sign in again.")
-        await assertRefused(try await seat().change(to: keyA), "has changed since this sign-in")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "has changed since this sign-in")
 
         try write(Data(), to: flag)
         // MCP servers' tokens and lock files are not a sign-in to Antigravity.
@@ -343,25 +398,28 @@ final class AntigravitySeatTests: XCTestCase {
         XCTAssertNil(same.refusal)
 
         try write(Data("x".utf8), to: paths.gemini.appendingPathComponent("antigravity-cli/antigravity-oauth-token-unified"))
-        await assertRefused(try await seat().change(to: keyA), "has changed since this sign-in")
+        await assertRefused(try await seat().change(to: keyA, ending: .none), "has changed since this sign-in")
         XCTAssertEqual(try item.read(), valueB)
     }
 
     func test_aWriteThatDoesNotReadBackIsUndone() async throws {
         try await signInBoth()
         let error = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(Data("x".utf8))])).change(to: keyA), "Antigravity's Keychain item couldn't be updated.")
+            try await seat(item: FaultyItem(item, [.stores(Data("x".utf8))])).change(to: keyA, ending: .upTo(0)),
+            "Antigravity's Keychain item couldn't be updated.")
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(try item.read(), valueB)
 
+        desktop = FakeApp(running: true)
         let stuck = await assertRefused(
-            try await seat(item: FaultyItem(item, [.stores(Data("x".utf8)), .refuses])).change(to: keyA), "couldn't be restored")
+            try await seat(item: FaultyItem(item, [.stores(Data("x".utf8)), .refuses])).change(to: keyA, ending: .upTo(0)), "couldn't be restored")
         XCTAssertEqual(stuck?.leftChanged, true)
+        XCTAssertTrue(desktop.opened.isEmpty)
     }
 
     func test_aSignInThatCannotBeSavedIsNeverReplaced() async throws {
         try await signInBoth()
-        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).change(to: keyA), "couldn't be saved")
+        await assertRefused(try await seat(store: RefusingStore(wrapped: store)).change(to: keyA, ending: .none), "couldn't be saved")
         XCTAssertEqual(try item.read(), valueB)
     }
 
@@ -375,7 +433,7 @@ final class AntigravitySeatTests: XCTestCase {
         let scope = paths.scope
         desktop.onOpen { try? write(Data("ubbbb".utf8), to: scope) }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "is for a different account")
+        let error = await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "is for a different account")
 
         XCTAssertEqual(error?.leftChanged, false)
         XCTAssertEqual(try item.read(), valueB)
@@ -396,7 +454,8 @@ final class AntigravitySeatTests: XCTestCase {
             try? write(Data("ubbbb".utf8), to: scope)
         }
 
-        let error = await assertRefused(try await seat().change(to: keyA), "The previous sign-in couldn't be restored. Sign in to Antigravity again.")
+        let error = await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)),
+                                        "The previous sign-in couldn't be restored. Sign in to Antigravity again.")
 
         XCTAssertEqual(error?.leftChanged, true)
         XCTAssertEqual(error?.cause, "The saved sign-in is for a different account. Sign in again.")
@@ -408,7 +467,7 @@ final class AntigravitySeatTests: XCTestCase {
         let (item, valueA) = (item!, valueA)
         desktop.onOpen { if (try? item.read()) == valueA { try? item.delete() } }
 
-        await assertRefused(try await seat().change(to: keyA), "didn't accept")
+        await assertRefused(try await seat().change(to: keyA, ending: .upTo(0)), "didn't accept")
         XCTAssertEqual(try item.read(), valueB)
     }
 
@@ -439,7 +498,7 @@ final class AntigravitySeatTests: XCTestCase {
             running.stayOpen()
             try? write(Data("ubbbb".utf8), to: scope)
         }
-        await assertRefused(try await home.controller(seat()).change(.antigravity, to: keyA), "couldn't be restored")
+        await assertRefused(try await home.controller(seat()).change(.antigravity, to: keyA, ending: .upTo(0)), "couldn't be restored")
         XCTAssertEqual(try home.journal.entry(.antigravity)?.phase, .notPutBack)
 
         var problems = await home.controller(seat()).capture()
@@ -473,7 +532,7 @@ final class AntigravitySeatTests: XCTestCase {
         signIn(valueA)
         desktop = FakeApp(running: [AppInstance(pid: 9, bundle: appBundle)])
 
-        try await seat().beginSignIn(keyB)
+        try await seat().beginSignIn(keyB, ending: .upTo(0))
 
         XCTAssertNil(try item.read())
         XCTAssertEqual(store.load(.antigravity, keyA)?.payload, valueA)

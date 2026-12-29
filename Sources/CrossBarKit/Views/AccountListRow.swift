@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import SwiftUI
 
 /// The mark at the end of every row in the Accounts tab. One width, whatever the symbol, so the account names
@@ -14,7 +15,7 @@ struct AccountRowChevron: View {
 }
 
 struct AccountListRow<Grip: View>: View {
-    let provider: Provider
+    let card: AccountCard
     /// Why the account needs the user. Its page says it in full and offers to sign in again.
     var problem: String?
     @ViewBuilder var grip: Grip
@@ -27,8 +28,8 @@ struct AccountListRow<Grip: View>: View {
             grip
 
             HStack(spacing: Theme.Spacing.m) {
-                ProviderIcon(id: provider.icon, side: 18)
-                Text(provider.displayName)
+                ProviderIcon(id: card.icon, side: 18)
+                Text(card.displayName)
                     .foregroundStyle(.primary)
                     .layoutPriority(1)
                 if let problem {
@@ -39,14 +40,14 @@ struct AccountListRow<Grip: View>: View {
                         .accessibilityLabel(problem)
                 }
                 Group {
-                    if let renaming, let edit = renaming.edit, edit.providerID == provider.id {
+                    if let renaming, let edit = renaming.edit, edit.cardID == card.id {
                         InlineRenameField(renaming: renaming, edit: edit)
                             .multilineTextAlignment(.trailing)
-                    } else if let accountLabel = provider.labelBesideName {
+                    } else if let accountLabel = card.labelBesideName {
                         Text(accountLabel)
                             .foregroundStyle(.secondary)
-                            .truncationMode(provider.isNamedByEmail ? .middle : .tail)
-                            .concealingAccountName(of: provider)
+                            .truncationMode(card.isNamedByEmail ? .middle : .tail)
+                            .concealingAccountName(of: card)
                     } else {
                         Color.clear.frame(height: 0)
                     }
@@ -67,7 +68,7 @@ struct AccountListRow<Grip: View>: View {
             .buttonStyle(.plain)
             // As close to the name as the menu's chevron is in the card above.
             .padding(.leading, Theme.Spacing.xs - Theme.Spacing.s)
-            .accessibilityLabel("Open \(provider.fullName)")
+            .accessibilityLabel("Open \(card.fullName)")
         }
         .padding(.horizontal, DashboardGrid.cardPadding)
         .padding(.vertical, PanelMetrics.controlRowPadding)

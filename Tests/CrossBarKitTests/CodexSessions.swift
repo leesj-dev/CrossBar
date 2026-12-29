@@ -1,6 +1,7 @@
 import CrossBarSessions
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// Codex sessions in a temporary folder.

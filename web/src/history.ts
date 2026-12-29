@@ -4,7 +4,8 @@
 import type { LimitHistorySlot, LimitHistoryWindow } from "./api.js";
 import { viewPercent, type LimitView } from "./limits.js";
 import {
-  bucketRange,
+  clockRange,
+  dayLabel,
   formatMetric,
   metricValue,
   niceAxis,
@@ -53,13 +54,9 @@ export function historyAxis(
   return niceAxis(max, metric === "tokens" ? 1_000_000 : 1);
 }
 
-function day(start: string): string {
-  return bucketRange(start, undefined, "day");
-}
-
 /** "Dec 22, 12:00 – 24:00" */
 export function slotLabel(slot: LimitHistorySlot): string {
-  return `${day(slot.start)}, ${bucketRange(slot.start, slot.end, "hour")}`;
+  return `${dayLabel(slot.start)}, ${clockRange(slot.start, slot.end)}`;
 }
 
 /** Five labels under the chart: dates for weekly windows, else clock times. */
@@ -67,7 +64,7 @@ export function historyXLabels(slots: LimitHistorySlot[], weekly: boolean): stri
   if (slots.length === 0) return [];
   return [0, 1, 2, 3, 4].map((i) => {
     const start = slots[Math.round((i * (slots.length - 1)) / 4)]!.start;
-    return weekly ? day(start) : start.slice(11, 16);
+    return weekly ? dayLabel(start) : start.slice(11, 16);
   });
 }
 
@@ -89,12 +86,12 @@ export function resetMarks(slots: LimitHistorySlot[], windows: LimitHistoryWindo
  */
 export function windowLabel(windows: LimitHistoryWindow[], index: number, weekly: boolean): string {
   const window = windows[index]!;
-  if (window.start === undefined || window.resets_at === undefined) return day(window.read_at);
+  if (window.start === undefined || window.resets_at === undefined) return dayLabel(window.read_at);
   const next = windows[index + 1]?.start;
   const end =
     next !== undefined && Date.parse(next) < Date.parse(window.resets_at) ? next : window.resets_at;
-  if (weekly) return `${day(window.start)} – ${day(end)}`;
-  return `${day(window.start)}, ${bucketRange(window.start, end, "hour")}`;
+  if (weekly) return `${dayLabel(window.start)} – ${dayLabel(end)}`;
+  return `${dayLabel(window.start)}, ${clockRange(window.start, end)}`;
 }
 
 /** Estimated cost of 1% of the limit in a window. */

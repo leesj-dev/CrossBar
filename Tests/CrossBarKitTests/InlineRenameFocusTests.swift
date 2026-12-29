@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -46,7 +47,7 @@ final class InlineRenameFocusTests: QuietWindowTestCase {
     ) async throws {
         try await Task.sleep(for: .milliseconds(500))
         let renaming = hosted.container.renaming
-        XCTAssertEqual(renaming.edit?.providerID, hosted.accounts[name], "no rename opened", line: line)
+        XCTAssertEqual(renaming.edit?.cardID, hosted.accounts[name], "no rename opened", line: line)
         XCTAssertTrue(hosted.panel.isKeyWindow, "the panel isn't key, so keystrokes go elsewhere", line: line)
         let editor = try XCTUnwrap(hosted.panel.firstResponder as? NSTextView, "the rename field doesn't have focus", line: line)
         XCTAssertEqual(editor.string, name, line: line)
@@ -62,11 +63,11 @@ final class InlineRenameFocusTests: QuietWindowTestCase {
     private func host(accountsTitle: String? = nil) async throws -> Hosted {
         try QuietTestProcess.requireFocus()
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let store = AccountStore.forTesting(defaults: defaults)
         let container = AppContainer.forTesting(accounts: store, defaults: defaults)
         var accounts: [String: String] = [:]
         for label in ["Personal", "Work"] {
-            accounts[label] = store.add(kind: .claude, label: label, credential: .oauth(.init(accessToken: "key"))).cardID
+            accounts[label] = await store.added(kind: .claude, label: label, credential: .oauth(.init(accessToken: "key"))).cardID
         }
         for _ in 0..<200 where container.layout.displayGroups.count < accounts.count {
             try await Task.sleep(for: .milliseconds(5))
@@ -81,7 +82,7 @@ final class InlineRenameFocusTests: QuietWindowTestCase {
                 .environment(container)
                 .environment(container.layout)
                 .environment(container.popover)
-                .environment(container.dataStore)
+                .environment(container.limitsStore)
                 .environment(container.renaming)
                 .environment(\.colorScheme, .light)
         ))

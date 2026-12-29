@@ -82,6 +82,7 @@ export class PageStore {
 
   #appsRequest = 0;
   #shownApps = 0;
+  #failedApps = 0;
 
   #changeId: string | null = null;
   /** Since when reading the change fails. */
@@ -189,9 +190,11 @@ export class PageStore {
       if (at < this.#shownApps) return;
       this.#shownApps = at;
       this.apps = apps;
-      this.#appsError = null;
+      if (at > this.#failedApps) this.#appsError = null;
     } catch (error) {
-      if (at >= this.#shownApps) this.#appsError = error as ApiError;
+      if (at < this.#shownApps || at < this.#failedApps) return;
+      this.#failedApps = at;
+      this.#appsError = error as ApiError;
     }
   }
 
@@ -313,9 +316,9 @@ export class PageStore {
       this.#changeId = null;
       this.changing = null;
       this.question = {
-        title: title!,
-        message: message!,
-        confirm: confirm!,
+        title,
+        message,
+        confirm,
         request: { mac, app, account_id, confirmed_sessions: sessions },
       };
       return this.loadApps();

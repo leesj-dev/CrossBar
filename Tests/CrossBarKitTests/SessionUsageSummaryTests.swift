@@ -1,6 +1,7 @@
 import CrossBarSessions
 import CrossBarUsage
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 final class SessionUsageSummaryTests: XCTestCase {
@@ -31,7 +32,7 @@ final class SessionUsageSummaryTests: XCTestCase {
     }
 
     func test_keyMatchesTheCollectorsSessionKeys() {
-        let session = SessionSummary(id: "x", tool: .codex, sessionID: "ABC", title: "t", projectPath: nil, lastActivity: Date(), isRunning: false)
+        let session = SessionSummary(tool: .codex, sessionID: "ABC", title: "t", projectPath: nil, lastActivity: Date(), isRunning: false)
         XCTAssertEqual(SessionUsageSummary.key(for: session), "codex:abc")
     }
     func test_childIDsReadsTheSubagentsTheParentRecorded() throws {
@@ -72,6 +73,31 @@ final class SessionUsageSummaryTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func test_anAntigravityRowShowsUsageOnceItsChildrenAreRead() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let directory = home.appendingPathComponent("antigravity/brain/parent/.system_generated/subagents", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: directory.appendingPathComponent("child.json"))
+        let history = UsageHistoryStore(collector: ParentAndChildCollector())
+        await history.refresh()
+        func session(_ tool: SessionTool, _ id: String) -> SessionSummary {
+            SessionSummary(tool: tool, sessionID: id, title: "t", projectPath: nil, lastActivity: Date(), isRunning: false)
+        }
+        // Other tools have nothing to wait for.
+        XCTAssertEqual(history.sessionUsage(for: session(.codex, "other"), geminiHome: home)?.tokens, 7)
+
+        let parent = session(.antigravity, "parent")
+        XCTAssertNil(history.sessionUsage(for: parent, geminiHome: home))
+        while history.sessionUsage(for: parent, geminiHome: home) == nil { await Task.yield() }
+        XCTAssertEqual(history.sessionUsage(for: parent, geminiHome: home)?.tokens, 30)
+
+        // A new report has them read again, and the row keeps what it shows meanwhile.
+        await history.refresh()
+        XCTAssertEqual(history.sessionUsage(for: parent, geminiHome: home)?.tokens, 30)
+    }
+
     func test_mergingAddsRequestsTokensAndCost() {
         let parent = SessionUsage(requests: 1, tokens: TokenCounts(input: 10), cost: 1, pricedRequests: 1, lastModel: "m")
         let child = SessionUsage(requests: 2, tokens: TokenCounts(input: 5), cost: 2, pricedRequests: 1, lastModel: "c")
@@ -81,5 +107,14 @@ final class SessionUsageSummaryTests: XCTestCase {
         XCTAssertEqual(sum.cost, 3)
         XCTAssertEqual(sum.pricedRequests, 2)
         XCTAssertEqual(sum.lastModel, "m")
+    }
+}
+
+private struct ParentAndChildCollector: UsageCollecting {
+    func collect(timeZone: TimeZone, parts: Bool) async throws -> UsageCollection {
+        let sessions = ["antigravity:parent": 10, "antigravity:child": 20, "codex:other": 7]
+            .mapValues { SessionUsage(requests: 1, tokens: TokenCounts(input: $0)) }
+        return UsageCollection(report: UsageReport(
+            rows: [], events: [], sessions: sessions, skipped: 0, timeZone: timeZone.identifier, updatedAt: Date()))
     }
 }

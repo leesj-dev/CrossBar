@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import CrossBarSessions
 import SwiftUI
 
@@ -16,17 +17,16 @@ struct SessionRow: View {
     /// The Mac to name on the row. The groups name it otherwise.
     private var deviceName: String? { options.groupByDevice ? nil : session.device?.name }
 
-    static func canShowInFinder(_ session: SessionSummary) -> Bool {
-        session.projectPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
-    }
-
     static func copyResumeCommand(_ session: SessionSummary, using actions: SessionsTabActions) {
         actions.copy(session.resumeCommand)
     }
 
     static func showInFinder(_ session: SessionSummary, using actions: SessionsTabActions) {
-        guard canShowInFinder(session), let path = session.projectPath else { return }
-        actions.showInFinder(URL(fileURLWithPath: path, isDirectory: true))
+        guard let path = session.projectPath else { return }
+        // A project that is gone shows the closest folder that is left.
+        var folder = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+        while folder.path != "/", !FileManager.default.fileExists(atPath: folder.path) { folder.deleteLastPathComponent() }
+        actions.showInFinder(folder)
     }
 
     private var usage: SessionUsageSummary? {
@@ -54,7 +54,7 @@ struct SessionRow: View {
                 .accessibilityHidden(!session.isRunning)
 
             if showProviderIcon {
-                ProviderIcon(id: session.tool.iconID, side: 14, inset: 0.04)
+                ProviderIcon(id: session.tool.harness.rawValue, side: 14, inset: 0.04)
                     .padding(.top, 1)
                     .accessibilityHidden(true)
             }

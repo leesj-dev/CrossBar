@@ -35,7 +35,7 @@
   }
 </script>
 
-<form class="pairing" onsubmit={submit}>
+<form class="pairing surface" onsubmit={submit}>
   <h2>{m.pair_title()}</h2>
   <p>{m.pair_text()}</p>
   <div class="field">
@@ -60,10 +60,6 @@
   .pairing {
     border-radius: 28px;
     padding: 20px;
-    background: var(--am-surface);
-    box-shadow: var(--am-card-shadow);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
     display: flex;
     flex-direction: column;
     gap: 10px;

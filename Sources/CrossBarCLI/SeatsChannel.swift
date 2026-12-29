@@ -1,5 +1,5 @@
 import AppKit
-import CrossBarKit
+import CrossBarAccounts
 import CrossBarSeats
 import Foundation
 

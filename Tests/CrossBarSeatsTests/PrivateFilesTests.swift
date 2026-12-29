@@ -1,5 +1,6 @@
-import CrossBarFiles
+import CrossBarSystem
 import XCTest
+@testable import CrossBarSeats
 
 final class PrivateFilesTests: XCTestCase {
     private var home: TestHome!
@@ -9,6 +10,34 @@ final class PrivateFilesTests: XCTestCase {
 
     private func mode(_ url: URL) throws -> Int {
         (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as! NSNumber).intValue
+    }
+
+    func test_flushFailurePreventsReplacement() throws {
+        let url = home.url.appendingPathComponent("config")
+        try write(Data([1]), to: url)
+        XCTAssertThrowsError(try replaceAtomically(Data([2]), at: url, mode: 0, flushed: true))
+        XCTAssertEqual(try Data(contentsOf: url), Data([1]))
+    }
+
+    func test_anAppLinkMustLeadToARegularFile() throws {
+        let link = home.url.appendingPathComponent("link")
+        let target = home.url.appendingPathComponent("target")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        XCTAssertThrowsError(try replaceAppFile(Data([2]), at: link))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), target.path)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try replaceAppFile(Data([2]), at: link))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), target.path)
+    }
+
+    func test_writePrivateDoesNotFollowALink() throws {
+        let link = home.url.appendingPathComponent("link")
+        let target = home.url.appendingPathComponent("target")
+        try write(Data([1]), to: target)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        try writePrivate(Data([2]), to: link, flushed: true)
+        XCTAssertEqual(try Data(contentsOf: target), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: link), Data([2]))
     }
 
     func test_writePrivateMakesPrivateFileAndFolder() throws {

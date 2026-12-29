@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -10,15 +11,15 @@ final class PopoverFooterTests: QuietWindowTestCase {
         NSApplication.shared.setValue(true, forKey: "accessibilityEnhancedUserInterface")
         defer { NSApplication.shared.setValue(false, forKey: "accessibilityEnhancedUserInterface") }
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        store.add(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key")))
+        let store = AccountStore.forTesting(defaults: defaults)
+        await store.added(kind: .claude, label: "Personal", credential: .oauth(.init(accessToken: "key")))
         let container = AppContainer.forTesting(accounts: store, defaults: defaults)
         let footer = PopoverFooter(screen: .dashboard)
             .frame(width: PanelMetrics.width)
             .environment(container)
             .environment(container.layout)
             .environment(container.popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
         let (window, host) = show(footer)
         defer { window.close() }
         func labelled(in element: Any) -> [(text: String, frame: NSRect)] {

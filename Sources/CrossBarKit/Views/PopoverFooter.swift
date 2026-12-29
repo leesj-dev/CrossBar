@@ -1,12 +1,12 @@
 import AppKit
+import CrossBarAccounts
 import SwiftUI
 
 struct PopoverFooter: View {
     @Environment(AppContainer.self) private var container
     @Environment(PopoverState.self) private var popover
-    @Environment(WidgetDataStore.self) private var dataStore
+    @Environment(LimitsStore.self) private var limitsStore
     @Environment(LayoutStore.self) private var layout
-    @Environment(\.colorScheme) private var colorScheme
     let screen: PopoverScreen
 
     var body: some View {
@@ -70,7 +70,7 @@ struct PopoverFooter: View {
         .accessibilityLabel("Options")
     }
 
-    /// The version over the refresh countdown, as 0.7 showed them.
+    /// The version over the refresh countdown.
     private var footerIdentity: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("CrossBar \(AppInfo.version)")
@@ -103,12 +103,12 @@ struct PopoverFooter: View {
     }
 
     private var isUpdating: Bool {
-        container.isRefreshingNow || !dataStore.refreshingProviderIDs.isEmpty
+        container.limits.isRefreshingNow || !limitsStore.refreshingCardIDs.isEmpty
     }
 
     private func refreshNow() {
         guard !isUpdating else { return }
-        Task { await container.refreshNow() }
+        Task { await container.limits.refreshNow() }
     }
 
     private func updateStatusText(now: Date) -> String {
@@ -116,8 +116,7 @@ struct PopoverFooter: View {
         if !container.accounts.accounts.contains(where: { $0.kind.refreshesAutomatically }) {
             return "Refresh"
         }
-        let base = dataStore.lastRefreshAt ?? now
-        let remaining = max(0, base.addingTimeInterval(RefreshSetting.interval).timeIntervalSince(now))
+        let remaining = max(0, container.limits.nextRefreshAt?.timeIntervalSince(now) ?? limitsStore.refreshInterval)
         let totalSeconds = Int(remaining.rounded(.up))
         if totalSeconds >= 60 {
             let minutes = Int((Double(totalSeconds) / 60).rounded(.up))

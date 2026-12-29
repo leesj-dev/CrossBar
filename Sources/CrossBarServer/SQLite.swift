@@ -2,7 +2,8 @@ import Foundation
 import SQLite3
 
 /// What SQLite refused. Its own text can hold the path of the database, so this has only the code.
-struct SQLiteError: Error, Equatable, CustomStringConvertible {
+struct SQLiteError: LocalizedError, Equatable, CustomStringConvertible {
+    var errorDescription: String? { description }
     /// Nil for a value of another type than expected.
     let code: Int32?
 
@@ -85,7 +86,6 @@ struct SQLiteRow {
     }
 
     func intOrNil(_ column: Int32) throws -> Int? { isNull(column) ? nil : try int(column) }
-    func doubleOrNil(_ column: Int32) throws -> Double? { isNull(column) ? nil : try double(column) }
     func textOrNil(_ column: Int32) throws -> String? { isNull(column) ? nil : try text(column) }
 }
 

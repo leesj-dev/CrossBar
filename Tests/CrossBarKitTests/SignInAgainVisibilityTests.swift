@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 /// An account page offers Sign In Again while the account has a problem to report.
@@ -27,14 +28,14 @@ final class SignInAgainVisibilityTests: QuietWindowTestCase {
         let id: String
 
         var needsAttention: [String] {
-            container.dataStore.problem(for: id).map { [$0] } ?? []
+            container.limitsStore.problem(for: id).map { [$0] } ?? []
         }
 
         /// Clicks every few points from the top of the page, stopping at the first click that starts Sign In Again.
         func clickingDownThePageSignsInAgain() -> Bool {
             for y in stride(from: 2, to: host.bounds.height, by: 4) {
                 test.click(CGPoint(x: 40, y: y), window, host)
-                if container.popover.signingInAgainProviderID == id { return true }
+                if container.popover.accountSheet == .signInAgain(cardID: id) { return true }
             }
             return false
         }
@@ -59,21 +60,21 @@ final class SignInAgainVisibilityTests: QuietWindowTestCase {
         handler: @escaping @Sendable (HTTPRequest) async throws -> HTTPResponse
     ) async throws -> Page {
         let defaults = isolatedDefaults()
-        let store = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
-        let id = store.add(kind: kind, label: "Personal", credential: credential).cardID
+        let store = AccountStore.forTesting(defaults: defaults)
+        let id = await store.added(kind: kind, label: "Personal", credential: credential).cardID
         let http = RoutingHTTPClient(handler: handler)
         let container = AppContainer.forTesting(accounts: store, defaults: defaults, http: http)
-        try await waitUntil { container.layout.provider(id: id) != nil }
-        container.dataStore.snapshots[id] = ProviderSnapshot(
-            providerID: id, displayName: kind.displayName, plan: nil,
+        try await waitUntil { container.layout.card(id: id) != nil }
+        container.limitsStore.snapshots[id] = AccountSnapshot(
+            cardID: id, displayName: kind.displayName, plan: nil,
             lines: [.progress(label: "Session", used: 10, limit: 100, format: .percent)]
         )
-        _ = await container.dataStore.refresh(providerID: id, force: true)
-        let view = AccountDetailView(providerID: id, reorderSpaceName: "reorder", reorderLift: .constant(nil), frameStore: ReorderFrameStore())
+        _ = await container.limitsStore.refresh(cardID: id, force: true)
+        let view = AccountDetailView(cardID: id, reorderSpaceName: "reorder", reorderLift: .constant(nil), frameStore: ReorderFrameStore())
             .environment(container)
             .environment(container.layout)
             .environment(container.popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
         let (window, host) = show(view, in: .titled, size: CGSize(width: PanelMetrics.width, height: 240))
         return Page(test: self, container: container, window: window, host: host, id: id)
     }

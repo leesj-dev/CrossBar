@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -43,12 +44,12 @@ final class RefreshBackoffTests: XCTestCase {
         await store.refreshAll(force: true)
 
         clock.set(retryAt)
-        XCTAssertNotNil(store.problem(for: provider.id))
-        XCTAssertEqual(store.stalenessHint(for: provider.id), "Waiting to retry after a rate limit.")
+        XCTAssertNotNil(store.problem(for: card.id))
+        XCTAssertEqual(store.stalenessHint(for: card.id), "Waiting to retry after a rate limit.")
 
         await store.refreshAll(force: true)
-        XCTAssertNil(store.problem(for: provider.id))
-        XCTAssertNil(store.stalenessHint(for: provider.id))
+        XCTAssertNil(store.problem(for: card.id))
+        XCTAssertNil(store.stalenessHint(for: card.id))
     }
 
     func testTheBackoffCarriesTheFailureMessageAndShowsItUnlessTheProviderAsked() async {
@@ -96,7 +97,7 @@ final class RefreshBackoffTests: XCTestCase {
 
     func testSuccessResetsTheBackoff() async {
         let clock = TestClock(start)
-        let failure = Result<ProviderSnapshot, RefreshFailure>.failure(RefreshFailure(error: ProviderError.requestFailed(500)))
+        let failure = Result<AccountSnapshot, RefreshFailure>.failure(RefreshFailure(error: ProviderError.requestFailed(500)))
         let runtime = makeRuntime([failure, failure, failure, ok(at: start), failure])
         let store = makeStore(runtime, clock: clock)
 
@@ -158,18 +159,18 @@ final class RefreshBackoffTests: XCTestCase {
         }
     }
 
-    private let provider = Provider(id: "test", kind: .claude)
+    private let card = AccountCard(id: "test", kind: .claude)
 
-    private var descriptor: WidgetDescriptor {
-        WidgetDescriptor(
-            provider: provider, key: "weekly", metricLabel: "Weekly quota",
-            sample: WidgetData(title: "Weekly", kind: .percent, used: 0, limit: 100)
+    private var descriptor: MetricDescriptor {
+        MetricDescriptor(
+            card: card, key: "weekly", metricLabel: "Weekly quota",
+            sample: MetricReading(title: "Weekly", kind: .percent, used: 0, limit: 100)
         )
     }
 
     private func assertNextAttempt(
         after wait: TimeInterval,
-        store: WidgetDataStore,
+        store: LimitsStore,
         runtime: StubRuntime,
         clock: TestClock,
         force: Bool,
@@ -186,25 +187,25 @@ final class RefreshBackoffTests: XCTestCase {
         XCTAssertEqual(runtime.refreshCount, count + 1, "not asked once the \(Int(wait))s wait ended", file: file, line: line)
     }
 
-    private func ok(at date: Date) -> Result<ProviderSnapshot, RefreshFailure> {
-        .success(ProviderSnapshot(
-            providerID: provider.id, displayName: provider.displayName,
+    private func ok(at date: Date) -> Result<AccountSnapshot, RefreshFailure> {
+        .success(AccountSnapshot(
+            cardID: card.id, displayName: card.displayName,
             lines: [.progress(label: "Weekly quota", used: 12, limit: 100, format: .percent)],
             refreshedAt: date
         ))
     }
 
-    private func rateLimited(retryAfter: TimeInterval?) -> Result<ProviderSnapshot, RefreshFailure> {
+    private func rateLimited(retryAfter: TimeInterval?) -> Result<AccountSnapshot, RefreshFailure> {
         .failure(RefreshFailure(error: ProviderError.rateLimited(retryAfter: retryAfter)))
     }
 
-    private func makeRuntime(_ results: [Result<ProviderSnapshot, RefreshFailure>]) -> StubRuntime {
-        StubRuntime(provider: provider, descriptors: [descriptor], results: results)
+    private func makeRuntime(_ results: [Result<AccountSnapshot, RefreshFailure>]) -> StubRuntime {
+        StubRuntime(card: card, descriptors: [descriptor], results: results)
     }
 
-    private func makeStore(_ runtime: StubRuntime, clock: TestClock) -> WidgetDataStore {
+    private func makeStore(_ runtime: StubRuntime, clock: TestClock) -> LimitsStore {
         let defaults = isolatedDefaults()
-        return WidgetDataStore.forTesting(
+        return LimitsStore.forTesting(
             [runtime],
             defaults: defaults,
             now: { clock.now }

@@ -9,11 +9,26 @@ public enum OpenFileProbe {
         return kill(pid, 0) == 0 || errno == EPERM
     }
 
-    /// Paths of Codex rollout files (`.jsonl` / `.jsonl.zst` under a `sessions` folder) that a process named exactly
-    /// `codex` currently has open. Processes that cannot be inspected are skipped.
-    public static func codexOpenPaths() -> Set<String> {
+    /// When the process with this number began. Nil when it can't be read.
+    public static func startTime(_ pid: Int32) -> Date? {
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var entry = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&name, UInt32(name.count), &entry, &size, nil, 0) == 0, size > 0 else { return nil }
+        let start = entry.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1e6)
+    }
+
+    /// Homebrew's `codex` is a link to a file named after the processor, and the process is named after the file.
+    private static let codexNames: Set<String> = ["codex", "codex-aarch64-apple-darwin", "codex-x86_64-apple-darwin"]
+
+    /// Paths of Codex rollout files (`.jsonl` / `.jsonl.zst` under a `sessions` folder) that a process with one of
+    /// Codex's names currently has open. Processes that cannot be inspected are skipped.
+    public static func codexOpenPaths() -> Set<String> { codexOpenPaths(among: allPIDs()) }
+
+    static func codexOpenPaths(among pids: [pid_t]) -> Set<String> {
         var paths = Set<String>()
-        for pid in allPIDs() where processName(pid) == "codex" {
+        for pid in pids where processName(pid).map(codexNames.contains) == true {
             for path in vnodePaths(of: pid) where isRolloutPath(path) { paths.insert(path) }
         }
         return paths

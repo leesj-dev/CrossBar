@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 struct CrossBarISO8601Tests {

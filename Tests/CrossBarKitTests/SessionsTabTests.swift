@@ -2,6 +2,7 @@ import AppKit
 import CrossBarSessions
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -45,7 +46,7 @@ final class SessionsTabTests: QuietWindowTestCase {
             await gate?.enter()
             return false
         }),
-        sessionsRoot: paths.sessionsRoot, interval: .seconds(3600))
+        paths: paths, interval: .seconds(3600))
     }
 
     private func sid(_ n: Int) -> String {
@@ -150,11 +151,11 @@ final class SessionsTabTests: QuietWindowTestCase {
     func test_grouperBuildsCustomHierarchies() {
         let now = Date()
         let sessions = [
-            SessionSummary(id: "1", tool: .antigravity, sessionID: "s1", title: "AG 1",
+            SessionSummary(tool: .antigravity, sessionID: "s1", title: "AG 1",
                            projectPath: "/Users/dev/Code/CrossBar", lastActivity: now, isRunning: true),
-            SessionSummary(id: "2", tool: .claudeCode, sessionID: "s2", title: "CC 1",
+            SessionSummary(tool: .claudeCode, sessionID: "s2", title: "CC 1",
                            projectPath: "/Users/dev/Code/CrossBar", lastActivity: now.addingTimeInterval(-60), isRunning: false),
-            SessionSummary(id: "3", tool: .codex, sessionID: "s3", title: "CX 1",
+            SessionSummary(tool: .codex, sessionID: "s3", title: "CX 1",
                            projectPath: "/Users/dev/Code/JBL", lastActivity: now.addingTimeInterval(-120), isRunning: false)
         ]
         let folderNames = SessionFolderNamer.shortNames(for: sessions.map(\.projectPath))
@@ -172,7 +173,7 @@ final class SessionsTabTests: QuietWindowTestCase {
 
     func test_devicesAreTheOutermostGroupsAndThisMacIsFirst() {
         func session(_ id: String, _ device: SessionDevice?, ago: TimeInterval) -> SessionSummary {
-            SessionSummary(id: id, tool: .codex, sessionID: id, title: id, projectPath: "/Users/dev/Code/CrossBar",
+            SessionSummary(tool: .codex, sessionID: id, title: id, projectPath: "/Users/dev/Code/CrossBar",
                            lastActivity: Date(timeIntervalSinceNow: -ago), isRunning: false, device: device)
         }
         let mini = SessionDevice(id: "m2", name: "Mac mini"), air = SessionDevice(id: "m3", name: "MacBook Air")
@@ -190,9 +191,9 @@ final class SessionsTabTests: QuietWindowTestCase {
         try write(keyA, sid(1), title: "Here", last: 1_000_000)
         let list = listStore()
         let mini = SessionDevice(id: "m2", name: "Mac mini")
-        let there = SessionSummary(id: "codex:t", tool: .codex, sessionID: "t", title: "There", projectPath: "/work/app",
+        let there = SessionSummary(tool: .codex, sessionID: "t", title: "There", projectPath: "/work/app",
                                    lastActivity: Date(timeIntervalSince1970: 2_000), isRunning: true, device: mini)
-        list.setOtherMacs([OtherMacSessions(isOnline: true, sessions: [there])])
+        list.setOtherMacs([OtherMacSessions(isOnline: true, told: 1, sessions: [there])])
         await list.reload()
         let defaults = isolatedDefaults()
         let grouped = render(SessionsTabView().defaultAppStorage(defaults), list: list)
@@ -211,6 +212,30 @@ final class SessionsTabTests: QuietWindowTestCase {
         let alone = render(SessionsTabView().defaultAppStorage(defaults), list: list)
         try await waitUntil { shows("Here", in: alone) }
         XCTAssertNil(button("This Mac", in: alone), "one Mac needs no groups")
+    }
+
+    func test_foldedGroupsDoNotReadTheWholeHistory() async throws {
+        for n in 0..<160 {
+            try write(keyA, String(format: "local_00000000-0000-4000-8000-%012d", n), last: 1_000_000 + n)
+        }
+        let defaults = isolatedDefaults()
+        defaults.set(true, forKey: SessionsViewOptions.groupByProviderKey)
+        let list = listStore()
+        let host = render(ScrollView { SessionsTabView().defaultAppStorage(defaults) }, list: list)
+        try await waitUntil { button("Claude Code", in: host) != nil }
+        XCTAssertEqual(list.sessions.count, 50)
+
+        press(try XCTUnwrap(button("Claude Code", in: host)))
+        try await waitUntil { list.sessions.count == 100 }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(list.sessions.count, 100, "one page once the end of the list is in view")
+
+        for count in [150, 160] {
+            try await waitUntil { button("Show Older Sessions", in: host) != nil }
+            press(try XCTUnwrap(button("Show Older Sessions", in: host)))
+            try await waitUntil { list.sessions.count == count }
+        }
+        try await waitUntil { button("Show Older Sessions", in: host) == nil }
     }
 
     func test_emptyListShowsEmptyState() async throws {
@@ -262,8 +287,19 @@ final class SessionsTabTests: QuietWindowTestCase {
         await stopped.runNow()
         let stoppedHost = render(SyncStatusFooter(store: stopped))
         try await waitUntil { texts(in: stoppedHost).contains("only 1 of 4 record files are readable") }
-        XCTAssertTrue(texts(in: stoppedHost).contains(
-            "Session list sync stopped: Claude's session folders are not in a shape CrossBar knows."))
+        XCTAssertTrue(texts(in: stoppedHost).contains("Session sync stopped."))
+    }
+
+    func test_footerAsksForAnUpdateWhenANewerVersionSavedTheSyncState() async throws {
+        try write(keyA, sid(1))
+        let stateDir = paths.lockFile.deletingLastPathComponent()
+        try fm.createDirectory(at: stateDir, withIntermediateDirectories: true)
+        try Data(#"{"version":2,"known":{}}"#.utf8).write(to: stateDir.appendingPathComponent("state.json"))
+        let store = syncStore()
+        await store.runNow()
+        XCTAssertEqual(store.status, .needsUpdate)
+        let host = render(SyncStatusFooter(store: store))
+        try await waitUntil { texts(in: host) == ["Session sync stopped. Update CrossBar."] }
     }
 
     func test_confirmationButtonsResolveHeldSessions() async throws {
@@ -271,7 +307,7 @@ final class SessionsTabTests: QuietWindowTestCase {
         let held = try await holdSessions()
         let host = render(SyncStatusFooter(store: held.store))
         try await waitUntil {
-            texts(in: host).contains("6 sessions disappeared from one account at once. Delete them everywhere, or bring them back?")
+            texts(in: host).contains("6 sessions disappeared from one account at once.")
         }
         XCTAssertNotNil(button("Delete Everywhere", in: host))
         press(try XCTUnwrap(button("Bring Back", in: host)))
@@ -291,6 +327,8 @@ final class SessionsTabTests: QuietWindowTestCase {
         XCTAssertTrue(held.ids.allSatisfy { fm.fileExists(atPath: file(keyB, $0).path) })
 
         recorder.confirmDelete = true
+        // The first press has to be over.
+        try await waitUntil { button("Delete Everywhere", in: host)?.value(forKey: "accessibilityEnabled") as? Bool == true }
         press(try XCTUnwrap(button("Delete Everywhere", in: host)))
         try await waitUntil { held.ids.allSatisfy { !fm.fileExists(atPath: file(keyB, $0).path) } }
         XCTAssertEqual(recorder.deleteQuestions, [6, 6])
@@ -324,24 +362,15 @@ final class SessionsTabTests: QuietWindowTestCase {
         try await waitUntil { enabled("Bring Back") == true && enabled("Delete Everywhere") == true }
     }
 
-    func test_showProjectInFinderOnlyForAnExistingFolder() async throws {
+    func test_showProjectInFinderOpensTheClosestFolderThatIsLeft() throws {
         let existing = base.appendingPathComponent("project", isDirectory: true)
         try fm.createDirectory(at: existing, withIntermediateDirectories: true)
-        try write(keyA, sid(1), title: "Has folder", cwd: existing.path, last: 3_000_000)
-        try write(keyA, sid(2), title: "Gone folder", cwd: base.appendingPathComponent("missing").path, last: 2_000_000)
-        try write(keyA, sid(3), title: "No folder", last: 1_000_000)
-        let host = render(SessionsTabView(), list: listStore())
-        try await waitUntil { shows("No folder", in: host) }
-
-        // The context menu is not reachable through accessibility, so the row's own decision is checked directly.
-        let has = SessionSummary(id: "x", tool: .claudeCode, sessionID: "x", title: "t", projectPath: existing.path, lastActivity: Date(), isRunning: false)
-        XCTAssertTrue(SessionRow.canShowInFinder(has))
-        for path in [base.appendingPathComponent("missing").path, nil] {
-            XCTAssertFalse(SessionRow.canShowInFinder(SessionSummary(
-                id: "y", tool: .codex, sessionID: "y", title: "t", projectPath: path, lastActivity: Date(), isRunning: false)))
+        for path in [existing.path, existing.appendingPathComponent("gone/deeper").path, nil] {
+            SessionRow.showInFinder(SessionSummary(
+                tool: .codex, sessionID: "x", title: "t", projectPath: path, lastActivity: Date(), isRunning: false),
+            using: recorder.actions)
         }
-        SessionRow.showInFinder(has, using: recorder.actions)
-        XCTAssertEqual(recorder.revealed, [existing])
+        XCTAssertEqual(recorder.revealed.map(\.standardizedFileURL.path), [existing, existing].map(\.standardizedFileURL.path))
     }
 }
 

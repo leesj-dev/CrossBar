@@ -1,5 +1,6 @@
 import CrossBarSessions
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -28,7 +29,7 @@ final class SessionSyncStoreTests: XCTestCase {
             await gate?.enter()
             return running
         })
-        return SessionSyncStore(engine: engine, sessionsRoot: paths.sessionsRoot,
+        return SessionSyncStore(engine: engine, paths: paths,
                                 interval: interval,
                                 minimumSyncingDisplay: minimumSyncingDisplay)
     }
@@ -54,6 +55,23 @@ final class SessionSyncStoreTests: XCTestCase {
         try Data(json.utf8).write(to: folder(key).appendingPathComponent("\(id).json"))
     }
 
+    func test_errorsAndNotesOfAPassAreLoggedOnceUntilTheyChange() async throws {
+        try write(keyA, sid(1))
+        let target = try folder(keyB)
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: target.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path) }
+        var logged: [String] = []
+        let store = SessionSyncStore(engine: SessionSyncEngine(paths: paths, isClaudeRunning: { false }),
+                                     paths: paths, log: { logged.append($0) })
+        await store.runNow()
+        await store.runNow()
+        XCTAssertEqual(logged, ["create \(keyB)/\(sid(1)): EACCES"])
+
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
+        await store.runNow()
+        XCTAssertEqual(logged.count, 1, "a pass with nothing to report logs nothing")
+    }
+
     func test_heldSessionsShowConfirmation() async throws {
         let ids = (1...6).map(sid)
         for id in ids { try write(keyA, id) }
@@ -66,7 +84,7 @@ final class SessionSyncStoreTests: XCTestCase {
         await store.runNow()
         XCTAssertEqual(store.status, .needsConfirmation(count: 6))
 
-        await store.runNow(heldResolution: .restore)
+        await store.runNow(heldResolution: .restore(store.held))
         guard case .normal = store.status else { return XCTFail("expected normal, got \(store.status)") }
         XCTAssertTrue(ids.allSatisfy { fm.fileExists(atPath: file(keyA, $0).path) })
     }
@@ -117,13 +135,13 @@ final class SessionSyncStoreTests: XCTestCase {
         XCTAssertEqual(SessionSyncMark.tooltip(for: .waiting(count: 3)), "3 session changes wait until Claude quits or changes to another account.")
     }
 
-    func test_unfamiliarLayoutShowsUnrecognized() async throws {
+    func test_unfamiliarLayoutStopsTheSync() async throws {
         try write(keyA, sid(1))
         for n in 2...4 { try Data("garbage".utf8).write(to: file(keyA, sid(n))) }
         _ = try folder(keyB)
         let store = makeStore()
         await store.runNow()
-        XCTAssertEqual(store.status, .unrecognized("only 1 of 4 record files are readable"))
+        XCTAssertEqual(store.status, .stopped("only 1 of 4 record files are readable"))
     }
 
     func test_startRunsPassesAndStopEndsThem() async throws {
@@ -158,6 +176,29 @@ final class SessionSyncStoreTests: XCTestCase {
         XCTAssertTrue(met, what)
     }
 
+    func test_deleteAsksAgainForASessionThatDisappearedAfterConfirmation() async throws {
+        let ids = try makeHeldSessions()
+        let later = sid(7)
+        try write(keyA, later)
+        let store = makeStore()
+        await store.runNow()
+        for id in ids { try fm.removeItem(at: file(keyA, id)) }
+        await store.runNow()
+        let shown = store.held
+        XCTAssertEqual(shown, [keyA: ids])
+
+        try fm.removeItem(at: file(keyB, later))
+        await store.runNow(heldResolution: .delete(shown, askedAt: store.heldSince))
+        XCTAssertEqual(store.status, .needsConfirmation(count: 1))
+        XCTAssertEqual(store.held, [keyB: [later]])
+        XCTAssertTrue(fm.fileExists(atPath: file(keyA, later).path))
+        XCTAssertFalse(ids.contains { fm.fileExists(atPath: file(keyB, $0).path) })
+
+        await store.runNow(heldResolution: .restore(store.held))
+        XCTAssertEqual(store.status, .normal)
+        XCTAssertTrue(fm.fileExists(atPath: file(keyB, later).path))
+    }
+
     func test_requestArrivingMidPassRunsQueuedPassWithItsResolution() async throws {
         let ids = try makeHeldSessions()
         let gate = PassGate()
@@ -165,17 +206,21 @@ final class SessionSyncStoreTests: XCTestCase {
         await store.runNow()
         for id in ids { try fm.removeItem(at: file(keyA, id)) }
 
+        await store.runNow()
+        let shown = store.held
+        XCTAssertEqual(shown, [keyA: ids])
+        let setupCalls = await gate.calls
         await gate.arm()
         let first = Task { await store.runNow() }
         try await waitUntil("the first pass is waiting in its Claude check") { await gate.isWaiting }
-        let second = Task { await store.runNow(heldResolution: .restore) }
+        let second = Task { await store.runNow(heldResolution: .restore(shown)) }
         try await Task.sleep(for: .milliseconds(50))
         await gate.release()
         await first.value
         await second.value
 
         let calls = await gate.calls
-        XCTAssertEqual(calls, 3, "one setup pass, the gated pass and exactly one queued pass")
+        XCTAssertEqual(calls - setupCalls, 4, "the gated pass and exactly one queued pass, which each look twice")
         XCTAssertTrue(ids.allSatisfy { fm.fileExists(atPath: file(keyA, $0).path) }, "the queued pass restored the sessions")
         guard case .normal = store.status else { return XCTFail("expected normal, got \(store.status)") }
     }
@@ -187,12 +232,15 @@ final class SessionSyncStoreTests: XCTestCase {
         await store.runNow()
         for id in ids { try fm.removeItem(at: file(keyA, id)) }
 
+        await store.runNow()
+        let shown = store.held
+        XCTAssertEqual(shown, [keyA: ids])
         await gate.arm()
         let first = Task { await store.runNow() }
         try await waitUntil("the first pass is waiting in its Claude check") { await gate.isWaiting }
-        let restore = Task { await store.runNow(heldResolution: .restore) }
+        let restore = Task { await store.runNow(heldResolution: .restore(shown)) }
         try await Task.sleep(for: .milliseconds(50))
-        let delete = Task { await store.runNow(heldResolution: .delete) }
+        let delete = Task { await store.runNow(heldResolution: .delete(shown, askedAt: store.heldSince)) }
         try await Task.sleep(for: .milliseconds(50))
         await gate.release()
         await first.value

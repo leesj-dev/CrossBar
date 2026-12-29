@@ -2,18 +2,18 @@
 import Darwin
 import Foundation
 
-public enum ActiveFolder {
+enum ActiveFolder {
     /// Claude runs on one of two data folders, or on both when two copies run, and locks the ones it uses. In the
     /// subscription folder only the open account is protected. Every account of the API folder is, because
     /// nothing outside its log names the open one. When Claude runs but holds neither lock, as while it starts,
     /// both count as in use.
-    static func protectedKeys(running: Bool, paths: SessionSyncPaths, folderKeys: [String]) -> Set<String> {
+    static func protectedKeys(running: Bool, paths: SessionSyncPaths, folders: [SessionFolder]) -> Set<String> {
         guard running else { return [] }
-        let apiKeys = folderKeys.filter { $0.hasPrefix(SessionSyncPaths.apiKeyPrefix) }
+        let apiKeys = folders.filter(\.usesAPIKey).map(\.key)
         let open = protectedKeys(
             running: true, active: ClaudeLog.currentIdentity(log: paths.mainLog),
             signedInAccount: paths.appConfig.flatMap { ClaudeLog.signedInAccount(config: $0) },
-            folderKeys: folderKeys.filter { !$0.hasPrefix(SessionSyncPaths.apiKeyPrefix) })
+            folderKeys: folders.filter { !$0.usesAPIKey }.map(\.key))
         guard let apiRoot = paths.apiSessionsRoot, !apiKeys.isEmpty else { return open }
         switch (isInUse(dataFolder(of: paths.sessionsRoot)), isInUse(dataFolder(of: apiRoot))) {
         case (true, false): return open
@@ -47,8 +47,8 @@ public enum ActiveFolder {
     /// Claude's settings file, then stands in: it protects every organization of that account and lets the
     /// other accounts catch up. When the two name different accounts, as while a sign-in is loading, both
     /// are protected. When neither names a folder, every folder is protected.
-    public static func protectedKeys(running: Bool, active: ClaudeIdentity?, signedInAccount: String? = nil,
-                                     folderKeys: [String]) -> Set<String> {
+    static func protectedKeys(running: Bool, active: ClaudeIdentity?, signedInAccount: String? = nil,
+                              folderKeys: [String]) -> Set<String> {
         guard running else { return [] }
         if let active, signedInAccount == nil || signedInAccount == active.account { return [active.folderKey] }
         guard let signedInAccount else { return Set(folderKeys) }

@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import Foundation
 import Observation
 
@@ -5,7 +6,7 @@ import Observation
 @Observable
 final class AccountRenameStore {
     struct Edit: Equatable {
-        let providerID: String
+        let cardID: String
         fileprivate let serial: Int
     }
 
@@ -18,19 +19,19 @@ final class AccountRenameStore {
         self.accounts = accounts
     }
 
-    func begin(_ providerID: String) {
-        guard let account = accounts.account(cardID: providerID) else { return }
+    func begin(_ cardID: String) {
+        guard let account = accounts.account(cardID: cardID) else { return }
         commit()
         serial += 1
-        edit = Edit(providerID: providerID, serial: serial)
+        edit = Edit(cardID: cardID, serial: serial)
         draft = account.label
     }
 
     func commit(_ edit: Edit? = nil) {
         guard let open = close(edit) else { return }
-        let label = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = draft.trimmed
         guard !label.isEmpty,
-              let account = accounts.account(cardID: open.providerID),
+              let account = accounts.account(cardID: open.cardID),
               account.label != label else { return }
         accounts.rename(account.id, to: label)
     }

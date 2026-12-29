@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { accountsLeft } from "./accounts.js";
 import type { LimitsAccount } from "./api.js";
 import {
   buildProviders,
@@ -38,13 +39,32 @@ function account(
 describe("severity", () => {
   it.each([
     [0, "ok"],
-    [69.9, "ok"],
+    [69.5, "ok"],
+    [69.6, "warn"],
     [70, "warn"],
-    [89.9, "warn"],
+    [89.5, "warn"],
+    [89.9, "hot"],
     [90, "hot"],
     [120, "hot"],
   ] as const)("%s percent is %s", (percent, want) => {
     expect(severity(percent)).toBe(want);
+  });
+});
+
+describe("accountsLeft", () => {
+  it("summarizes Antigravity session and weekly limits", () => {
+    const left = accountsLeft([
+      account("antigravity:a", "Work", {
+        geminiSession: { kind: "consumption", unit: "percent", used: 10 },
+        geminiWeekly: { kind: "consumption", unit: "percent", used: 20 },
+        nonGeminiSession: { kind: "consumption", unit: "percent", used: 30 },
+        nonGeminiWeekly: { kind: "consumption", unit: "percent", used: 40 },
+        argonWeekly: { kind: "consumption", unit: "percent", used: 50 },
+      }),
+    ]);
+    expect(left.get("antigravity:a")).toBe(
+      "Gemini Session 90% left · Gemini Weekly 80% left · Other Session 70% left · Other Weekly 60% left",
+    );
   });
 });
 
@@ -64,20 +84,18 @@ describe("resourceLabel", () => {
 
 describe("consumptionPercent", () => {
   it("divides used by limit when both are reported", () => {
-    expect(consumptionPercent({ used: 30, limit: 120 })).toBe(25);
+    expect(consumptionPercent({ kind: "consumption", unit: "usd", used: 30, limit: 120 })).toBe(25);
   });
 
   it("takes used as the percent for a percent unit without a limit", () => {
-    expect(consumptionPercent({ unit: "percent", used: 42 })).toBe(42);
-  });
-
-  it("falls back to utilization as a 0 to 1 fraction", () => {
-    expect(consumptionPercent({ utilization: 0.42 })).toBeCloseTo(42);
+    expect(consumptionPercent({ kind: "consumption", unit: "percent", used: 42 })).toBe(42);
   });
 
   it("does not invent a value when nothing usable is reported", () => {
     expect(consumptionPercent({ kind: "consumption", unit: "tokens" })).toBeUndefined();
-    expect(consumptionPercent({ used: 5, limit: 0, unit: "tokens" })).toBeUndefined();
+    expect(
+      consumptionPercent({ kind: "consumption", used: 5, limit: 0, unit: "tokens" }),
+    ).toBeUndefined();
   });
 });
 
@@ -145,6 +163,21 @@ describe("buildRows", () => {
     expect(row).toMatchObject({ label: "Rate Limit Resets", value: want });
   });
 
+  it("takes the app's name for a limit and makes one from the key without it", () => {
+    const rows = buildRows(
+      {
+        autoUsage: { kind: "consumption", unit: "percent", used: 10, limit: 100 },
+        apiUsage: { kind: "consumption", unit: "percent", used: 20, limit: 100 },
+        credits: { kind: "balance", unit: "credits", available: 821 },
+      },
+      NOW,
+      { autoUsage: "Build Models", credits: "Extra Usage" },
+    );
+    expect(rows.map((row) => row.label)).toEqual(["Api Usage", "Build Models", "Extra Usage"]);
+    // Under another name the unit still says what the number counts.
+    expect(rows.at(-1)).toMatchObject({ value: "821 credits" });
+  });
+
   const resources = {
     credits: { kind: "balance", unit: "credits", available: 1821 },
     weekly: {
@@ -192,6 +225,16 @@ describe("buildRows", () => {
   it("shows dollars as an amount of money", () => {
     const [row] = buildRows({ balance: { kind: "balance", unit: "usd", available: 1012.5 } }, NOW);
     expect(row).toMatchObject({ kind: "value", value: "$1,012.50" });
+  });
+
+  it.each([
+    ["eur", 12.5, "€12.50"],
+    ["count", 12, "12"],
+    ["count", 0, "0"],
+    ["hours", 2, "2 hours"],
+  ] as const)("formats extra usage in %s for %s", (unit, used, value) => {
+    const [row] = buildRows({ extraUsage: { kind: "consumption", unit, used } }, NOW);
+    expect(row).toMatchObject({ kind: "value", value });
   });
 
   it("hides zero reset and credit balances while keeping other zero values", () => {

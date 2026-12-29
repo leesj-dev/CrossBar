@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import SwiftUI
 
 /// When a `claim` closure is supplied, each usable reset also becomes claimable: hovering its node reveals
@@ -12,6 +13,7 @@ struct RateLimitResetsDetail: View {
     var items: [ResetItem] = []
     var showsActions = false
     var onPinChange: ((Bool) -> Void)?
+    var onResetPress: (() -> Void)?
     var claim: ((_ item: ResetItem, _ requestID: String) async -> ResetClaimOutcome)?
 
     @State private var claimed: [ResetClaimRef: Int] = [:]
@@ -324,6 +326,7 @@ struct RateLimitResetsDetail: View {
 
     private func runClaim(_ entry: Entry) {
         guard let claim, let item = entry.item, let requestID = requestIDs[item.claim] else { return }
+        onResetPress?()
         withAnimation(Self.flowAnimation) {
             confirming = nil
             claiming = entry.key

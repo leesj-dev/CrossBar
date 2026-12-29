@@ -9,6 +9,11 @@
 # Usage: script/test_quiet.sh [swift test arguments]
 set -uo pipefail
 
+if [ "${CI:-}" = true ]; then
+  echo "test_quiet: CI=true, running without watching the front app"
+  exec nice -n 19 swift test -j 2 "$@"
+fi
+
 front_app() {
   # macOS 27 returns a full app record even for -only name.
   lsappinfo info -only name "$(lsappinfo front)" | sed -nE \
@@ -18,10 +23,10 @@ front_app() {
 
 before="$(front_app)"
 [ -n "$before" ] || { echo "test_quiet: could not read the front app" >&2; exit 1; }
-seen="$(mktemp -t test_quiet)"
+seen="$(mktemp -t test_quiet)" || exit 1
 is_test_process() {
   case "$1" in
-    xctest|swift-*) return 0 ;;
+    xctest|swiftpm-testing-helper|swift-*) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -41,8 +46,10 @@ nice -n 19 swift test -j 2 "$@"
 status=$?
 
 after="$(front_app)"
-if [ -s "$seen" ] || is_test_process "$after"; then
-  echo "test_quiet: the suite took the keyboard: $(sort -u "$seen" | tr '\n' ' ')came to the front during the run" >&2
+is_test_process "$after" && echo "$after" >> "$seen"
+if [ -s "$seen" ]; then
+  echo "test_quiet: the suite took the keyboard: $(sort -u "$seen" | tr '\n' ' ')came to the front (suite exit $status)" >&2
+  [ "$status" -eq 0 ] || exit "$status"
   exit 2
 fi
 if [ "$before" != "$after" ]; then

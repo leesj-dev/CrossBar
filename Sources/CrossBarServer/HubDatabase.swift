@@ -1,17 +1,17 @@
 import CrossBarMessages
+import CrossBarSystem
 import Foundation
 
 /// What moving the hub reads and writes.
 extension Database {
-    /// About 600 KB. A message to this program may have 4 MiB.
+    /// About 600 KB of samples per HTTP response.
     static let samplesAtOnce = 4000
-    static let longestCopiedUsage = 700 * 1024
 
     /// Where the hub went and when, if it did.
-    func movedHub() throws -> (hub: MovedHub, at: Int)? {
+    func movedHub() throws -> (hub: MacAPI.Hub, token: String?, at: Int)? {
         try connection.first("SELECT id, name, origin, token, at FROM moved") { row in
-            let hub = MovedHub(id: try row.text(0), name: try row.text(1), origin: try row.text(2), token: try row.textOrNil(3))
-            return (hub: hub, at: try row.int(4))
+            let hub = MacAPI.Hub(id: try row.text(0), name: try row.text(1), origin: try row.text(2))
+            return (hub: hub, token: try row.textOrNil(3), at: try row.int(4))
         }
     }
 
@@ -29,7 +29,7 @@ extension Database {
         WHERE mac IS NOT NULL ORDER BY created_at, id
         """) { row in
             HubArchive.Mac(
-                id: try row.text(0), name: try row.text(1), namedAt: try row.int(2), tokenHash: Secret.hex(try row.blob(3)),
+                id: try row.text(0), name: try row.text(1), namedAt: try row.int(2), tokenHash: hex(try row.blob(3)),
                 createdAt: try row.int(4), lastSeenAt: try row.int(5))
         }
     }
@@ -72,24 +72,45 @@ extension Database {
             // What isn't JSON would spoil the whole answer.
             let isJSON = (try? JSONSerialization.jsonObject(with: Data(parts.utf8), options: .fragmentsAllowed)) != nil
             days.append(HubArchive.Day(mac: try row.text(0), day: try row.int(1), parts: isJSON ? parts : "[]"))
-            if length >= Self.longestCopiedUsage { next = try row.int(3) }
+            if length >= StoredSharedNews.longest { next = try row.int(3) }
             return next == nil
         }
         return (days, next)
     }
 
-    /// Adds what isn't here yet. Taking the same part again changes nothing.
-    func takeHistory(_ archive: HubArchive, own: String) throws {
-        try connection.transaction {
-            for reading in archive.samples {
-                try store(account: reading.account, resource: reading.resource, mac: reading.mac, reading.sample, onConflict: .keep)
-            }
-            // The app knows best what this Mac used.
-            for day in archive.usage where day.mac != own {
-                try write(.usage, mac: day.mac, day: day.day, parts: day.parts)
-            }
-            for day in archive.sessions where day.mac != own {
-                try write(.sessions, mac: day.mac, day: day.day, parts: day.parts)
+    private func copyMac(_ mac: HubArchive.Mac) throws {
+        guard let hash = Secret.unhex(mac.tokenHash) else { return }
+        try connection.run("""
+        INSERT INTO device(id, name, named_at, mac, token_hash, role, created_at, last_seen_at, came)
+        VALUES (?1, ?2, ?3, ?4, ?5, 'mac', ?6, ?7, 0)
+        ON CONFLICT(mac) DO UPDATE SET name = excluded.name, named_at = excluded.named_at,
+          token_hash = excluded.token_hash, created_at = excluded.created_at, last_seen_at = excluded.last_seen_at
+        WHERE device.came = 0
+        """, [Secret.uuid(), mac.name, mac.namedAt, mac.id, hash, mac.createdAt, mac.lastSeenAt])
+    }
+
+    /// The first page lists all the Macs except the two hubs, even when the list is empty.
+    func copyMacs(_ macs: [HubArchive.Mac], from hub: String, excluding skipped: Set<String>) throws {
+        let listed = Set(macs.map(\.id))
+        for device in try devices() where !device.came {
+            if let id = device.mac, id != hub, !listed.contains(id) { try removeDevice(device.id) }
+        }
+        for mac in macs where mac.id != hub && !skipped.contains(mac.id) { try copyMac(mac) }
+    }
+
+    func takeHistory(_ page: HubArchive, devices: [Device], known: Set<String>) throws {
+        for reading in page.samples {
+            try store(account: reading.account, resource: reading.resource, mac: reading.mac, reading.sample, onConflict: .keep)
+        }
+        guard !page.usage.isEmpty || !page.sessions.isEmpty else { return }
+        // After a restart even a Mac that reported here has not yet sent a full report this time.
+        let came = devices.reduce(into: [String: Bool]()) { result, device in
+            if let mac = device.mac, !known.contains(mac) { result[mac] = device.came }
+        }
+        for (topic, days) in [(SharedTopic.usage, page.usage), (.sessions, page.sessions)] {
+            for day in days {
+                guard let keep = came[day.mac] else { continue }
+                try write(topic, mac: day.mac, day: day.day, parts: day.parts, keepExisting: keep)
             }
         }
     }

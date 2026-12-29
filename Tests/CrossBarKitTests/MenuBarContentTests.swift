@@ -1,41 +1,42 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class MenuBarContentTests: XCTestCase {
-    private let personal = Provider(id: "claude@1", kind: .claude, accountLabel: "Personal")
-    private let work = Provider(id: "claude@2", kind: .claude, accountLabel: "Work")
-    private let chatGPT = Provider(id: "codex@1", kind: .codex, accountLabel: "ChatGPT")
+    private let personal = AccountCard(id: "claude@1", kind: .claude, accountLabel: "Personal")
+    private let work = AccountCard(id: "claude@2", kind: .claude, accountLabel: "Work")
+    private let chatGPT = AccountCard(id: "codex@1", kind: .codex, accountLabel: "ChatGPT")
 
-    private func descriptor(_ provider: Provider, _ key: String, _ title: String) -> WidgetDescriptor {
-        .percent(key: key, provider: provider, title: title)
+    private func descriptor(_ card: AccountCard, _ key: String, _ title: String) -> MetricDescriptor {
+        .percent(key: key, card: card, title: title)
     }
 
-    private func descriptors(_ provider: Provider) -> [WidgetDescriptor] {
-        [descriptor(provider, "sonnet", "Sonnet"), descriptor(provider, "weekly", "Weekly"), descriptor(provider, "session", "Session")]
+    private func descriptors(_ card: AccountCard) -> [MetricDescriptor] {
+        [descriptor(card, "sonnet", "Sonnet"), descriptor(card, "weekly", "Weekly"), descriptor(card, "session", "Session")]
     }
 
     /// `readings` maps descriptor ids to the percent used; any other descriptor has no reading.
     private func content(
-        _ providers: [Provider], hidden: Set<String> = [], readings: [String: Double],
-        descriptors: ((Provider) -> [WidgetDescriptor])? = nil
+        _ cards: [AccountCard], hidden: Set<String> = [], readings: [String: Double],
+        descriptors: ((AccountCard) -> [MetricDescriptor])? = nil
     ) -> MenuBarContent {
-        let byID = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, $0) })
+        let byID = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
         return MenuBarContentBuilder.build(
-            providers: providers, hiddenAccountIDs: hidden,
+            cards: cards, hiddenAccountIDs: hidden,
             descriptors: { id in byID[id].map { descriptors?($0) ?? self.descriptors($0) } ?? [] },
             data: { descriptor in
-                var data = WidgetData(title: descriptor.title, kind: .percent, used: readings[descriptor.id] ?? 0, limit: 100,
-                                      displayMode: .remaining)
+                var data = MetricReading(title: descriptor.title, kind: .percent, used: readings[descriptor.id] ?? 0, limit: 100,
+                                         displayMode: .remaining)
                 data.hasData = readings[descriptor.id] != nil
                 return data
             }
         )
     }
 
-    private func everyReading(_ providers: Provider...) -> [String: Double] {
-        Dictionary(uniqueKeysWithValues: providers.flatMap { provider in
-            [("\(provider.id).session", 10.0), ("\(provider.id).weekly", 40.0), ("\(provider.id).sonnet", 99.0)]
+    private func everyReading(_ cards: AccountCard...) -> [String: Double] {
+        Dictionary(uniqueKeysWithValues: cards.flatMap { card in
+            [("\(card.id).session", 10.0), ("\(card.id).weekly", 40.0), ("\(card.id).sonnet", 99.0)]
         })
     }
 
@@ -49,13 +50,13 @@ final class MenuBarContentTests: XCTestCase {
     }
 
     func testMergingSharesOneMarkPerKindAtItsFirstPositionWithoutBadges() {
-        let providers = [personal, chatGPT, work]
+        let cards = [personal, chatGPT, work]
         let readings = everyReading(personal, chatGPT, work)
 
-        let separate = content(providers, readings: readings)
+        let separate = content(cards, readings: readings)
         XCTAssertEqual(separate.groups.map(\.id), ["claude@1", "codex@1", "claude@2"])
 
-        var merged = content(providers, readings: readings)
+        var merged = content(cards, readings: readings)
         merged.mergesSameKind = true
         XCTAssertEqual(merged.groups.map(\.id), ["claude@1", "codex@1"])
         XCTAssertEqual(merged.groups.map(\.columns.count), [2, 1])
@@ -80,13 +81,11 @@ final class MenuBarContentTests: XCTestCase {
 
     func testEveryProviderKindCarriesItsShownLimits() {
         for kind in ProviderKind.allCases {
-            var descriptorKeys = Set(AccountProviderRuntime.widgetDescriptors(for: Account(kind: kind, label: kind.displayName)).map(\.key))
+            var descriptorKeys = Set(Account(kind: kind, label: kind.displayName).metricDescriptors.map(\.key))
             if kind == .copilot {
-                descriptorKeys.formUnion(AccountProviderRuntime.widgetDescriptors(
-                    for: Account(kind: .copilot, label: "Acme", organization: "acme")
-                ).map(\.key))
+                descriptorKeys.formUnion(Account(kind: .copilot, label: "Acme", organization: "acme").metricDescriptors.map(\.key))
             }
-            let keySets = MenuBarContentBuilder.shownKeySets(for: kind)
+            let keySets = kind.menuBarKeySets
             XCTAssertFalse(keySets.isEmpty, "\(kind) has no shown key sets")
             for keySet in keySets {
                 XCTAssertFalse(keySet.isEmpty, "\(kind) has an empty key set")
@@ -97,8 +96,8 @@ final class MenuBarContentTests: XCTestCase {
 
     func testAntigravityShowsGeminiSessionAndWeeklyAndFallsBackWhenAbsent() {
         let account = Account(kind: .antigravity, label: "Antigravity")
-        let antigravity = AccountProviderRuntime.provider(for: account)
-        let descriptors = AccountProviderRuntime.widgetDescriptors(for: account)
+        let antigravity = AccountCard(account: account)
+        let descriptors = account.metricDescriptors
 
         let full = content([antigravity], readings: [
             "\(antigravity.id).geminiPro": 15,
@@ -145,16 +144,16 @@ final class MenuBarContentTests: XCTestCase {
 
     func testEveryAccountStartsCheckedAndAnUncheckedOneStaysSoAfterARelaunch() {
         let defaults = isolatedDefaults()
-        let store = WidgetDataStore.forTesting([], defaults: defaults)
+        let store = DisplaySettings(defaults: defaults)
         XCTAssertTrue(store.showsInMenuBar("claude@1"))
         XCTAssertTrue(store.showsInMenuBar("claude@2"))
 
-        store.setShowsInMenuBar(false, providerID: "claude@1")
-        let relaunched = WidgetDataStore.forTesting([], defaults: defaults)
+        store.setShowsInMenuBar(false, cardID: "claude@1")
+        let relaunched = DisplaySettings(defaults: defaults)
         XCTAssertFalse(relaunched.showsInMenuBar("claude@1"))
         XCTAssertTrue(relaunched.showsInMenuBar("codex@1"), "an account added later starts checked")
 
-        relaunched.setShowsInMenuBar(true, providerID: "claude@1")
-        XCTAssertTrue(WidgetDataStore.forTesting([], defaults: defaults).showsInMenuBar("claude@1"))
+        relaunched.setShowsInMenuBar(true, cardID: "claude@1")
+        XCTAssertTrue(DisplaySettings(defaults: defaults).showsInMenuBar("claude@1"))
     }
 }

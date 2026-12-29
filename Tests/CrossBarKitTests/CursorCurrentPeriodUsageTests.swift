@@ -1,4 +1,5 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -17,7 +18,7 @@ final class CursorCurrentPeriodUsageTests: XCTestCase {
      "hasAvailableUsage":true,"hasNonZeroIncludedLimit":true,"usagePercent":10}
     """#
 
-    private func runtime(usage: HTTPResponse) throws -> AccountProviderRuntime {
+    private func runtime(usage: HTTPResponse) throws -> AccountRuntime {
         let account = Account(kind: .cursor, label: "Cursor Account")
         let vault = InMemoryCredentialVault()
         try vault.save(.oauth(OAuthTokens(accessToken: "access", refreshToken: "refresh")), for: account.id)
@@ -36,7 +37,7 @@ final class CursorCurrentPeriodUsageTests: XCTestCase {
                 HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
         }
-        return AccountProviderRuntime(account: account, vault: vault, http: http)
+        return AccountRuntime(account: account, vault: vault, http: http)
     }
 
     func testTopLevelUsageFillsEveryCursorTile() async throws {
@@ -72,13 +73,13 @@ final class CursorCurrentPeriodUsageTests: XCTestCase {
         XCTAssertEqual(personalRow?.limit, 50)
     }
 
-    private func onDemandRow(_ usage: String) async throws -> WidgetData? {
+    private func onDemandRow(_ usage: String) async throws -> MetricReading? {
         let runtime = try runtime(usage: HTTPResponse(statusCode: 200, headers: [:], body: Data(usage.utf8)))
         let snapshot = try await runtime.refresh().get()
-        let stub = StubRuntime(provider: runtime.provider, descriptors: runtime.widgetDescriptors, snapshot: snapshot)
-        let store = WidgetDataStore.forTesting([stub], defaults: isolatedDefaults())
+        let stub = StubRuntime(card: runtime.card, descriptors: runtime.metricDescriptors, snapshot: snapshot)
+        let store = LimitsStore.forTesting([stub], defaults: isolatedDefaults())
         await store.refreshAll()
-        return store.accounts(in: [ProviderMetrics(provider: stub.provider, metrics: stub.widgetDescriptors)])
+        return store.accounts(in: [CardMetrics(card: stub.card, metrics: stub.metricDescriptors)])
             .flatMap(\.lines).first { $0.descriptor.key == "onDemand" }?.data
     }
 
@@ -89,7 +90,7 @@ final class CursorCurrentPeriodUsageTests: XCTestCase {
 
         guard let text = snapshot.failure?.message else { return XCTFail("Expected an error snapshot") }
         XCTAssertEqual(text, ProviderError.signInExpired(.cursor).localizedDescription)
-        let usageTokens = (runtime.http as? RoutingHTTPClient)?.requests
+        let usageTokens = (runtime.signIn.http as? RoutingHTTPClient)?.requests
             .filter { $0.url == CursorUsageClient.usageURL }
             .map { $0.headers["Authorization"] }
         XCTAssertEqual(usageTokens, ["Bearer access", "Bearer renewed"], "the renewed token is rejected too")

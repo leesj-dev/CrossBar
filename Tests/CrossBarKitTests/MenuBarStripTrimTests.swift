@@ -1,7 +1,8 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
-/// Covers the Text strip's transparent-margin trim: `visibleBounds(of:)` finds the opaque pixel box in
+/// Covers the Text strip's transparent-margin trim: `visibleBounds()` finds the opaque pixel box in
 /// `CGImage.cropping(to:)`'s coordinate space (top-left origin — an off-center mark pins the
 /// orientation), and `image(for:)` ships with zero transparent margins so the status item hugs its
 /// artwork and the menu bar's own padding is the only gap next to neighboring items.
@@ -10,16 +11,16 @@ final class MenuBarStripTrimTests: XCTestCase {
     func testVisibleBoundsFindsOffCenterContent() throws {
         let image = try makeImage(width: 20, height: 10, opaqueRect: CGRect(x: 4, y: 1, width: 3, height: 2))
 
-        let bounds = try XCTUnwrap(MenuBarStripRenderer.visibleBounds(of: image))
+        let bounds = try XCTUnwrap(image.visibleBounds())
         XCTAssertEqual(bounds, CGRect(x: 4, y: 1, width: 3, height: 2))
 
         let trimmed = try XCTUnwrap(MenuBarStripRenderer.trimmedToVisibleContent(image, centredOn: image))
-        XCTAssertEqual(MenuBarStripRenderer.visibleBounds(of: trimmed), CGRect(x: 0, y: 0, width: 3, height: 2))
+        XCTAssertEqual(trimmed.visibleBounds(), CGRect(x: 0, y: 0, width: 3, height: 2))
     }
 
     func testVisibleBoundsNilForFullyTransparentImage() throws {
         let image = try makeImage(width: 8, height: 8, opaqueRect: nil)
-        XCTAssertNil(MenuBarStripRenderer.visibleBounds(of: image))
+        XCTAssertNil(image.visibleBounds())
         XCTAssertNil(MenuBarStripRenderer.trimmedToVisibleContent(image, centredOn: image))
     }
 
@@ -29,7 +30,7 @@ final class MenuBarStripTrimTests: XCTestCase {
         let image = try XCTUnwrap(MenuBarStripRenderer.image(for: content))
         var rect = CGRect(origin: .zero, size: image.size)
         let cgImage = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
-        let bounds = try XCTUnwrap(MenuBarStripRenderer.visibleBounds(of: cgImage))
+        let bounds = try XCTUnwrap(cgImage.visibleBounds())
 
         XCTAssertEqual(bounds, CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         XCTAssertTrue(image.isTemplate)
@@ -42,7 +43,7 @@ final class MenuBarStripTrimTests: XCTestCase {
 
         let trimmed = try XCTUnwrap(MenuBarStripRenderer.trimmedToVisibleContent(taller, centredOn: reference))
         XCTAssertEqual(trimmed.height, 12)
-        XCTAssertEqual(MenuBarStripRenderer.visibleBounds(of: trimmed), CGRect(x: 0, y: 3, width: 6, height: 9))
+        XCTAssertEqual(trimmed.visibleBounds(), CGRect(x: 0, y: 3, width: 6, height: 9))
     }
 
     /// The status item centres the image, so the values must sit in its middle with or without a badge.
@@ -54,7 +55,7 @@ final class MenuBarStripTrimTests: XCTestCase {
                 var rect = CGRect(origin: .zero, size: image.size)
                 let strip = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
                 let trailing = try XCTUnwrap(strip.cropping(to: CGRect(x: strip.width - 16, y: 0, width: 16, height: strip.height)))
-                let ink = try XCTUnwrap(MenuBarStripRenderer.visibleBounds(of: trailing))
+                let ink = try XCTUnwrap(trailing.visibleBounds())
 
                 XCTAssertEqual(ink.midY, CGFloat(strip.height) / 2, accuracy: 1, "\(values) with badge \(badge ?? "none")")
             }
@@ -90,7 +91,7 @@ final class MenuBarStripTrimTests: XCTestCase {
     private func account(_ id: String, _ values: [String], badge: String? = nil) -> MenuBarContent.Account {
         let labels = ["Session", "Weekly"]
         return MenuBarContent.Account(
-            provider: Provider(id: id, kind: id.hasPrefix("codex") ? .codex : .claude, badge: badge),
+            card: AccountCard(id: id, kind: id.hasPrefix("codex") ? .codex : .claude, badge: badge),
             values: values.enumerated().map { MenuBarContent.Value(id: "\(id).\($0.offset)", label: labels[$0.offset], value: $0.element) }
         )
     }

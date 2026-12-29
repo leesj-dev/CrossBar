@@ -17,11 +17,11 @@ final class SessionCatalogTests: XCTestCase {
 
     override func tearDownWithError() throws { try? fm.removeItem(at: root) }
 
-    private func catalog(limit: Int = 50, alive: @escaping @Sendable (Int32) -> Bool = { _ in false },
-                         open: @escaping @Sendable () -> Set<String> = { [] }) -> SessionCatalog {
-        let fixed = now
-        return SessionCatalog(sources: SessionCatalogSources(desktopSessionsRoot: desktop, claudeConfigDir: claude, codexHome: codex),
-                              limit: limit, isProcessAlive: alive, openPaths: open, now: { fixed })
+    private func catalog(alive: @escaping @Sendable (Int32) -> Bool = { _ in false },
+                         open: @escaping @Sendable () -> Set<String> = { [] },
+                         started: @escaping @Sendable (Int32) -> Date? = { _ in nil }) -> SessionCatalog {
+        SessionCatalog(sources: SessionCatalogSources(desktopSessionsRoot: desktop, claudeConfigDir: claude, codexHome: codex),
+                       isProcessAlive: alive, processStart: started, openPaths: open)
     }
 
     @discardableResult
@@ -48,7 +48,7 @@ final class SessionCatalogTests: XCTestCase {
     func test_desktopRecordsDeduplicateAcrossAccounts() throws {
         try desktopRecord(account: "a", id: "1", title: "Old", last: 1_000_000, archived: false)
         try desktopRecord(account: "b", id: "1", title: "New", last: 2_000_000)
-        let rows = catalog().load()
+        let rows = catalog().all()
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows[0].title, "New")
         XCTAssertEqual(rows[0].lastActivity, Date(timeIntervalSince1970: 2000))
@@ -62,19 +62,33 @@ final class SessionCatalogTests: XCTestCase {
         try desktopRecord(account: "a", id: "1", title: "Before", last: 1000)
         try desktopRecord(account: "a", id: "2", last: 1000)
         let catalog = catalog()
-        XCTAssertEqual(catalog.loadPage().sessions.map(\.title).sorted(), ["Before", "T"])
+        XCTAssertEqual(catalog.all().map(\.title).sorted(), ["Before", "T"])
 
         try desktopRecord(account: "a", id: "1", title: "After", last: 2000)
         try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)],
                              ofItemAtPath: desktop.appendingPathComponent("a/org/local_1.json").path)
         try fm.removeItem(at: desktop.appendingPathComponent("a/org/local_2.json"))
-        XCTAssertEqual(catalog.loadPage().sessions.map(\.title), ["After"])
+        XCTAssertEqual(catalog.all().map(\.title), ["After"])
+    }
+
+    /// The sync rewrites a record and puts the winner's modification time back on it.
+    func test_rereadFollowsARecordRewrittenWithTheSameModificationTime() throws {
+        let file = desktop.appendingPathComponent("a/org/local_1.json")
+        let time = Date(timeIntervalSince1970: 1_900_000_000)
+        try desktopRecord(account: "a", id: "1", last: 1000)
+        try fm.setAttributes([.modificationDate: time], ofItemAtPath: file.path)
+        let catalog = catalog()
+        XCTAssertEqual(catalog.all().map(\.sessionID), ["local_1"])
+
+        try desktopRecord(account: "a", id: "1", last: 1000, archived: true)
+        try fm.setAttributes([.modificationDate: time], ofItemAtPath: file.path)
+        XCTAssertEqual(catalog.all(), [])
     }
 
     func test_archivedDesktopSessionsAreHidden() throws {
         try desktopRecord(account: "a", id: "1", last: 1000, archived: true)
         try desktopRecord(account: "a", id: "2", last: 1000)
-        XCTAssertEqual(catalog().load().map(\.sessionID), ["local_2"])
+        XCTAssertEqual(catalog().all().map(\.sessionID), ["local_2"])
     }
 
     func test_cliTitleFallsBackInOrder() throws {
@@ -93,7 +107,7 @@ final class SessionCatalogTests: XCTestCase {
             #"{"type":"user","message":{"content":[{"type":"text","text":"parts"}]}}"#,
             #"{"type":"user","cwd":"/y","message":{"content":"  \#(long)\nsecond line"}}"#])
         try transcript("p", "s4", lines: [#"{"type":"assistant"}"#])
-        let rows = Dictionary(uniqueKeysWithValues: catalog().load().map { ($0.sessionID, $0) })
+        let rows = Dictionary(uniqueKeysWithValues: catalog().all().map { ($0.sessionID, $0) })
         XCTAssertEqual(rows["s1"]?.title, "Last")
         XCTAssertEqual(rows["s1"]?.projectPath, "/x")
         XCTAssertEqual(rows["s2"]?.title, "Sum2")
@@ -107,7 +121,7 @@ final class SessionCatalogTests: XCTestCase {
         try desktopRecord(account: "a", id: "1", cli: "cli-1", title: "Desktop title", last: 1_000_000)
         try transcript("p", "cli-1", lines: [#"{"type":"summary","summary":"CLI title"}"#],
                        mtime: Date(timeIntervalSince1970: 5000))
-        let rows = catalog().load()
+        let rows = catalog().all()
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows[0].title, "Desktop title")
         XCTAssertEqual(rows[0].sessionID, "cli-1")
@@ -125,7 +139,7 @@ final class SessionCatalogTests: XCTestCase {
                   codex.appendingPathComponent("sessions/rollout-d.jsonl"))
         try write(["{\"id\":\"c1\",\"thread_name\":\"Old name\"}", "junk", "{\"id\":\"c1\",\"thread_name\":\"Final name\"}"]
             .joined(separator: "\n"), codex.appendingPathComponent("session_index.jsonl"))
-        let rows = catalog().load()
+        let rows = catalog().all()
         XCTAssertEqual(rows.map(\.sessionID), ["c1", "c2"])
         XCTAssertEqual(rows[0].title, "Final name")
         XCTAssertEqual(rows[0].projectPath, "/codex/dir")
@@ -145,22 +159,40 @@ final class SessionCatalogTests: XCTestCase {
         let url = codex.appendingPathComponent("sessions/2026/rollout-z.jsonl.zst")
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(out[0..<n]).write(to: url)
-        let rows = catalog().load()
+        let rows = catalog().all()
         XCTAssertEqual(rows.map(\.sessionID), ["z1"])
         XCTAssertEqual(rows[0].projectPath, "/z")
     }
 
-    func test_onlyNewestFilesUpToLimitAreRead() throws {
+    /// Opening the list costs about the same however long the history is.
+    func test_onlyTheFilesOfTheSessionsTakenAreRead() throws {
         for i in 1...5 {
-            try transcript("p", "s\(i)", lines: [#"{"type":"summary","summary":"S"}"#], mtime: Date(timeIntervalSince1970: Double(i) * 100))
+            try transcript("p", "s\(i)", lines: [#"{"type":"summary","summary":"Before"}"#], mtime: Date(timeIntervalSince1970: Double(i) * 100))
         }
-        let rows = catalog(limit: 2).load()
-        XCTAssertEqual(rows.map(\.sessionID), ["s5", "s4"])
-        for i in 1...5 {
-            try write(#"{"type":"session_meta","payload":{"id":"c\#(i)"}}"# + "\n",
-                      codex.appendingPathComponent("sessions/rollout-\(i).jsonl"), mtime: Date(timeIntervalSince1970: Double(i)))
+        var listing = catalog().listing()
+        XCTAssertEqual(listing.next(2).map(\.sessionID), ["s5", "s4"])
+        for i in [2, 4] { try transcript("p", "s\(i)", lines: [#"{"type":"summary","summary":"After"}"#]) }
+        XCTAssertEqual(listing.next(9).map(\.title), ["Before", "After", "Before"], "only s5, s4 and s3 had been read")
+    }
+
+    func test_aSessionThatCannotBeReadTakesNoPlace() throws {
+        for (id, time) in [("a", 300.0), ("gone", 200), ("b", 100)] {
+            try transcript("p", id, lines: [#"{"type":"summary","summary":"S"}"#], mtime: Date(timeIntervalSince1970: time))
         }
-        XCTAssertEqual(catalog(limit: 2).load().filter { $0.tool == .codex }.map(\.sessionID), ["c5", "c4"])
+        var listing = catalog().listing()
+        try fm.removeItem(at: claude.appendingPathComponent("projects/p/gone.jsonl"))
+        XCTAssertEqual(listing.next(2).map(\.sessionID), ["a", "b"])
+        XCTAssertFalse(listing.hasMore)
+    }
+
+    func test_anOlderCopyDoesNotComeBackOnALaterPage() throws {
+        for (file, id, time) in [("1", "dup", 300.0), ("2", "x", 200), ("3", "dup", 100), ("4", "y", 50)] {
+            try write(#"{"type":"session_meta","payload":{"id":"\#(id)"}}"# + "\n",
+                      codex.appendingPathComponent("sessions/rollout-\(file).jsonl"), mtime: Date(timeIntervalSince1970: time))
+        }
+        var listing = catalog().listing()
+        let pages = [listing.next(1), listing.next(1), listing.next(1), listing.next(1)]
+        XCTAssertEqual(pages.map { $0.map(\.sessionID) }, [["dup"], ["x"], ["y"], []])
     }
 
     func test_claudeSessionRunsWhilePIDIsAlive() throws {
@@ -170,16 +202,34 @@ final class SessionCatalogTests: XCTestCase {
         try write(#"{"pid":111,"sessionId":"live"}"#, claude.appendingPathComponent("sessions/111.json"))
         try write(#"{"pid":222,"sessionId":"dead"}"#, claude.appendingPathComponent("sessions/222.json"))
         try write(#"{"pid":111,"sessionId":"mismatch"}"#, claude.appendingPathComponent("sessions/333.json"))
-        let rows = Dictionary(uniqueKeysWithValues: catalog(alive: { $0 == 111 }).load().map { ($0.sessionID, $0) })
+        let rows = Dictionary(uniqueKeysWithValues: catalog(alive: { $0 == 111 }).all().map { ($0.sessionID, $0) })
         XCTAssertEqual(rows["live"]?.isRunning, true)
         XCTAssertEqual(rows["dead"]?.isRunning, false)
         XCTAssertEqual(rows["other"]?.isRunning, false)
     }
 
+    /// The file outlives its process, whose number another program can then have.
+    func test_claudeSessionOfAnEarlierProcessWithTheSameNumberDoesNotRun() throws {
+        let start = Date(timeIntervalSince1970: 1_790_000_000) // Mon Sep 21 14:13:20 2026 UTC
+        let sessions = [
+            "same": #""procStart":"Mon Sep 21 14:13:20 2026""#,
+            "reused": #""procStart":"Sun Sep 20 09:00:00 2026""#,
+            "elsewhere": #""pidDomain":"linux""#,
+            "untimed": #""pidDomain":"darwin""#
+        ]
+        for (index, (id, field)) in sessions.enumerated() {
+            try transcript("p", id, lines: [#"{"type":"summary","summary":"S"}"#])
+            try write("{\"pid\":\(index + 1),\"sessionId\":\"\(id)\",\(field)}",
+                      claude.appendingPathComponent("sessions/\(index + 1).json"))
+        }
+        let rows = catalog(alive: { _ in true }, started: { _ in start }).all()
+        XCTAssertEqual(Set(rows.filter(\.isRunning).map(\.sessionID)), ["same", "untimed"])
+    }
+
     func test_desktopRowRunsWhenItsCLISessionRuns() throws {
         try desktopRecord(account: "a", id: "1", cli: "cli-1", last: 1000)
         try write(#"{"pid":7,"sessionId":"cli-1"}"#, claude.appendingPathComponent("sessions/7.json"))
-        XCTAssertEqual(catalog(alive: { $0 == 7 }).load().first?.isRunning, true)
+        XCTAssertEqual(catalog(alive: { $0 == 7 }).all().first?.isRunning, true)
     }
 
     func test_codexRunningFollowsTaskOneFinding() throws {
@@ -192,18 +242,10 @@ final class SessionCatalogTests: XCTestCase {
         let unresolved = codex.appendingPathComponent("sessions/2026/rollout-open.jsonl").path
         let aliased = resolved.hasPrefix("/private") ? resolved : "/private" + resolved
         XCTAssertNotEqual(aliased, unresolved)
-        let rows = Dictionary(uniqueKeysWithValues: catalog(open: { [aliased] }).load().map { ($0.sessionID, $0) })
+        let rows = Dictionary(uniqueKeysWithValues: catalog(open: { [aliased] }).all().map { ($0.sessionID, $0) })
         XCTAssertEqual(rows["open"]?.isRunning, true)
         // No 120-second fallback: a recent file that nobody holds open is not running.
         XCTAssertEqual(rows["fresh"]?.isRunning, false)
-    }
-
-    func test_desktopRecordsAreCappedAtLimit() throws {
-        for i in 1...4 {
-            try write(#"{"sessionId":"local_\#(i)","title":"T\#(i)","lastActivityAt":\#(i * 1000)}"#,
-                      desktop.appendingPathComponent("a/org/local_\(i).json"), mtime: Date(timeIntervalSince1970: Double(i)))
-        }
-        XCTAssertEqual(catalog(limit: 2).load().map(\.sessionID), ["local_4", "local_3"])
     }
 
     func test_symlinkedSessionsAndProjectFoldersAreFollowed() throws {
@@ -215,7 +257,7 @@ final class SessionCatalogTests: XCTestCase {
         try write(#"{"type":"summary","summary":"Linked"}"# + "\n", realProject.appendingPathComponent("lnk.jsonl"))
         try fm.createDirectory(at: claude.appendingPathComponent("projects"), withIntermediateDirectories: true)
         try fm.createSymbolicLink(at: claude.appendingPathComponent("projects/p"), withDestinationURL: realProject)
-        XCTAssertEqual(Set(catalog().load().map(\.sessionID)), ["L1", "lnk"])
+        XCTAssertEqual(Set(catalog().all().map(\.sessionID)), ["L1", "lnk"])
     }
 
     func test_duplicateSessionIDsKeepTheLatestCopy() throws {
@@ -223,16 +265,16 @@ final class SessionCatalogTests: XCTestCase {
         try transcript("p2", "dup", lines: [#"{"type":"summary","summary":"New"}"#], mtime: Date(timeIntervalSince1970: 200))
         try desktopRecord(account: "a", id: "1", cli: "same", title: "Early", last: 1000)
         try desktopRecord(account: "b", id: "2", cli: "same", title: "Later", last: 9000)
-        let rows = Dictionary(uniqueKeysWithValues: catalog().load().map { ($0.sessionID, $0) })
+        let rows = Dictionary(uniqueKeysWithValues: catalog().all().map { ($0.sessionID, $0) })
         XCTAssertEqual(rows["dup"]?.title, "New")
         XCTAssertEqual(rows["same"]?.title, "Later")
-        XCTAssertEqual(catalog().load().count, 2)
+        XCTAssertEqual(catalog().all().count, 2)
     }
 
     func test_equalActivityDuplicatesResolveByPath() throws {
         try desktopRecord(account: "b", id: "1", title: "FromB", last: 1000)
         try desktopRecord(account: "a", id: "1", title: "FromA", last: 1000)
-        XCTAssertEqual(catalog().load().first?.title, "FromA")
+        XCTAssertEqual(catalog().all().first?.title, "FromA")
     }
 
     func test_emptyStringsCountAsAbsent() throws {
@@ -241,7 +283,7 @@ final class SessionCatalogTests: XCTestCase {
         try transcript("p", "c1", lines: [#"{"type":"summary","summary":"From CLI"}"#, #"{"type":"user","cwd":"","message":{"content":"x"}}"#])
         try transcript("p", "e1", lines: [#"{"type":"summary","summary":"Sum"}"#, #"{"type":"custom-title","customTitle":""}"#,
                                           #"{"type":"user","cwd":""}"#])
-        let rows = Dictionary(uniqueKeysWithValues: catalog().load().map { ($0.sessionID, $0) })
+        let rows = Dictionary(uniqueKeysWithValues: catalog().all().map { ($0.sessionID, $0) })
         XCTAssertEqual(rows["c1"]?.title, "From CLI")
         XCTAssertNil(rows["c1"]?.projectPath)
         XCTAssertEqual(rows["c1"]?.resumeCommand, "claude --resume c1")
@@ -250,18 +292,30 @@ final class SessionCatalogTests: XCTestCase {
     }
 
     func test_resumeCommandQuotesPath() {
-        let a = SessionSummary(id: "claudeCode:abc", tool: .claudeCode, sessionID: "abc", title: "t",
+        let a = SessionSummary(tool: .claudeCode, sessionID: "abc", title: "t",
                                projectPath: "/tmp/it's here", lastActivity: now, isRunning: false)
         XCTAssertEqual(a.resumeCommand, "cd '/tmp/it'\\''s here' && claude --resume abc")
-        let b = SessionSummary(id: "codex:x", tool: .codex, sessionID: "x", title: "t",
+        let b = SessionSummary(tool: .codex, sessionID: "x", title: "t",
                                projectPath: nil, lastActivity: now, isRunning: false)
         XCTAssertEqual(b.resumeCommand, "codex resume x")
         XCTAssertEqual(SessionTool.claudeCode.label, "Claude Code")
         XCTAssertEqual(SessionTool.codex.label, "Codex")
     }
 
+    /// The id comes from a file name or from another Mac, and the command is pasted into a shell.
+    func test_resumeCommandQuotesAnUnusualSessionID() {
+        func command(_ tool: SessionTool, _ sessionID: String) -> String {
+            SessionSummary(tool: tool, sessionID: sessionID, title: "t", projectPath: nil,
+                           lastActivity: now, isRunning: false).resumeCommand
+        }
+        XCTAssertEqual(command(.claudeCode, "a; rm -r x"), "claude --resume 'a; rm -r x'")
+        XCTAssertEqual(command(.codex, "$(id)'s"), "codex resume '$(id)'\\''s'")
+        XCTAssertEqual(command(.opencode, ""), "opencode --session ''")
+        XCTAssertEqual(command(.grok, "01J-ab_c.9"), "grok --resume 01J-ab_c.9")
+    }
+
     func test_missingSourcesGiveEmptyList() {
-        XCTAssertEqual(catalog().load(), [])
+        XCTAssertEqual(catalog().all(), [])
     }
 
     func test_standardSourcesFollowEnvironment() {
@@ -278,7 +332,7 @@ final class SessionCatalogTests: XCTestCase {
         XCTAssertEqual(f.claudeConfigDir.path, "/Users/u/.claude")
     }
 
-    func test_loadPagePaginatesAcrossAllSourcesWithoutLimit() throws {
+    func test_pagesGoAcrossTheTools() throws {
         // Interleave timestamps across Claude transcripts, Codex rollouts, and Desktop-only records.
         for i in 1...4 {
             try transcript("p", "cl-\(i)", lines: [#"{"type":"summary","summary":"CL \#(i)"}"#],
@@ -289,28 +343,17 @@ final class SessionCatalogTests: XCTestCase {
         }
         try desktopRecord(account: "a", id: "desk1", title: "Desktop Only", last: 275_000)
 
-        let cat = catalog(limit: 3)
-        var collected: [SessionSummary] = []
-        var cursor: SessionPageCursor?
-        var pages = 0
-        repeat {
-            let page = cat.loadPage(after: cursor, pageSize: 3)
-            collected.append(contentsOf: page.sessions)
-            cursor = page.nextCursor
-            pages += 1
-            if !page.hasMore {
-                XCTAssertNil(page.nextCursor)
-                break
-            }
-        } while pages < 10
-
-        XCTAssertEqual(pages, 3)
-        XCTAssertEqual(collected.map(\.sessionID), [
+        var listing = catalog().listing()
+        let collected = listing.next(3) + listing.next(3)
+        XCTAssertTrue(listing.hasMore)
+        let last = listing.next(3)
+        XCTAssertFalse(listing.hasMore)
+        XCTAssertEqual((collected + last).map(\.sessionID), [
             "cx-4", "cl-4", "cx-3", "cl-3", "local_desk1", "cx-2", "cl-2", "cx-1", "cl-1"
         ])
     }
 
-    func test_loadPageExcludesArchivedDesktopAndMatchingCLITranscript() throws {
+    func test_theListExcludesArchivedDesktopAndMatchingCLITranscript() throws {
         try desktopRecord(account: "a", id: "arch", cli: "cli-arch", title: "Archived", last: 5_000_000, archived: true)
         try transcript("p", "cli-arch", lines: [#"{"type":"summary","summary":"Should stay hidden"}"#],
                        mtime: Date(timeIntervalSince1970: 6000))
@@ -320,22 +363,25 @@ final class SessionCatalogTests: XCTestCase {
                   codex.appendingPathComponent("archived_sessions/rollout-arch.jsonl"),
                   mtime: Date(timeIntervalSince1970: 7000))
 
-        let page = catalog().loadPage(after: nil, pageSize: 10)
-        XCTAssertEqual(page.sessions.map(\.sessionID), ["cli-keep"])
-        XCTAssertFalse(page.hasMore)
+        XCTAssertEqual(catalog().all().map(\.sessionID), ["cli-keep"])
     }
 
-    func test_loadPageHandlesEqualTimestampsWithIDTieBreaker() throws {
+    func test_sessionsOfTheSameTimeAreInOrderOfTheirIDs() throws {
         let sameTime = Date(timeIntervalSince1970: 5000)
         for id in ["a", "b", "c", "d"] {
             try transcript("p", id, lines: [#"{"type":"summary","summary":"\#(id)"}"#], mtime: sameTime)
         }
-        let cat = catalog()
-        let p1 = cat.loadPage(after: nil, pageSize: 2)
-        XCTAssertEqual(p1.sessions.map(\.sessionID), ["a", "b"])
-        XCTAssertTrue(p1.hasMore)
-        let p2 = cat.loadPage(after: p1.nextCursor, pageSize: 2)
-        XCTAssertEqual(p2.sessions.map(\.sessionID), ["c", "d"])
-        XCTAssertFalse(p2.hasMore)
+        var listing = catalog().listing()
+        XCTAssertEqual(listing.next(2).map(\.sessionID), ["a", "b"])
+        XCTAssertTrue(listing.hasMore)
+        XCTAssertEqual(listing.next(2).map(\.sessionID), ["c", "d"])
+        XCTAssertFalse(listing.hasMore)
+    }
+}
+
+extension SessionCatalog {
+    func all() -> [SessionSummary] {
+        var listing = listing()
+        return listing.next(1_000)
     }
 }

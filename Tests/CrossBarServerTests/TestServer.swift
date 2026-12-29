@@ -1,3 +1,4 @@
+import CrossBarLinkLines
 import CrossBarMessages
 import Foundation
 import XCTest
@@ -42,11 +43,12 @@ final class TestServer {
        "fetched_at":1798340400,"expires_at":1798341000,
        "resources":{
          "session":{"kind":"consumption","unit":"percent","used":42,"limit":100,"remaining":58,"utilization":0.42,"resetsAt":"2026-12-27T07:00:00.000Z","windowSeconds":18000},
-         "weekly":{"kind":"consumption","unit":"percent","used":31,"limit":100,"remaining":69,"utilization":0.31,"resetsAt":"2026-12-30T00:00:00.000Z","windowSeconds":604800}}},
+         "weekly":{"kind":"consumption","unit":"percent","used":31,"limit":100,"remaining":69,"utilization":0.31,"resetsAt":"2026-12-30T00:00:00.000Z","windowSeconds":604800}},
+       "titles":{"session":"Session","weekly":"Weekly"}},
       {"key":"claude:fedcba9876543210","provider":"claude","provider_name":"Claude","name":"Personal","problem":"Sign in again to read usage.","resources":{}},
       {"key":"openrouter:local-5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10-7d3c9a10-0000-4000-8000-000000000001","provider":"openrouter","provider_name":"OpenRouter","name":"OpenRouter",
        "fetched_at":1798340400,"expires_at":1798341000,
-       "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}}}]}
+       "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}},"titles":{"balance":"Balance"}}]}
     """
 
     static let seats = """

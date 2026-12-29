@@ -1,3 +1,4 @@
+import CrossBarAccounts
 import SwiftUI
 
 struct DashboardLiveRow: View {
@@ -68,6 +69,7 @@ struct DashboardLiveRow: View {
             items: resetClaim?.items ?? [],
             showsActions: hover.openedExplicitly,
             onPinChange: { pinned in hover.setPinned(pinned) },
+            onResetPress: { hover.resetPressed() },
             claim: resetClaim.map { service in
                 { item, requestID in await service.claim(item, requestID: requestID) }
             }

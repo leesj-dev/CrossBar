@@ -1,11 +1,12 @@
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
 final class AccountRenameStoreTests: XCTestCase {
-    func testCommitSavesTheTrimmedDraft() {
+    func testCommitSavesTheTrimmedDraft() async {
         let (accounts, renaming) = makeStores()
-        let account = accounts.add(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
+        let account = await accounts.added(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
 
         renaming.begin(account.cardID)
         renaming.draft = "  Personal \n"
@@ -15,9 +16,9 @@ final class AccountRenameStoreTests: XCTestCase {
         XCTAssertNil(renaming.edit)
     }
 
-    func testCommittingAnEmptyDraftKeepsTheName() {
+    func testCommittingAnEmptyDraftKeepsTheName() async {
         let (accounts, renaming) = makeStores()
-        let account = accounts.add(kind: .codex, label: "alex@example.com", credential: .oauth(.init(accessToken: "key")))
+        let account = await accounts.added(kind: .codex, label: "alex@example.com", credential: .oauth(.init(accessToken: "key")))
 
         renaming.begin(account.cardID)
         renaming.draft = " \t "
@@ -27,9 +28,9 @@ final class AccountRenameStoreTests: XCTestCase {
         XCTAssertNil(renaming.edit)
     }
 
-    func testCancelDiscardsTheDraft() {
+    func testCancelDiscardsTheDraft() async {
         let (accounts, renaming) = makeStores()
-        let account = accounts.add(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
+        let account = await accounts.added(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
 
         renaming.begin(account.cardID)
         renaming.draft = "AM2"
@@ -40,9 +41,9 @@ final class AccountRenameStoreTests: XCTestCase {
         XCTAssertNil(renaming.edit)
     }
 
-    func testAnUnchangedDraftDoesNotTouchTheAccounts() {
+    func testAnUnchangedDraftDoesNotTouchTheAccounts() async {
         let (accounts, renaming) = makeStores()
-        let account = accounts.add(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
+        let account = await accounts.added(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
         renaming.begin(account.cardID)
         renaming.draft = " AM1 "
         accounts.didChange = { XCTFail("a no-op rename must not make AppContainer re-apply the layout") }
@@ -50,23 +51,23 @@ final class AccountRenameStoreTests: XCTestCase {
         renaming.commit()
     }
 
-    func testBeginningAnotherRenameSavesTheOpenOne() {
+    func testBeginningAnotherRenameSavesTheOpenOne() async {
         let (accounts, renaming) = makeStores()
-        let first = accounts.add(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
-        let second = accounts.add(kind: .claude, label: "AM2", credential: .oauth(.init(accessToken: "key")))
+        let first = await accounts.added(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
+        let second = await accounts.added(kind: .claude, label: "AM2", credential: .oauth(.init(accessToken: "key")))
 
         renaming.begin(first.cardID)
         renaming.draft = "Work"
         renaming.begin(second.cardID)
 
         XCTAssertEqual(accounts.account(cardID: first.cardID)?.label, "Work")
-        XCTAssertEqual(renaming.edit?.providerID, second.cardID)
+        XCTAssertEqual(renaming.edit?.cardID, second.cardID)
         XCTAssertEqual(renaming.draft, "AM2")
     }
 
-    func testAStaleEditCannotCloseTheNextOne() throws {
+    func testAStaleEditCannotCloseTheNextOne() async throws {
         let (accounts, renaming) = makeStores()
-        let account = accounts.add(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
+        let account = await accounts.added(kind: .claude, label: "AM1", credential: .oauth(.init(accessToken: "key")))
 
         renaming.begin(account.cardID)
         let stale = try XCTUnwrap(renaming.edit)
@@ -77,7 +78,7 @@ final class AccountRenameStoreTests: XCTestCase {
         renaming.commit(stale)
         renaming.cancel(stale)
 
-        XCTAssertEqual(renaming.edit?.providerID, account.cardID)
+        XCTAssertEqual(renaming.edit?.cardID, account.cardID)
         XCTAssertEqual(accounts.account(cardID: account.cardID)?.label, "AM1")
     }
 
@@ -91,22 +92,22 @@ final class AccountRenameStoreTests: XCTestCase {
 
     func testFullNamePairsProviderAndAccountName() {
         XCTAssertEqual(
-            Provider(id: "claude@1", kind: .claude, accountLabel: "AM1").fullName,
+            AccountCard(id: "claude@1", kind: .claude, accountLabel: "AM1").fullName,
             "Claude · AM1"
         )
         XCTAssertEqual(
-            Provider(id: "claude@2", kind: .claude, accountLabel: "").fullName,
+            AccountCard(id: "claude@2", kind: .claude, accountLabel: "").fullName,
             "Claude"
         )
         XCTAssertEqual(
-            Provider(id: "codex@1", kind: .codex, accountLabel: "chatgpt").fullName,
+            AccountCard(id: "codex@1", kind: .codex, accountLabel: "chatgpt").fullName,
             "ChatGPT"
         )
     }
 
     private func makeStores() -> (AccountStore, AccountRenameStore) {
         let defaults = isolatedDefaults()
-        let accounts = AccountStore(defaults: defaults, vault: InMemoryCredentialVault())
+        let accounts = AccountStore.forTesting(defaults: defaults)
         return (accounts, AccountRenameStore(accounts: accounts))
     }
 }

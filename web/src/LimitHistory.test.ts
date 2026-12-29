@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LimitHistory } from "./api.js";
+import { api, type LimitHistory } from "./api.js";
 import { buildProviders } from "./limits.js";
 import LimitsCard from "./LimitsCard.svelte";
 
@@ -73,7 +73,7 @@ function renderCard(view: "used" | "left" = "used"): void {
     ],
     Date.parse("2026-12-22T09:01:00Z"),
   );
-  render(LimitsCard, { provider: provider!, timezone: "UTC", view });
+  render(LimitsCard, { provider: provider!, timezone: "UTC", view, loadHistory: api.history });
 }
 
 const toggle = () => screen.getByRole("button", { name: "Weekly history" });

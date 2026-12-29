@@ -1,3 +1,4 @@
+import CrossBarLinkLines
 import CrossBarMessages
 import Foundation
 import Synchronization
@@ -10,6 +11,45 @@ final class LocalServerTests: XCTestCase {
     private static let id = TestServer.id
 
     // MARK: Start and stop
+
+    func testTakingOverFollowsMessagesAndReturnsErrors() async throws {
+        let folder = try temporaryFolder().appendingPathComponent("Server")
+        let running = try await Running.start(folder, phone: false)
+        let server = running.server
+        let id = "9c2f6f0e-1111-4c55-8a7b-0d5c1c1f2a11"
+        let token = try await server.beginTakingOver(id: id, name: "Mini")
+        XCTAssertFalse(token.isEmpty)
+        server.send(.rename(mac: id, "Desk", namedAt: nil))
+        do {
+            try await server.takePage(Data("{}".utf8), firstFrom: id)
+            XCTFail("accepted an unreadable archive")
+        } catch {
+            XCTAssertEqual(error as? Failure, .badRequest)
+        }
+        let page = try HubArchive(phone: false).reply().body
+        try await server.takePage(page, firstFrom: id)
+        let device = try XCTUnwrap(Database(folder: folder).device(tokenHash: Secret.hash(token)))
+        XCTAssertEqual(device.name, "Desk")
+        XCTAssertFalse(device.came)
+        let db = try Database(folder: folder).connection
+        try db.script("CREATE TRIGGER fail BEFORE DELETE ON device BEGIN SELECT RAISE(ABORT, 'full'); END")
+        do {
+            try await server.stopTakingOver()
+            XCTFail("ignored a database error")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, (error as? SQLiteError)?.description)
+        }
+        try db.script("DROP TRIGGER fail")
+        try await server.stopTakingOver()
+        await server.stop()
+        XCTAssertTrue(try Database(folder: folder).devices().isEmpty)
+        do {
+            try await server.stopTakingOver()
+            XCTFail("a stopped server accepted a call")
+        } catch {
+            XCTAssertEqual(error as? Failure, .starting)
+        }
+    }
 
     func testStopEndsItAlsoWithAnOpenConnection() async throws {
         let folder = try temporaryFolder().appendingPathComponent("Server")
@@ -66,13 +106,17 @@ final class LocalServerTests: XCTestCase {
 
         // An update starts the new one while the old one is ending.
         let next = Running.make(folder)
-        let starting = Task { try await next.server.start(Running.hello(phone: false)) }
+        var greeting = Running.hello(phone: false)
+        greeting.appVersion = "1.2.3"
+        let starting = Task { [greeting] in try await next.server.start(greeting) }
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(next.events.waiting, 0)
         await first.server.stop()
         try await starting.value
         let ready = await next.events.next("ready")
         XCTAssertEqual(ready["protocol"], json("1"))
+        XCTAssertEqual(ready["version"].text, greeting.appVersion)
+        XCTAssertTrue(next.log.text.contains("version \(greeting.appVersion)"))
         await next.server.stop()
     }
 
@@ -234,6 +278,15 @@ final class LocalServerTests: XCTestCase {
         await server.server.stop()
     }
 
+    func testSlowMacReportCanBeRetried() async throws {
+        let server = try await Running.start(try temporaryFolder(), phone: false, macs: true)
+        let (token, _) = try await server.connectMac()
+        let client = try Client(server.port)
+        client.write("PUT /api/v1/mac/usage HTTP/1.1\r\nHost: \(server.host)\r\nAuthorization: Bearer \(token)\r\nContent-Length: 9\r\n\r\n{")
+        XCTAssertEqual(Client.refusal(client.readToEnd()), "408 request_timeout")
+        await server.server.stop()
+    }
+
     func testSlowAndManyConnectionsAreClosed() async throws {
         let server = try await Running.start(try temporaryFolder(), phone: true)
         let start = ContinuousClock.now
@@ -325,7 +378,7 @@ final class LocalServerTests: XCTestCase {
         await server.server.stop()
 
         let log = server.log.text
-        for expected in ["version 0.1.0", "listening", "paired phone", "wrong code, try 1", "Failed"] {
+        for expected in ["version \(Running.hello(phone: true).appVersion)", "listening", "paired phone", "wrong code, try 1", "Failed"] {
             XCTAssertTrue(log.contains(expected), "\(expected) is missing in: \(log)")
         }
         let token = String(cookie.split(separator: "=").last ?? "")
@@ -626,10 +679,11 @@ private struct Running {
 
     static func start(_ folder: URL, phone: Bool, macs: Bool = false, timing: ServerTiming = Running.timing) async throws -> Running {
         var running = make(folder, timing: timing)
-        try await running.server.start(hello(phone: phone, macs: macs))
+        let greeting = hello(phone: phone, macs: macs)
+        try await running.server.start(greeting)
         let ready = await running.events.next("ready")
         XCTAssertEqual(ready["protocol"], json("1"))
-        XCTAssertEqual(ready["version"].text, "0.1.0")
+        XCTAssertEqual(ready["version"].text, greeting.appVersion)
         running.port = (ready["port"] as? Int) ?? 0
         XCTAssertEqual(running.port != 0, phone || macs)
         _ = await running.events.next("devices")

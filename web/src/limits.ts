@@ -1,8 +1,7 @@
 // Pure view logic for the Limits tab: turns the limits answer into the rows the
-// cards draw. Resources pass through from the providers as received, so every
-// read here tolerates a missing or unexpected field instead of filling in zeros.
+// cards draw. A figure the provider didn't report is left out, never read as zero.
 
-import type { LimitsAccount, Resource } from "./api.js";
+import type { LimitResource, LimitsAccount } from "./api.js";
 
 /** Number of ticks in a usage bar. */
 export const TICK_COUNT = 30;
@@ -23,19 +22,11 @@ export const WARN_PERCENT = 70;
 export const HOT_PERCENT = 90;
 
 export function severity(percent: number): Severity {
+  // The app rounds the remaining share before comparing it with the thresholds.
+  percent = 100 - Math.round(100 - percent);
   if (percent >= HOT_PERCENT) return "hot";
   if (percent >= WARN_PERCENT) return "warn";
   return "ok";
-}
-
-function num(resource: Resource, key: string): number | undefined {
-  const value = resource[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function str(resource: Resource, key: string): string | undefined {
-  const value = resource[key];
-  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /**
@@ -54,21 +45,19 @@ export function resourceLabel(key: string): string {
     .join(" ");
 }
 
+/** The app's name for a limit, else one made from its key. */
+export function limitName(titles: LimitsAccount["titles"], key: string): string {
+  return titles?.[key] ?? resourceLabel(key);
+}
+
 /**
  * Percent of a consumption resource used, from used and limit when both are
- * reported, else from a percent-unit used, else from utilization (0 to 1).
- * Undefined when the provider reported none of them.
+ * reported, else from a percent-unit used. Undefined when the provider reported
+ * neither.
  */
-export function consumptionPercent(resource: Resource): number | undefined {
-  const used = num(resource, "used");
-  const limit = num(resource, "limit");
-  if (used !== undefined && limit !== undefined && limit > 0) {
-    return (used / limit) * 100;
-  }
-  if (used !== undefined && str(resource, "unit") === "percent") return used;
-  const utilization = num(resource, "utilization");
-  if (utilization !== undefined) return utilization * 100;
-  return undefined;
+export function consumptionPercent({ used, limit, unit }: LimitResource): number | undefined {
+  if (used !== undefined && limit !== undefined && limit > 0) return (used / limit) * 100;
+  return unit === "percent" ? used : undefined;
 }
 
 /**
@@ -146,21 +135,21 @@ function formatAmount(value: number): string {
     : value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-function valueRow(key: string, resource: Resource): ValueRow | undefined {
-  const amount = num(resource, "available") ?? num(resource, "used");
+function valueRow(key: string, label: string, resource: LimitResource): ValueRow | undefined {
+  const amount = resource.available ?? resource.used;
   if (amount === undefined) return undefined;
   if (amount === 0 && (key === "rateLimitResets" || /credits$/i.test(key))) return undefined;
-  const unit = str(resource, "unit");
-  if (unit === "usd") {
-    const value = amount.toLocaleString("en-US", { style: "currency", currency: "USD" });
-    return { kind: "value", key, label: resourceLabel(key), value };
+  const { unit } = resource;
+  if (/^[a-z]{3}$/.test(unit)) {
+    const value = amount.toLocaleString("en-US", { style: "currency", currency: unit });
+    return { kind: "value", key, label, value };
   }
-  // "credits" is already the row label; other units say what the number is.
-  const showUnit = unit !== undefined && unit.toLowerCase() !== key.toLowerCase();
+  // A unit that is the row label already isn't repeated; others say what the number is.
+  const showUnit = unit.toLowerCase() !== label.toLowerCase();
   // Units arrive as English plurals ("resets"), so one of them drops the s.
-  const shown = amount === 1 ? unit?.replace(/s$/i, "") : unit;
-  const suffix = showUnit && unit !== "percent" ? ` ${shown}` : "";
-  return { kind: "value", key, label: resourceLabel(key), value: formatAmount(amount) + suffix };
+  const shown = amount === 1 ? unit.replace(/s$/i, "") : unit;
+  const suffix = showUnit && unit !== "percent" && unit !== "count" ? ` ${shown}` : "";
+  return { kind: "value", key, label, value: formatAmount(amount) + suffix };
 }
 
 /**
@@ -168,30 +157,32 @@ function valueRow(key: string, resource: Resource): ValueRow | undefined {
  * first), then balances and other plain values. A resource the provider
  * reported nothing usable for is omitted.
  */
-export function buildRows(resources: LimitsAccount["resources"], now: number): LimitRow[] {
+export function buildRows(
+  resources: LimitsAccount["resources"],
+  now: number,
+  titles?: LimitsAccount["titles"],
+): LimitRow[] {
   const meters: MeterRow[] = [];
   const values: ValueRow[] = [];
-  for (const [key, resource] of Object.entries(resources ?? {})) {
-    if (resource === null || typeof resource !== "object") continue;
-    const kind = str(resource, "kind");
-    const percent = kind === "balance" ? undefined : consumptionPercent(resource);
+  for (const [key, resource] of Object.entries(resources)) {
+    const label = limitName(titles, key);
+    const percent = resource.kind === "balance" ? undefined : consumptionPercent(resource);
     if (percent !== undefined) {
-      const windowSeconds = num(resource, "windowSeconds");
-      const resetsAt = str(resource, "resetsAt");
+      const { windowSeconds, resetsAt } = resource;
       meters.push({
         kind: "meter",
         key,
-        label: resourceLabel(key),
+        label,
         percent,
         severity: severity(percent),
         pace: elapsedPercent(resetsAt, windowSeconds, now),
         reset: formatReset(resetsAt, now),
-        todayDelta: num(resource, "today_delta"),
+        todayDelta: resource.today_delta,
         windowSeconds,
       });
       continue;
     }
-    const row = valueRow(key, resource);
+    const row = valueRow(key, label, resource);
     if (row) values.push(row);
   }
   meters.sort(
@@ -230,7 +221,7 @@ const PROVIDER_ORDER = ["claude", "codex", "antigravity"];
 export function buildProviders(accounts: LimitsAccount[], now: number): ProviderView[] {
   const byKind = new Map<string, ProviderView>();
   for (const account of accounts) {
-    const rows = buildRows(account.resources, now);
+    const rows = buildRows(account.resources, now, account.titles);
     if (rows.length === 0 && !account.problem) continue;
     const kind = account.provider_kind;
     let provider = byKind.get(kind);

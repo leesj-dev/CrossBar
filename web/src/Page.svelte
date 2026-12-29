@@ -117,6 +117,13 @@
   }
 </script>
 
+{#snippet notice(text: string, action: string, onclick: () => void, failed = true)}
+  <div class="notice surface" class:error={failed} role="alert">
+    <span>{text}</span>
+    <button type="button" {onclick}>{action}</button>
+  </div>
+{/snippet}
+
 <div class="am">
   <main class="page">
     <header>
@@ -172,15 +179,9 @@
     </header>
 
     {#if store.outdated}
-      <div class="notice" role="alert">
-        <span>{m.updated()}</span>
-        <button type="button" onclick={() => window.location.reload()}>{m.reload()}</button>
-      </div>
+      {@render notice(m.updated(), m.reload(), () => window.location.reload(), false)}
     {:else if store.unreachable}
-      <div class="notice error" role="alert">
-        <span>{m.no_answer()}</span>
-        <button type="button" onclick={() => void store.open()}>{m.retry()}</button>
-      </div>
+      {@render notice(m.no_answer(), m.retry(), () => void store.open())}
     {/if}
 
     {#if store.needsPairing}
@@ -197,10 +198,11 @@
             {#if desktop}<h2>{m.tab_accounts()}</h2>{/if}
 
             {#if store.appsError}
-              <div class="notice error" role="alert">
-                <span>{m.accounts_load_error({ error: store.appsError })}</span>
-                <button type="button" onclick={() => void store.loadApps()}>{m.retry()}</button>
-              </div>
+              {@render notice(
+                m.accounts_load_error({ error: store.appsError }),
+                m.retry(),
+                () => void store.loadApps(),
+              )}
             {/if}
             {#each macs as mac (mac.id)}
               <AccountsCard
@@ -229,10 +231,11 @@
             {#if desktop}<h2>{m.tab_limits()}</h2>{/if}
 
             {#if store.limitsError}
-              <div class="notice error" role="alert">
-                <span>{m.limits_load_error({ error: store.limitsError })}</span>
-                <button type="button" onclick={() => void store.loadLimits()}>{m.retry()}</button>
-              </div>
+              {@render notice(
+                m.limits_load_error({ error: store.limitsError }),
+                m.retry(),
+                () => void store.loadLimits(),
+              )}
             {/if}
             {#if store.limits?.updated_at && accounts.length === 0 && !store.refreshing}
               <p class="subtle">{m.limits_empty()}</p>
@@ -274,41 +277,6 @@
 
 <style>
   .am {
-    /* Light theme. */
-    --am-ground: radial-gradient(130% 55% at 50% -12%, #c9dcff 0%, #e3eaf6 45%, #eceef2 75%);
-    --am-ink: #111318;
-    --am-on-ink: #eceef2;
-    --am-muted: #5f6470;
-    --am-hair: rgba(17, 19, 24, 0.1);
-    --am-surface: linear-gradient(
-      180deg,
-      rgba(250, 251, 253, 0.6) 0%,
-      rgba(226, 232, 242, 0.5) 100%
-    );
-    --am-wash: radial-gradient(
-      120% 110% at 70% 0%,
-      rgba(96, 150, 255, 0.1) 0%,
-      rgba(96, 150, 255, 0.03) 55%,
-      rgba(96, 150, 255, 0) 100%
-    );
-    --am-card-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(20, 30, 60, 0.07),
-      0 0 0 1px rgba(255, 255, 255, 0.55), 0 2px 4px rgba(20, 30, 60, 0.06),
-      0 20px 36px -20px rgba(20, 30, 60, 0.5);
-    --am-chip: linear-gradient(180deg, #ffffff, #eef0f4);
-    --am-chip-shadow: inset 0 1px 0 #ffffff, 0 6px 14px -8px rgba(20, 30, 60, 0.45);
-    --am-inset: rgba(17, 19, 24, 0.05);
-    --am-seg-on: linear-gradient(180deg, #ffffff, #f3f4f7);
-    --am-seg-shadow: 0 2px 6px -2px rgba(20, 30, 60, 0.3);
-    --am-tick-on: #007aff;
-    --am-tick-off: rgba(17, 19, 24, 0.18);
-    --am-pace: #111318;
-    --am-warn: #b45309;
-    --am-hot: #dc2626;
-    --am-tip-bg: #111318;
-    --am-tip-ink: #f4f4f2;
-    --am-tip-border: rgba(17, 19, 24, 0.08);
-
     position: relative;
     width: 100%;
     min-height: 100lvh;
@@ -318,38 +286,6 @@
     font-family: "Geist", system-ui, -apple-system, sans-serif;
     font-feature-settings: normal;
     line-height: 1.5;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .am {
-      --am-ground: radial-gradient(130% 55% at 50% -12%, #4a1e08 0%, #160904 45%, #000 75%);
-      --am-ink: #f4f4f2;
-      --am-on-ink: #000000;
-      --am-muted: #9c9c98;
-      --am-hair: rgba(255, 255, 255, 0.12);
-      --am-surface: linear-gradient(180deg, rgba(44, 44, 44, 0.78) 0%, rgba(16, 16, 16, 0.72) 100%);
-      --am-wash: radial-gradient(
-        120% 110% at 70% 0%,
-        rgba(255, 110, 50, 0.11) 0%,
-        rgba(255, 110, 50, 0.04) 55%,
-        rgba(255, 110, 50, 0) 100%
-      );
-      --am-card-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 30px -18px rgba(0, 0, 0, 0.9);
-      --am-chip: linear-gradient(180deg, #262626, #151515);
-      --am-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 14px -6px rgba(0, 0, 0, 0.8);
-      --am-inset: rgba(255, 255, 255, 0.07);
-      --am-seg-on: linear-gradient(180deg, #3a3a3a, #262626);
-      --am-seg-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-      --am-tick-on: #0a84ff;
-      --am-tick-off: rgba(255, 255, 255, 0.18);
-      --am-pace: #f4f4f2;
-      --am-warn: #ffb224;
-      --am-hot: #ff5c47;
-      --am-tip-bg: rgba(32, 32, 34, 0.94);
-      --am-tip-ink: #f4f4f2;
-      --am-tip-border: rgba(255, 255, 255, 0.14);
-    }
   }
 
   .page {
@@ -526,10 +462,6 @@
     padding: 12px 16px;
     border-radius: 18px;
     font-size: 14px;
-    background: var(--am-surface);
-    box-shadow: var(--am-card-shadow);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
   }
 
   .notice.error {
@@ -558,38 +490,12 @@
     display: flex;
   }
 
-  .spin {
-    animation: am-spin 0.9s linear infinite;
-  }
-
-  @keyframes am-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   .am :global(button:focus-visible) {
     outline: 2px solid #3b82f6;
     outline-offset: 3px;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation: none;
-    }
-  }
-
   @media (min-width: 1280px) {
-    .am {
-      --am-ground: radial-gradient(90% 60% at 50% -15%, #c9dcff 0%, #e3eaf6 45%, #eceef2 75%);
-    }
-
-    @media (prefers-color-scheme: dark) {
-      .am {
-        --am-ground: radial-gradient(90% 60% at 50% -15%, #4a1e08 0%, #160904 45%, #000 75%);
-      }
-    }
-
     .page {
       max-width: none;
       padding: calc(28px + env(safe-area-inset-top)) 36px 36px;

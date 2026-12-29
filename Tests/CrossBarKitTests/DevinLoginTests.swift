@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 private let userStatus = #"""
@@ -8,8 +9,7 @@ private let userStatus = #"""
  "planStatus":{"planInfo":{"planName":"Max"},"dailyQuotaRemainingPercent":80,"weeklyQuotaRemainingPercent":25}}}
 """#
 private let tokenURL = "https://api.devin.ai/auth/cli/token"
-private let defaultStatusURL = "https://server.codeium.com/exa.seat_management_pb.SeatManagementService/GetUserStatus"
-private let selfServeStatusURL = "https://server.self-serve.windsurf.com/exa.seat_management_pb.SeatManagementService/GetUserStatus"
+private let statusURL = "https://server.codeium.com/exa.seat_management_pb.SeatManagementService/GetUserStatus"
 
 private func jsonBody(_ request: HTTPRequest?) -> [String: Any]? {
     request?.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -22,7 +22,7 @@ final class DevinLoginTests: XCTestCase {
         let http = RoutingHTTPClient { request in
             switch request.url.absoluteString {
             case tokenURL: .json(#"{"token":"eyJ.session.jwt","webapp_host":"app.devin.ai"}"#)
-            case defaultStatusURL: .json(userStatus)
+            case statusURL: .json(userStatus)
             default: .json("{}", status: 404)
             }
         }
@@ -48,7 +48,7 @@ final class DevinLoginTests: XCTestCase {
         XCTAssertEqual(query["cli_pkce_marker"], "1")
         XCTAssertEqual(callback.value, 200)
 
-        XCTAssertEqual(http.requests.map(\.url.absoluteString), [tokenURL, defaultStatusURL])
+        XCTAssertEqual(http.requests.map(\.url.absoluteString), [tokenURL, statusURL])
         let exchange = try XCTUnwrap(jsonBody(http.requests.first) as? [String: String])
         XCTAssertEqual(exchange["code"], "fake-authorization-code")
         let verifier = try XCTUnwrap(exchange["code_verifier"])
@@ -79,22 +79,19 @@ final class DevinLoginTests: XCTestCase {
     }
 
     @MainActor
-    func testARefreshReadsUsageFromTheAccountsOwnServer() async throws {
+    func testARefreshReadsUsage() async throws {
         let account = Account(kind: .devin, label: "rob@example.com")
         let vault = InMemoryCredentialVault()
-        try vault.save(.oauth(OAuthTokens(
-            accessToken: "devin-session-token$abc",
-            extras: [DevinUsageClient.apiServerURLKey: "https://server.self-serve.windsurf.com"]
-        )), for: account.id)
+        try vault.save(.oauth(OAuthTokens(accessToken: "devin-session-token$abc")), for: account.id)
         let http = RoutingHTTPClient { _ in .json(userStatus) }
 
-        let snapshot = try await AccountProviderRuntime(account: account, vault: vault, http: http).refresh().get()
+        let snapshot = try await AccountRuntime(account: account, vault: vault, http: http).refresh().get()
 
         XCTAssertEqual(snapshot.plan, "Max")
         XCTAssertEqual(snapshot.lines, [
             .percent("Daily quota", 20, periodMs: MetricPeriod.dayMs),
             .percent("Weekly quota", 75, periodMs: MetricPeriod.weekMs)
         ])
-        XCTAssertEqual(http.requests.map(\.url.absoluteString), [selfServeStatusURL])
+        XCTAssertEqual(http.requests.map(\.url.absoluteString), [statusURL])
     }
 }

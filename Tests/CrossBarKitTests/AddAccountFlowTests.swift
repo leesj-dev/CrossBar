@@ -1,5 +1,7 @@
+import CrossBarSeats
 import Foundation
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 
 @MainActor
@@ -27,7 +29,7 @@ final class AddAccountFlowTests: XCTestCase {
 
     func testSigningInAgainReplacesTheSignInAndAddsNoAccount() async throws {
         let store = makeStore()
-        let account = store.add(kind: .claude, label: "Personal", credential: .oauth(OAuthTokens(accessToken: "old")))
+        let account = await store.added(kind: .claude, label: "Personal", credential: .oauth(OAuthTokens(accessToken: "old")))
         var replaced: [(AccountCredential, String)] = []
         let flow = AddAccountFlow(
             store: store,
@@ -47,7 +49,8 @@ final class AddAccountFlowTests: XCTestCase {
     }
 
     private func claudeFlow(
-        store: AccountStore, needsSignIn: Bool, open: @escaping @MainActor (_ identity: String) async throws -> Void = { _ in }
+        store: AccountStore, needsSignIn: Bool, limit: SessionLimit = .upTo(2),
+        open: @escaping @MainActor (_ identity: String, _ limit: SessionLimit) async throws -> Void = { _, _ in }
     ) -> AddAccountFlow {
         AddAccountFlow(
             store: store, openURL: { _ in },
@@ -56,14 +59,15 @@ final class AddAccountFlowTests: XCTestCase {
                     ("b@example.com", .oauth(OAuthTokens(accessToken: "access", extras: [OAuthTokens.identityKey: "account/org"])))
                 }
             },
-            claudeAppNeedsSignIn: { $0 == "account/org" && needsSignIn },
+            claudeAppNeedsSignIn: { $0 == "account/org" && needsSignIn ? limit : nil },
             openClaudeAppSignIn: open)
     }
 
     func testAddingAClaudeAccountGoesOnToTheClaudeApp() async throws {
         let store = makeStore()
         var attempts = 0
-        let flow = claudeFlow(store: store, needsSignIn: true) { identity in
+        let flow = claudeFlow(store: store, needsSignIn: true) { identity, sessions in
+            XCTAssertEqual(sessions, .upTo(2))
             XCTAssertEqual(identity, "account/org")
             attempts += 1
             if attempts == 1 { throw LoginError.failed("Claude Desktop stayed open.") }
@@ -84,10 +88,54 @@ final class AddAccountFlowTests: XCTestCase {
         XCTAssertEqual(attempts, 2)
     }
 
+    func testGoingBackWhileTheClaudeAppIsCheckedLeavesTheNextSignInAlone() async throws {
+        let (asked, ask) = AsyncStream.makeStream(of: Void.self)
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        let store = makeStore()
+        var returned = false
+        let flow = AddAccountFlow(
+            store: store, openURL: { _ in },
+            login: { _, _, _, _ in
+                StubLogin { _ in
+                    ("b@example.com", .oauth(OAuthTokens(accessToken: "access", extras: [OAuthTokens.identityKey: "account/org"])))
+                }
+            },
+            claudeAppNeedsSignIn: { _ in
+                ask.yield()
+                // Not cancelled with the sign-in, like the app's own check.
+                await Task { for await _ in answers { break } }.value
+                returned = true
+                return .upTo(2)
+            },
+            openClaudeAppSignIn: { _, _ in })
+        flow.choose(.claude)
+        for await _ in asked { break }
+        flow.back()
+        answer.yield()
+        try await waitUntil { returned }
+        await Task.yield()
+        XCTAssertNil(flow.claudeAppAccountName)
+        XCTAssertFalse(flow.isFinished)
+        XCTAssertEqual(store.accounts.count, 1)
+    }
+
+    func testAddingAnAccountKeepsTheOriginalQuitPermission() async throws {
+        for limit in [SessionLimit.none, .upTo(0)] {
+            let flow = claudeFlow(store: makeStore(), needsSignIn: true, limit: limit) { _, permission in
+                XCTAssertEqual(permission, limit)
+            }
+            flow.choose(.claude)
+            try await waitUntil { flow.claudeAppAccountName != nil }
+            XCTAssertEqual(flow.claudeAppSessions, 0)
+            flow.signInToClaudeApp()
+            try await waitUntil { flow.isFinished }
+        }
+    }
+
     func testNotNowLeavesTheClaudeAppAlone() async throws {
         let store = makeStore()
         var opened = false
-        let flow = claudeFlow(store: store, needsSignIn: true) { _ in opened = true }
+        let flow = claudeFlow(store: store, needsSignIn: true) { _, _ in opened = true }
         flow.choose(.claude)
         try await waitUntil { flow.claudeAppAccountName != nil }
 
@@ -127,7 +175,7 @@ final class AddAccountFlowTests: XCTestCase {
         flow.back()
 
         XCTAssertNil(flow.provider)
-        XCTAssertEqual(flow.selection, .provider(.codex))
+        XCTAssertEqual(flow.selection, .codex)
         XCTAssertNil(flow.prompt)
         XCTAssertNil(flow.errorMessage)
         XCTAssertFalse(flow.isWorking)
@@ -211,7 +259,7 @@ final class AddAccountFlowTests: XCTestCase {
 
     private func makeStore(vault: InMemoryCredentialVault = InMemoryCredentialVault()) -> AccountStore {
         let defaults = isolatedDefaults()
-        return AccountStore(defaults: defaults, vault: vault)
+        return AccountStore.forTesting(defaults: defaults, vault: vault)
     }
 
     func testAPIKeyIsSavedUnderTheTypedName() async throws {

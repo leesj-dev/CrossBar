@@ -31,6 +31,7 @@ struct Device: Equatable {
     var mac: String?
     var createdAt: Int
     var lastSeenAt: Int
+    var came = true
 
     var shown: LinkDevice {
         LinkDevice(id: id, name: name, canChange: canChange, mac: mac, createdAt: createdAt, lastSeenAt: lastSeenAt)
@@ -91,7 +92,8 @@ final class Database {
           parts TEXT NOT NULL,          -- a JSON array as the app sent it, empty when the group is gone
           revision INTEGER NOT NULL UNIQUE,  -- grows with every change
           PRIMARY KEY(mac, day)) STRICT;
-        """
+        """,
+        "ALTER TABLE device ADD COLUMN came INTEGER NOT NULL DEFAULT 1;"
     ]
 
     /// How far back `last_seen_at` may be before it is written again.
@@ -206,12 +208,12 @@ final class Database {
 
     // MARK: Devices
 
-    private static let deviceColumns = "id, name, role, mac, created_at, last_seen_at, named_at"
+    private static let deviceColumns = "id, name, role, mac, created_at, last_seen_at, named_at, came"
 
     private static func device(_ row: SQLiteRow) throws -> Device {
         Device(
             id: try row.text(0), name: try row.text(1), namedAt: try row.int(6), canChange: try row.text(2) == "change",
-            mac: try row.textOrNil(3), createdAt: try row.int(4), lastSeenAt: try row.int(5))
+            mac: try row.textOrNil(3), createdAt: try row.int(4), lastSeenAt: try row.int(5), came: try row.int(7) != 0)
     }
 
     func devices() throws -> [Device] {
@@ -228,11 +230,11 @@ final class Database {
             if let replaced { try connection.run("DELETE FROM device WHERE id = ?1", [replaced]) }
             try connection.run("DELETE FROM device WHERE mac = ?1", [device.mac])
             try connection.run("""
-            INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at, named_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at, named_at, came)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
             """, [
                 device.id, device.name, tokenHash, device.mac == nil ? Self.role(device.canChange) : "mac", device.mac,
-                device.createdAt, device.lastSeenAt, device.namedAt
+                device.createdAt, device.lastSeenAt, device.namedAt, device.came ? 1 : 0
             ])
         }
     }
@@ -253,8 +255,9 @@ final class Database {
         try connection.run("DELETE FROM device WHERE id = ?1", [id]) > 0
     }
 
-    /// Notes that a device was used, at most once in ten minutes, and says whether it wrote anything.
+    /// Notes that a device was used, at most once in ten minutes, and says whether the visible time changed.
     func saw(_ device: Device, now: Int) throws -> Bool {
+        if !device.came { try connection.run("UPDATE device SET came = 1 WHERE id = ?1", [device.id]) }
         let (since, overflow) = now.subtractingReportingOverflow(device.lastSeenAt)
         if !overflow, (0..<Self.seenInterval).contains(since) { return false }
         try connection.run("UPDATE device SET last_seen_at = ?2 WHERE id = ?1", [device.id, now])

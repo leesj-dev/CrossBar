@@ -53,7 +53,7 @@ struct ReorderFramePreferenceKey: PreferenceKey {
 }
 
 /// Keeps continuously changing scroll geometry out of SwiftUI state. The preference updates on every
-/// scroll frame; storing it in `@State` invalidates the whole widget list even though only drag gestures
+/// scroll frame; storing it in `@State` invalidates the whole list even though only drag gestures
 /// need the latest values.
 final class ReorderFrameStore {
     var frames: [String: CGRect] = [:]

@@ -3,6 +3,7 @@ import CoreImage
 import CrossBarServer
 import SwiftUI
 import XCTest
+@testable import CrossBarAccounts
 @testable import CrossBarKit
 @testable import CrossBarLink
 
@@ -27,7 +28,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let defaults = isolatedDefaults()
         let link = servers.store(defaults, tailscaleApp: app, transport: main)
         let container = AppContainer.forTesting(
-            accounts: AccountStore(defaults: defaults, vault: InMemoryCredentialVault()), defaults: defaults, link: link)
+            accounts: AccountStore.forTesting(defaults: defaults), defaults: defaults, link: link)
         container.popover.screen = .settings
         container.popover.settingsTab = tab
         let settings = SettingsScreen(openURL: { [weak self] in self?.opened.append($0) })
@@ -36,7 +37,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
             .environment(container)
             .environment(container.layout)
             .environment(container.popover)
-            .environment(container.dataStore)
+            .environment(container.limitsStore)
         let (_, host) = show(settings, size: CGSize(width: PanelMetrics.width, height: 900))
         addTeardownBlock { @MainActor in link.stop() }
         link.start(macID: UUID())

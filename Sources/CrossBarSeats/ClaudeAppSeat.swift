@@ -1,3 +1,4 @@
+import CrossBarSessions
 import Foundation
 
 /// The Claude app. A change quits it, replaces its sign-in files and opens it again, which ends the Code
@@ -66,7 +67,14 @@ struct ClaudeAppSeat: SeatAdapter {
         var plan = ChangePlan(app: app, account: account, effect: state.effect)
         plan.isCurrent = state.current.contains(account)
         // Signing in again to the account in use quits the app as well.
-        if state.effect == .restartsApp { plan.runningSessions = (try? sessions.running().claudeApp) ?? 0 }
+        if state.effect == .restartsApp {
+            do {
+                plan.runningSessions = try runningSessions()
+            } catch {
+                plan.refusal = reason(error)
+                return plan
+            }
+        }
         guard !plan.isCurrent else { return plan }
         if let problem = state.problem {
             plan.refusal = problem
@@ -76,6 +84,14 @@ struct ClaudeAppSeat: SeatAdapter {
             plan.refusal = await refusal()
         }
         return plan
+    }
+
+    private func runningSessions() throws -> Int {
+        do {
+            return try sessions.running().claudeApp
+        } catch {
+            throw SeatError("CrossBar couldn't count Code sessions in Claude Desktop. Try again.")
+        }
     }
 
     /// A second Claude window keeps its own sign-in in another folder but shares the app's log, so a change
@@ -123,7 +139,7 @@ struct ClaudeAppSeat: SeatAdapter {
         guard login.hasTokens, let accountID = login.accountID else { return nil }
         let prefix = accountID + "/"
         let known = try copies().filter { $0.login.isSameSession(as: login) && $0.identity.hasPrefix(prefix) }.map(\.identity)
-        let logged = ClaudeAppLog.currentIdentity(log: paths.log).flatMap { $0.hasPrefix(prefix) ? $0 : nil }
+        let logged = ClaudeLog.currentIdentity(log: paths.log).map(\.folderKey).flatMap { $0.hasPrefix(prefix) ? $0 : nil }
         let configured = login.organizationID.map { prefix + $0 }
         if let configured, configured == logged {
             return Current(
@@ -142,10 +158,7 @@ struct ClaudeAppSeat: SeatAdapter {
     }
 
     private func copies() throws -> [(identity: String, login: ClaudeAppLogin)] {
-        try store.ready(app).compactMap { key in
-            guard let copy = try store.load(app, key), let login = Self.login(copy) else { return nil }
-            return (copy.identity, login)
-        }
+        try store.copies(app).compactMap { copy in Self.login(copy).map { (copy.identity, $0) } }
     }
 
     private static func login(_ copy: SavedSignIn) -> ClaudeAppLogin? {
@@ -171,15 +184,14 @@ struct ClaudeAppSeat: SeatAdapter {
     /// open the app signed out and isn't offered. It is kept all the same: every Claude window writes to this
     /// log, and the logout can be another one's. Only a change that opened the copy itself forgets it.
     private func endedCopies() throws -> Set<AccountKey> {
-        let notes = try store.notes(app)
-        guard !notes.isEmpty else { return [] }
-        var ended: Set<AccountKey> = []
-        for (identity, endedAt) in ClaudeAppLog.endedSessions(log: paths.log) {
-            let key = app.key(identity)
-            guard notes[key] != nil, let copy = try store.load(app, key), copy.seenAt <= endedAt else { continue }
-            ended.insert(key)
-        }
-        return ended
+        let copies = try store.copies(app)
+        guard !copies.isEmpty else { return [] }
+        let logouts = Dictionary(
+            ClaudeAppLog.endedSessions(log: paths.log).map { (app.key($0.key), $0.value) }, uniquingKeysWith: max)
+        return Set(copies.compactMap { copy in
+            let key = app.key(copy.identity)
+            return logouts[key].map { copy.seenAt <= $0 } == true ? key : nil
+        })
     }
 
     // MARK: Writing
@@ -230,7 +242,7 @@ struct ClaudeAppSeat: SeatAdapter {
         return login.inOrganization(of: copy.identity)
     }
 
-    func change(to account: AccountKey) async throws -> SeatState {
+    func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
         let before = try await keepable()
         if let identity = before?.identity, app.key(identity) == account {
             try await capture()
@@ -241,7 +253,7 @@ struct ClaudeAppSeat: SeatAdapter {
         guard let saved = Self.login(copy), saved.isComplete, let accountID = saved.accountID,
               copy.identity.hasPrefix(accountID + "/") else { throw SeatError.damagedCopy }
         let target = saved.inOrganization(of: copy.identity)
-        let (closed, previous) = try await replaceSignIn(from: before, to: account) { _ in target }
+        let (closed, previous) = try await replaceSignIn(from: before, to: account, signingOut: false, ending: limit) { _ in target }
         // A closed app loads the new sign-in when it is next opened.
         if !closed.isEmpty {
             do {
@@ -257,11 +269,11 @@ struct ClaudeAppSeat: SeatAdapter {
     /// Opens the Claude app on its sign-in screen, so another account can sign in. A signed-in app is quit and
     /// signed out on this Mac only: the account's session stays alive on the server, unlike with the app's
     /// own Log Out, so its saved sign-in keeps working.
-    func beginSignIn(_ account: AccountKey) async throws {
+    func beginSignIn(_ account: AccountKey, ending limit: SessionLimit) async throws {
         if let refusal = await refusal() { throw SeatError(refusal) }
         var closed: [AppInstance] = []
         if let before = try await keepable() {
-            closed = try await replaceSignIn(from: before, to: nil) { .signedOut($0.cookieSchema) }.closed
+            closed = try await replaceSignIn(from: before, to: account, signingOut: true, ending: limit) { .signedOut($0.cookieSchema) }.closed
         }
         do {
             try await desktop.open(closed.first?.bundle)
@@ -289,10 +301,14 @@ struct ClaudeAppSeat: SeatAdapter {
     /// the app is opened again as it was, unless its sign-in is left in doubt: it would write over what is
     /// needed to settle that.
     private func replaceSignIn(
-        from before: Current?, to account: AccountKey?, _ replacement: (ClaudeAppLogin) -> ClaudeAppLogin
+        from before: Current?, to account: AccountKey, signingOut: Bool, ending limit: SessionLimit,
+        _ replacement: (ClaudeAppLogin) -> ClaudeAppLogin
     ) async throws -> (closed: [AppInstance], previous: ClaudeAppLogin) {
         if let refusal = await refusal() { throw SeatError(refusal) }
-        let closed = try await desktop.quitAll(timing, name: "Claude Desktop")
+        let closed = try await desktop.quitAll(timing, name: "Claude Desktop") {
+            let count = try runningSessions()
+            try limit.check(ChangePlan(app: app, account: account, effect: .restartsApp, runningSessions: count))
+        }
         do {
             // Read after quitting: the app may have renewed its tokens on the way out.
             var previous = try ClaudeAppFiles.read(paths)
@@ -308,7 +324,7 @@ struct ClaudeAppSeat: SeatAdapter {
             guard await desktop.instances().isEmpty else {
                 throw SeatError("Claude Desktop was reopened before the account was changed. Try again.")
             }
-            try journal.begin(app, from: identity.map(app.key), to: account, now: now())
+            try journal.begin(app, from: identity.map(app.key), to: signingOut ? nil : account, now: now())
             do {
                 try write(replacement(previous), over: previous)
             } catch {
@@ -344,9 +360,11 @@ struct ClaudeAppSeat: SeatAdapter {
     ) async -> SeatError {
         do {
             // The app has to be closed first: it writes its own state over these files when it quits.
-            _ = try await desktop.quitAll(timing, name: "Claude Desktop")
+            _ = try await desktop.quitAll(timing, name: "Claude Desktop", reopenOnFailure: false) {
+                try SessionLimit.upTo(0).check(ChangePlan(app: app, account: app.key(identity), effect: .restartsApp, runningSessions: runningSessions()))
+            }
         } catch {
-            return app.failed(cause, putBack: false)
+            return SeatError(SeatError.unfinished("quit Claude Desktop").message, leftChanged: true, cause: reason(cause))
         }
         if cause is SessionEnded {
             try? store.forget(app, app.key(identity))
@@ -368,7 +386,7 @@ struct ClaudeAppSeat: SeatAdapter {
     /// Opens the app and waits for its log to name the account it loaded. The settings file proves nothing
     /// here, because CrossBar has just written the account into it.
     private func reopen(_ closed: [AppInstance], expecting identity: String) async throws {
-        let offset = ClaudeAppLog.size(of: paths.log)
+        let offset = ClaudeLog.size(of: paths.log)
         do {
             try await desktop.open(closed.first?.bundle)
         } catch {
