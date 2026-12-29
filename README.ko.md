@@ -10,18 +10,18 @@ CrossBar는 Claude, Codex, Antigravity를 비롯한 AI 도구로 코딩하는 �
 
 <table>
   <tr>
-    <td width="33%" valign="top"><a href="docs/images/usage.png"><img src="docs/images/usage.png" alt="Usage 탭" /></a></td>
-    <td width="33%" valign="top"><a href="docs/images/models.png"><img src="docs/images/models.png" alt="Models 탭" /></a></td>
-    <td width="33%" valign="top"><a href="docs/images/sessions.png"><img src="docs/images/sessions.png" alt="Sessions 탭" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/usage.png"><img src="docs/images/usage.png" alt="Usage 탭" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/models.png"><img src="docs/images/models.png" alt="Models 탭" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/sessions.png"><img src="docs/images/sessions.png" alt="Sessions 탭" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/accounts.png"><img src="docs/images/accounts.png" alt="Accounts 탭" /></a></td>
   </tr>
   <tr>
     <td valign="top"><b>Usage</b>: 오늘, 어제, 최근 30일의 비용과 계정별 세션·주간 한도</td>
     <td valign="top"><b>Models</b>: 모델별 비용이나 토큰을 일 단위 또는 시간 단위로 표시</td>
     <td valign="top"><b>Sessions</b>: 최근 세션의 비용, 토큰, 모델을 프로젝트별, 제공자별 또는 기기별로 표시</td>
+    <td valign="top"><b><a href="#accounts-탭">Accounts</a></b>: 앱마다 쓰는 계정과 추가한 모든 계정</td>
   </tr>
 </table>
-
-위 스크린샷은 0.2.0 버전의 화면입니다. 그 뒤로 네 번째 탭인 [**Accounts**](#accounts-탭)가 생겼고, 세부 모습도 일부 달라졌습니다.
 
 ## 왜 CrossBar인가
 

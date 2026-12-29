@@ -10,18 +10,18 @@ CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigra
 
 <table>
   <tr>
-    <td width="33%" valign="top"><a href="docs/images/usage.png"><img src="docs/images/usage.png" alt="Usage tab" /></a></td>
-    <td width="33%" valign="top"><a href="docs/images/models.png"><img src="docs/images/models.png" alt="Models tab" /></a></td>
-    <td width="33%" valign="top"><a href="docs/images/sessions.png"><img src="docs/images/sessions.png" alt="Sessions tab" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/usage.png"><img src="docs/images/usage.png" alt="Usage tab" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/models.png"><img src="docs/images/models.png" alt="Models tab" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/sessions.png"><img src="docs/images/sessions.png" alt="Sessions tab" /></a></td>
+    <td width="25%" valign="top"><a href="docs/images/accounts.png"><img src="docs/images/accounts.png" alt="Accounts tab" /></a></td>
   </tr>
   <tr>
     <td valign="top"><b>Usage</b>: today's, yesterday's and the last 30 days' cost, and the session and weekly limits of every account</td>
     <td valign="top"><b>Models</b>: cost or tokens per model, day by day or hour by hour</td>
     <td valign="top"><b>Sessions</b>: recent sessions with their cost, tokens and model, by project, provider or device</td>
+    <td valign="top"><b><a href="#accounts-tab">Accounts</a></b>: the account each app uses, and all your accounts</td>
   </tr>
 </table>
-
-The screenshots are from version 0.2.0. Since then there is a fourth tab, [**Accounts**](#accounts-tab), and some details look different.
 
 ## Why CrossBar
 
