@@ -1,6 +1,15 @@
 import AppKit
+import ObjectiveC
 import XCTest
 @testable import CrossBarAccounts
+
+/// On macOS 27, SwiftUI ends a hover at its next layout while the Mac's pointer is hidden, as it can be while
+/// someone types. The pointer of these tests isn't the Mac's, so to them it always shows.
+@MainActor private let showsThePointer: Void = {
+    guard let isHidden = class_getClassMethod(NSCursor.self, NSSelectorFromString("_isHidden")) else { return }
+    let never: @convention(block) (AnyObject) -> Bool = { _ in false }
+    method_setImplementation(isHidden, imp_implementationWithBlock(never))
+}()
 
 /// Pointer events for a view hosted in a quiet window: the real pointer never reaches an offscreen
 /// window, so these deliver what AppKit would. Every `point` is top-left based, in the host's
@@ -8,6 +17,7 @@ import XCTest
 @MainActor
 extension QuietWindowTestCase {
     func hover(_ point: CGPoint, _ window: NSWindow, _ host: NSView) throws {
+        _ = showsThePointer
         let area = try XCTUnwrap(host.trackingAreas.first, "nothing on the section tracks the pointer")
         host.mouseEntered(with: NSEvent.enterExitEvent(
             with: .mouseEntered,

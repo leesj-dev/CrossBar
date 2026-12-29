@@ -54,7 +54,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
     /// neither snaps to a remembered height and then again to the measured one, nor springs past the target.
     func testATabSwitchEasesThePanelOnceToTheNewHeight() async throws {
         let hosted = try await openWithController(accounts: ["Personal", "Work", "Team"])
-        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+        try await waitUntilOpened(hosted)
         let from = hosted.popover.dashboardTab
         let to: DashboardTab = from == .usage ? .models : .usage
         let start = hosted.panel.frame.height
@@ -87,7 +87,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
         // A slow Mac can miss the whole way there.
         for _ in 1...4 where seenGrowing.count < 2 {
             let hosted = try await openWithController(accounts: ["Personal"], sessions: Self.sessions)
-            try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+            try await waitUntilOpened(hosted)
             let start = hosted.panel.frame.height
 
             // Its height is unknown on the first visit and remembered on the second.
@@ -114,8 +114,13 @@ final class PanelContentHeightTests: QuietWindowTestCase {
                 )
 
                 // Afterwards it follows the panel again.
-                hosted.panel.setContentSize(NSSize(width: PanelMetrics.width, height: end - 40))
-                try await waitUntil { abs(self.page(in: hosted).height - (end - 40)) <= 1 }
+                try await waitUntil {
+                    // The app can set its own height again until the switch has settled.
+                    if hosted.panel.frame.height != end - 40 {
+                        hosted.panel.setContentSize(NSSize(width: PanelMetrics.width, height: end - 40))
+                    }
+                    return abs(self.page(in: hosted).height - (end - 40)) <= 1
+                }
 
                 hosted.popover.dashboardTab = .usage
                 try await waitUntil { abs(hosted.panel.frame.height - start) <= 1 && self.fitsContent(hosted) }
@@ -131,7 +136,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
             let hosted = try await openWithController(
                 accounts: (1...accounts).map { "Account \($0)" }, sessions: Array(Self.sessions.prefix(sessions)), reduceMotion: reduceMotion
             )
-            try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+            try await waitUntilOpened(hosted)
             hosted.popover.dashboardTab = .sessions
             try await Task.sleep(for: .milliseconds(700))
             // Longer on a slow Mac. The assertion says which height is wrong.
@@ -176,7 +181,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
     /// The other tab must not keep the height the page was given for the Sessions tab.
     func testLeavingTheSessionsTabWhileThePanelGrowsLetsThePageFollowThePanel() async throws {
         let hosted = try await openWithController(accounts: ["Personal"], sessions: Self.sessions)
-        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+        try await waitUntilOpened(hosted)
         let start = hosted.panel.frame.height
         hosted.popover.dashboardTab = .sessions
         try await waitUntil { hosted.panel.frame.height > start + 20 }
@@ -190,7 +195,7 @@ final class PanelContentHeightTests: QuietWindowTestCase {
     /// The footer of the page that is taller than the panel looks as it does once the panel has the page's height.
     func testTheFooterStaysAtThePanelsEdgeWhileThePanelGrowsToTheSessionsTab() async throws {
         let hosted = try await openWithController(accounts: ["Personal"], sessions: Self.sessions)
-        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+        try await waitUntilOpened(hosted)
         let start = hosted.panel.frame.height
         var growing: [NSColor?]?
         // A slow Mac can miss the whole way there.
@@ -295,6 +300,12 @@ final class PanelContentHeightTests: QuietWindowTestCase {
             slides.append(ContinuousClock.now - started)
         }
         XCTAssertLessThan(try XCTUnwrap(slides.min()), .milliseconds(550), "\(slides)")
+    }
+
+    /// Waits until the panel no longer takes each new size in one step, as it does for 0.3 s after it opens.
+    private func waitUntilOpened(_ hosted: HostedPopover) async throws {
+        try await waitUntil(timeout: .seconds(10)) { hosted.limitsStore.refreshingCardIDs.isEmpty && self.fitsContent(hosted) }
+        try await Task.sleep(for: .milliseconds(400))
     }
 
     private func fitsContent(_ hosted: HostedPopover) -> Bool {
