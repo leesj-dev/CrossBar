@@ -44,6 +44,25 @@ final class AntigravitySeatTests: XCTestCase {
             journal: home.journal, timing: .test, now: { Date() })
     }
 
+    func testTheFlagFileSaysWhichItemHoldsTheSignIn() async throws {
+        let unified = MemoryLoginItem(), plain = MemoryLoginItem()
+        unified.set(valueA, at: Date().addingTimeInterval(-60))
+        plain.set(valueB, at: Date().addingTimeInterval(-60))
+        let item = AntigravityItem(flag: paths.unifiedFlag, unified: unified, plain: plain)
+
+        let withFlag = await seat(item: item).inspect()
+        XCTAssertEqual(withFlag.current, [keyA])
+
+        try FileManager.default.removeItem(at: paths.unifiedFlag)
+        let withoutFlag = await seat(item: item).inspect()
+        XCTAssertEqual(withoutFlag.current, [keyB])
+        XCTAssertNil(withoutFlag.problem)
+
+        try item.delete()
+        XCTAssertNil(try plain.read())
+        XCTAssertEqual(try unified.read(), valueA)
+    }
+
     /// The item as a sign-in some time ago left it, so what the test writes now is newer.
     private func signIn(_ value: Data, secondsAgo: Double = 60) {
         item.set(value, at: Date().addingTimeInterval(-secondsAgo))

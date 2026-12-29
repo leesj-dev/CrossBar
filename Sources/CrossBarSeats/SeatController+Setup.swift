@@ -14,8 +14,12 @@ extension SeatController {
             home: home, claude: claude, browser: CommandLineSignIn.live(home: home, account: claude.account),
             parts: Parts(
                 claudeItem: SecurityCommandItem(app: .claudeCode, service: claude.service, account: claude.account),
-                antigravityItem: SecurityCommandItem(
-                    app: .antigravity, service: AntigravitySeat.service, account: AntigravitySeat.account),
+                antigravityItem: AntigravityItem(
+                    flag: AntigravitySeat.Paths(home: home).unifiedFlag,
+                    unified: SecurityCommandItem(
+                        app: .antigravity, service: AntigravitySeat.service, account: AntigravitySeat.unifiedAccount),
+                    plain: SecurityCommandItem(
+                        app: .antigravity, service: AntigravitySeat.service, account: AntigravitySeat.plainAccount)),
                 claudeApp: RunningAppControl.claude, codexApp: RunningAppControl.codex,
                 antigravityApp: RunningAppControl.antigravity, processes: LiveProcessList(),
                 files: FileSignInStore(root: savedFolder(home)),

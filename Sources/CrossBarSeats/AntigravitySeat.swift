@@ -8,13 +8,18 @@ import Foundation
 /// account can't be told is never saved or replaced.
 struct AntigravitySeat: SeatAdapter {
     static let service = "gemini"
-    static let account = "antigravity-unified"
+    /// The item's account name depends on the kind of sign-in Antigravity uses. See `AntigravityItem`.
+    static let unifiedAccount = "antigravity-unified"
+    static let plainAccount = "antigravity"
 
     struct Paths: Sendable {
         /// `~/.gemini`
         var gemini: URL
         var logs: URL
         var scope: URL
+        var unifiedFlag: URL { Self.unifiedFlag(in: gemini) }
+
+        static func unifiedFlag(in gemini: URL) -> URL { gemini.appendingPathComponent("antigravity-unified-session") }
 
         init(home: URL) {
             gemini = home.appendingPathComponent(".gemini", isDirectory: true)
@@ -347,4 +352,20 @@ struct AntigravitySeat: SeatAdapter {
         if back { await desktop.reopen(closed) }
         return app.failed(cause, putBack: back)
     }
+}
+
+/// Antigravity's item as this Mac has it now: `antigravity-unified` while the flag file for that kind of
+/// sign-in is there, `antigravity` without it. The other one is left alone, as it can be out of date.
+struct AntigravityItem: LoginItem {
+    let flag: URL
+    let unified: any LoginItem
+    let plain: any LoginItem
+
+    private var item: any LoginItem { FileManager.default.fileExists(atPath: flag.path) ? unified : plain }
+
+    func read() throws -> Data? { try item.read() }
+    func write(_ data: Data) throws { try item.write(data) }
+    func delete() throws { try item.delete() }
+    func modifiedAt() throws -> Date? { try item.modifiedAt() }
+    func serviceHasItem() throws -> Bool { try item.serviceHasItem() }
 }

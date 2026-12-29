@@ -96,7 +96,7 @@ struct AntigravitySurroundings: Encodable, Equatable, Sendable {
 
     init(gemini: URL) {
         func attributes(_ url: URL) -> [FileAttributeKey: Any]? { try? FileManager.default.attributesOfItem(atPath: url.path) }
-        unifiedSession = attributes(gemini.appendingPathComponent("antigravity-unified-session"))
+        unifiedSession = attributes(AntigravitySeat.Paths.unifiedFlag(in: gemini))
             .map { ($0[.size] as? NSNumber)?.intValue ?? 0 }
         for folder in ["", "antigravity", "antigravity-cli"] {
             let url = folder.isEmpty ? gemini : gemini.appendingPathComponent(folder)

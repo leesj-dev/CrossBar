@@ -132,7 +132,10 @@ struct SeatRows {
         let plan = plans[state.app]?[key]
         // The account in use isn't ready once its sign-in is known to have ended.
         let action: SeatChoice.Action = !state.ready.contains(key) ? .signIn : state.current.contains(key) ? .none : .change
-        let isRefused = action == .change && plan?.refusal != nil
+        // Antigravity is signed out before another account signs in, which needs the current sign-in saved. With a
+        // problem that fails, and its reason already shows under the app, so choosing would seem to do nothing.
+        let isBlocked = action == .signIn && state.app == .antigravity && state.problem != nil
+        let isRefused = isBlocked || (action == .change && plan?.refusal != nil)
         // Choosing an account to sign in to is the item's title, and why a dimmed one can't be chosen is above
         // them all, so neither is said again here.
         let isEnded = action == .signIn && state.ended?.contains(key) == true

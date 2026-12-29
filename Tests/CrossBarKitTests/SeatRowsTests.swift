@@ -131,6 +131,18 @@ final class SeatRowsTests: XCTestCase {
         XCTAssertEqual(row.choices.last?.detail, "Limits not available yet")
     }
 
+    func testAntigravityWithAProblemOffersNoSignInThatWouldFail() throws {
+        let key = AccountKey(provider: "antigravity", identity: "a")
+        let card = AccountCard(id: "antigravity@a", kind: .antigravity, accountLabel: "a@example.com")
+        let plan = ChangePlan(app: .antigravity, account: key, effect: .immediate, refusal: "It can't be read.")
+        let row = try XCTUnwrap(rows(
+            [state(.antigravity, problem: "It can't be read.")], plans: [.antigravity: [key: plan]],
+            cards: [card], keys: ["antigravity@a": key]).rows.first)
+        XCTAssertEqual(row.choices.map(\.action), [.signIn])
+        XCTAssertEqual(row.choices.map(\.isRefused), [true])
+        XCTAssertEqual(row.refusal, "It can’t be read.")
+    }
+
     func testAppsKeepTheirOwnRowsAndOnlyTheirProvidersAccounts() {
         let all = rows([state(.claudeApp, current: [a]), state(.claudeCode, current: [a]), state(.codex, .unused, current: [x]),
                         state(.antigravity, .notInstalled)]).rows
