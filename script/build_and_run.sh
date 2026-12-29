@@ -58,7 +58,11 @@ ENGINE_BINARY="$APP_HELPERS/crossbar-engine"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 SIGN_ENTITLEMENTS="$ROOT_DIR/script/CrossBar.local.entitlements.plist"
 
-BUILD_ARGS=(-c "$CONFIG")
+# SwiftPM's own build system generates a `Bundle.module` that looks for a package's resources only in the app's
+# root and in this checkout's .build folder, so an app copied to another Mac crashes when KeyboardShortcuts loads
+# its strings (Settings). The one from Xcode's build system also looks in Contents/Resources. `--arch` twice, as
+# in a release, picks it anyway.
+BUILD_ARGS=(-c "$CONFIG" --build-system xcode)
 if [ -n "$RELEASE_VERSION" ]; then
   # One app for Apple silicon and Intel Macs.
   BUILD_ARGS+=(--arch arm64 --arch x86_64)
@@ -83,6 +87,11 @@ if [ ! -x "$BUILD_BINARY" ]; then
 fi
 if [ ! -x "$BUILD_CLI_BINARY" ]; then
   echo "missing built CLI: $BUILD_CLI_BINARY" >&2
+  exit 1
+fi
+
+if grep -aq "could not load resource bundle: from" "$BUILD_BINARY"; then
+  echo "error: $BUILD_BINARY looks for its resources in this checkout and would crash on another Mac" >&2
   exit 1
 fi
 
