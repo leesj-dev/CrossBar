@@ -167,7 +167,7 @@ Claude와 ChatGPT에 더해, OpenUsage 0.8.3에서 가져온 다음 제공자의
 | Vercel      | Token Pass가 있는 팀으로 로그인, 또는 AI Gateway API 키               |
 | Z.ai        | API 키                                                                           |
 
-Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 있거나 mise로 설치되어 있어야 합니다. Antigravity 한도는 CrossBar를 열거나 Refresh를 선택하거나 ⌘R을 누를 때 읽습니다. 백그라운드에서는 이 Mac에서 Antigravity를 새로 사용한 뒤에만 `agy`를 실행해 읽습니다.
+Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 있거나 mise로 설치되어 있어야 합니다. Antigravity 한도는 CrossBar를 열거나 Refresh를 선택하거나 ⌘R을 누를 때 읽습니다. 다른 기기에서 웹 대시보드를 열 때도 읽습니다. 백그라운드에서는 이 Mac에서 Antigravity를 새로 사용한 뒤에만 `agy`를 실행해 읽습니다.
 
 API 키와 토큰은 키체인에 보관합니다. Antigravity 로그인 정보는 `agy`가 `~/Library/Application Support/io.github.leesj-dev.crossbar/` 아래의 비공개 폴더에 계정별로 보관합니다. Antigravity를 제외한 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 예상하는 응답 형태를 기준으로 작성한 테스트로만 동작을 검증했습니다.
 
@@ -205,6 +205,9 @@ CrossBar가 실행되는 동안에는 Claude 데스크톱 앱이 계정별로 �
 ## 앱이 쓰는 계정 바꾸기
 
 CrossBar는 이 Mac의 Claude Desktop, Claude CLI(터미널과 VS Code의 Claude Code), Codex, Antigravity가 로그인된 계정을 바꿀 수 있습니다. 앱은 하나씩 따로 바꿉니다. Claude 앱의 Code 탭은 앱 자체의 로그인으로 Claude Code를 실행하므로, Claude 앱과 터미널의 Claude Code는 서로 다른 계정을 쓸 수 있습니다.
+
+> [!IMPORTANT]
+> **Antigravity:** Google이 허용하지 않을 수 있는 기능이므로, 쓸지는 직접 판단하세요. [약관](https://antigravity.google/terms)에 계정 변경에 관한 내용은 없지만, Antigravity의 로그인 정보를 다른 소프트웨어에서 직접 사용하는 것은 금지되어 있으며 이를 이유로 Antigravity 이용이 정지될 수 있습니다. CrossBar는 이 로그인으로 Google에 아무것도 보내지 않습니다. 키체인에 사본을 보관했다가 선택한 계정의 것을 되돌려 놓을 뿐입니다. 사본은 계정을 바꾼 적이 없어도 CrossBar가 실행 중이면 만들어지고, CrossBar에서 계정을 삭제해도 남습니다. 사용 한도를 읽는 데는 이 기능이 필요하지 않습니다. 한도는 `agy`가 별도의 로그인으로 읽습니다.
 
 계정은 **Accounts** 탭에서 바꿉니다. Return 키를 누르면 이 탭이 열리고, 다시 누르면 이전 탭으로 돌아갑니다.
 

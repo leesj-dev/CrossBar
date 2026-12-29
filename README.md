@@ -167,7 +167,7 @@ Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.3:
 | Vercel      | Sign-in for a team with a Token Pass, or an AI Gateway API key                                  |
 | Z.ai        | API key                                                                                         |
 
-Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, or installed with mise. Its limits refresh when you open CrossBar, choose Refresh, or press ⌘R. In the background, CrossBar runs `agy` only after Antigravity was used on this Mac, not while it is idle.
+Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, or installed with mise. Its limits refresh when you open CrossBar, choose Refresh, or press ⌘R. Opening the web dashboard on another device reads them too. In the background, CrossBar runs `agy` only after Antigravity was used on this Mac, not while it is idle.
 
 API keys and tokens are stored in the Keychain; `agy` keeps each Antigravity sign-in in a private folder under `~/Library/Application Support/io.github.leesj-dev.crossbar/`. Apart from Antigravity, these providers have not been checked with live accounts yet; their behavior is covered by tests written against the responses OpenUsage expects.
 
@@ -205,6 +205,9 @@ Limits:
 ## Changing the account an app uses
 
 CrossBar can change which account Claude Desktop, Claude CLI (Claude Code in a terminal and in VS Code), Codex and Antigravity on this Mac are signed in to. Each is changed on its own: the Claude app's Code tab runs Claude Code with the app's own sign-in, so the Claude app and Claude Code in a terminal can be on different accounts.
+
+> [!IMPORTANT]
+> **Antigravity:** Google may not allow this, so decide for yourself whether to use it. [Its terms](https://antigravity.google/terms) don't mention changing accounts, but they forbid using Antigravity's sign-in directly in other software, and Google may suspend the use of Antigravity for it. CrossBar sends nothing to Google with that sign-in; it keeps copies in the Keychain and puts back the one you choose. It makes the copies while it runs, even if you never change the account, and keeps them when you remove the account from CrossBar. Usage limits don't need any of this: `agy` reads them with a sign-in of its own.
 
 The **Accounts** tab does it. Return opens the tab, and pressed again goes back to the tab before.
 
