@@ -209,9 +209,9 @@ extension ServerState {
         }
     }
 
-    /// The Macs to ask for new readings: this one, and those that have an account it doesn't.
+    /// The Macs to ask for new readings: this one, and those that have an account it doesn't read.
     func readers(now: Int) -> [String] {
-        let own = Set(report.accounts.map(\.key))
+        let own = Set(report.accounts.filter { $0.fetchedAt != nil || $0.problem != nil }.map(\.key))
         let more = orderedOthers.filter { _, other in
             other.isOnline(now: now) && other.report.accounts.contains { !own.contains($0.key) }
         }

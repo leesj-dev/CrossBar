@@ -167,7 +167,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Sparkle
 
-Source: https://github.com/sparkle-project/Sparkle (version 2.10.1, revision ab7d71291238df6e0492143b120c9b696a35f603), used as a SwiftPM dependency of the app for updates. The license below, including its external licenses, is the one shipped with that version.
+Source: https://github.com/sparkle-project/Sparkle (version 2.11.1, revision 7653e0fd5fedeac1951de8059ca891396f8b808c), used as a SwiftPM dependency of the app for updates. The license below, including its external licenses, is the one shipped with that version.
 
 ```text
 Copyright (c) 2006-2013 Andy Matuschak.

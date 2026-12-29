@@ -162,18 +162,21 @@ final class LinkBridge {
     }
 
     /// CrossBar's accounts in the user's order. One whose key isn't known yet is left out. Of two cards for the same
-    /// account, the one read last counts.
+    /// account, the one read last counts. A paused one has only its name, for the apps that are signed in to it.
     private var accounts: [LinkAccount] {
         let (layout, limitsStore, keys) = (container.layout, container.limitsStore, container.accountKeys.keys)
         var newest: [AccountKey: (id: String, readAt: Date)] = [:]
-        let cards = layout.enabledCards()
-        for card in cards {
+        let cards = layout.orderedCards()
+        for card in cards.filter(\.isEnabled) + cards.filter({ !$0.isEnabled }) {
             guard let key = keys[card.id] else { continue }
-            let readAt = limitsStore.snapshots[card.id]?.refreshedAt ?? .distantPast
+            let readAt = card.isEnabled ? limitsStore.snapshots[card.id]?.refreshedAt ?? .distantPast : .distantPast
             if newest[key].map({ readAt > $0.readAt }) ?? true { newest[key] = (card.id, readAt) }
         }
         return cards.compactMap { card in
             guard let key = keys[card.id], newest[key]?.id == card.id else { return nil }
+            guard card.isEnabled else {
+                return LinkAccount(key: key, provider: card.kind.rawValue, providerName: card.displayName, name: card.accountName)
+            }
             let snapshot = limitsStore.snapshots[card.id]
             let descriptors = layout.registry.descriptors(for: card.id)
             return LinkAccount(

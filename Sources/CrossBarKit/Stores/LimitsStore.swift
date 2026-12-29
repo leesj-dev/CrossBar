@@ -69,7 +69,7 @@ final class LimitsStore {
         runtimes = Dictionary(uniqueKeysWithValues: accounts.map { ($0.cardID, previous[$0.cardID] ?? makeRuntime($0)) })
         for account in accounts { runtime(for: account.cardID)?.signIn.account = account }
         for id in previous.keys where runtimes[id] == nil { (previous[id] as? AccountRuntime)?.signIn.isRetired = true }
-        for (id, task) in inFlight where runtimes[id] == nil { task.cancel() }
+        for (id, task) in inFlight where runtimes[id] == nil || isPaused(id) { task.cancel() }
         inFlight = inFlight.filter { runtimes[$0.key] != nil }
         let next = snapshots.filter { runtimes[$0.key] != nil }
         let removed = next.count < snapshots.count
@@ -148,7 +148,7 @@ final class LimitsStore {
         rereadHourly: Bool = false,
         maxAge: TimeInterval? = nil
     ) async -> RefreshOutcome {
-        guard registry.card(id: cardID)?.isEnabled != false else { return .skipped }
+        guard !isPaused(cardID) else { return .skipped }
         if !force, let card = registry.card(id: cardID) {
             if !includeManual, !card.kind.refreshesAutomatically { return .skipped }
             if includeManual, card.needsAntigravitySignIn { return .skipped }
@@ -176,6 +176,7 @@ final class LimitsStore {
             if let next = inFlight[cardID], next != running {
                 return await refresh(cardID: cardID, force: force, rereadHourly: rereadHourly, maxAge: maxAge)
             }
+            guard !isPaused(cardID) else { return .skipped }
         }
         guard let runtime = runtimes[cardID] else { return .skipped }
         let start = ProcessInfo.processInfo.systemUptime
@@ -205,8 +206,8 @@ final class LimitsStore {
             AppLog.debug(.refresh, "dropped \(cardID) refresh; the account was removed")
             return .skipped
         }
-        guard registry.card(id: cardID)?.isEnabled != false else {
-            AppLog.debug(.refresh, "dropped \(cardID) refresh; the account was disabled")
+        guard !isPaused(cardID) else {
+            dropPaused(result, cardID: cardID)
             return .skipped
         }
         guard !Task.isCancelled else {
@@ -214,12 +215,7 @@ final class LimitsStore {
             return .skipped
         }
         let durationMs = durationMilliseconds(since: start)
-        if TimeInterval(durationMs) >= Self.slowRefreshThreshold * 1000 {
-            AppLog.warn(
-                .refresh,
-                "\(cardID) slow refresh (\(durationMs)ms, threshold=\(Int(Self.slowRefreshThreshold * 1000))ms)"
-            )
-        }
+        warnIfSlow(cardID, durationMs)
         let snapshot: AccountSnapshot
         switch result {
         case .failure(let failure):
@@ -231,6 +227,19 @@ final class LimitsStore {
         AppLog.info(.refresh, "\(cardID) ok (\(durationMs)ms)")
         outcome = .refreshed
         return outcome
+    }
+
+    private func isPaused(_ cardID: String) -> Bool { registry.card(id: cardID)?.isEnabled == false }
+
+    /// The provider's wish to wait holds for when the account is back too.
+    private func dropPaused(_ result: Result<AccountSnapshot, RefreshFailure>, cardID: String) {
+        if case .failure(let failure) = result, case .rateLimited = failure.kind { _ = recordFailure(failure, cardID: cardID) }
+        AppLog.debug(.refresh, "dropped \(cardID) refresh; the account was disabled")
+    }
+
+    private func warnIfSlow(_ cardID: String, _ durationMs: Int) {
+        guard TimeInterval(durationMs) >= Self.slowRefreshThreshold * 1000 else { return }
+        AppLog.warn(.refresh, "\(cardID) slow refresh (\(durationMs)ms, threshold=\(Int(Self.slowRefreshThreshold * 1000))ms)")
     }
 
     func refreshHourlyReads() async {

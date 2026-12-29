@@ -47,6 +47,14 @@ final class SeatRowsTests: XCTestCase {
         XCTAssertEqual(row.choices.last?.detail, "Session 42% left")
     }
 
+    /// Its last reading only gets older.
+    func testAPausedAccountShowsNoLimits() throws {
+        var paused = providerA
+        paused.isEnabled = false
+        let row = try XCTUnwrap(rows([state(current: [b], ready: [a], effect: .immediate)], cards: [paused, providerB]).rows.first)
+        XCTAssertEqual(row.choices.map(\.detail), ["Disabled", "Limits not available yet"])
+    }
+
     /// Its sign-in has ended, so the app is on it but can't use it.
     func testAnEndedCurrentAccountIsOfferedAsASignIn() throws {
         var ended = state(current: [a], problem: "It has ended.")

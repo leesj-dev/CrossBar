@@ -12,7 +12,7 @@ export const m = {
   no_answer: () => "Can't reach your Mac. It may be asleep, or CrossBar isn't open.",
   updated: () => "CrossBar was updated. Reload this page.",
   reload: () => "Reload",
-  limits_empty: () => "No accounts yet. Add one in CrossBar on your Mac.",
+  limits_empty: () => "No accounts to show. Add or enable one in CrossBar on your Mac.",
   limits_load_error: ({ error }: { error: string }) => `Couldn't load limits. ${error}`,
   accounts_load_error: ({ error }: { error: string }) => `Couldn't load accounts. ${error}`,
 

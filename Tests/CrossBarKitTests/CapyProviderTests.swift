@@ -15,11 +15,20 @@ final class CapyProviderTests: XCTestCase {
         let readings = account.metricDescriptors.compactMap { snapshot.data(for: $0) }
 
         XCTAssertEqual(readings.map(\.title), ["Credits", "Reviews", "Minutes"])
-        XCTAssertTrue(readings[0].menuBarValue.contains("15"), readings[0].menuBarValue)
+        XCTAssertEqual(readings[0].menuBarValue, "$15")
         XCTAssertTrue(readings[0].valueText.contains("%"), readings[0].valueText)
         XCTAssertEqual(readings[2].values.map(\.number), [30], "no grant: the amount left")
         let resources = LimitsEnvelope.resources(of: snapshot, descriptors: account.metricDescriptors)
         XCTAssertEqual(resources["credits"]?.available, 15)
+    }
+
+    func testTheMenuBarHasTheCents() {
+        for (left, shown) in [(111.55, "$111.55"), (1.6, "$1.60"), (-3.25, "-$3.25")] {
+            let usage = CapyUsage(credits: .init(remaining: left, granted: 320))
+            let account = Account(kind: .capy, label: "Acme")
+            let snapshot = AccountSnapshot(cardID: account.cardID, displayName: "Capy", lines: CapyUsageMapper.map(usage).lines)
+            XCTAssertEqual(account.metricDescriptors.compactMap { snapshot.data(for: $0) }.first?.menuBarValue, shown)
+        }
     }
 
     func testTheNewAccountIsNamedAfterItsOrganization() async throws {

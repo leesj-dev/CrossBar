@@ -192,7 +192,7 @@ enum RefreshCommand {
         let accountIDs = try UsageReader.accountIDs(in: defaults, token: provider)
         guard !accountIDs.isEmpty else {
             return Output(data: UsageReader.read(defaults, accountIDs: []).data, code: ExitCode.nothingFetched,
-                          message: "no accounts yet; open CrossBar and add one")
+                          message: "no accounts to refresh; open CrossBar and add or enable one")
         }
         let startedAt = clock.now()
         let outcome = await RefreshWait(timeout: timeout)

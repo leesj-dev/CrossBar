@@ -136,7 +136,7 @@ describe("Page", () => {
   });
 
   it("says how to begin without accounts, but not before CrossBar has sent them", async () => {
-    const text = "No accounts yet. Add one in CrossBar on your Mac.";
+    const text = "No accounts to show. Add or enable one in CrossBar on your Mac.";
     let limits: object = { refreshing: false, accounts: [] };
     fakeServer({ "GET limits": () => limits, "POST limits/refresh": () => limits });
     const store = new PageStore();

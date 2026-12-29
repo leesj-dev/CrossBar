@@ -104,8 +104,9 @@ package struct MetricReading: Hashable {
     package var menuBarValue: String {
         guard hasData else { return Self.noDataValue }
         if let valueTextOverride { return valueTextOverride }
-        if isGrantedBalance, values.isEmpty, let limit {
-            return MetricFormatter.number(limit - used, kind: kind, style: .tray, currencyCode: currencyCode)
+        // To the cent, as the row shows only the share.
+        if isGrantedBalance, let left = values.first?.number ?? limit.map({ $0 - used }) {
+            return MetricFormatter.number(left, kind: kind, style: .row, currencyCode: currencyCode)
         }
         if let first = values.first {
             return MetricFormatter.number(first.number, kind: first.kind, style: .tray, currencyCode: first.currencyCode)

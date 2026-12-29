@@ -144,7 +144,8 @@ struct SeatRows {
         case .change where isRefused: nil
         case .change: Self.text(plan?.effect ?? state.effect, of: state.app)
         }
-        let about = card.map { limits($0) ?? "Limits not available yet" } ?? (isElsewhere ? nil : "Add it to CrossBar to see its limits")
+        let about = card.map { $0.isEnabled ? limits($0) ?? "Limits not available yet" : "Disabled" }
+            ?? (isElsewhere ? nil : "Add it to CrossBar to see its limits")
         return SeatChoice(
             key: key, title: title(for: key), detail: [isEnded ? "Sign-in expired" : nil, about, effect].compactMap { $0 }.joined(separator: " · "),
             action: action, email: addresses[key] ?? card?.accountLabel.flatMap { $0.contains("@") ? $0 : nil },

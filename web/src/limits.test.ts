@@ -258,6 +258,12 @@ describe("buildRows", () => {
       NOW,
     );
     expect(nonzero.map((row) => row.key)).toEqual(["credits", "rateLimitResets"]);
+
+    const usedUp = buildRows(
+      { reviewCredits: { kind: "balance", unit: "credits", available: 0, limit: 100 } },
+      NOW,
+    );
+    expect(usedUp).toMatchObject([{ value: "0 credits" }]);
   });
 
   it("leaves out the reset and pace a provider did not report instead of zeroing them", () => {

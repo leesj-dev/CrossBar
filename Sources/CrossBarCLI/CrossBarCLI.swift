@@ -58,7 +58,7 @@ struct CrossBarCLI {
                 }
                 let result = try UsageReader.read(settings(of: app), token: provider)
                 finish(result.data,
-                       message: result.hasSnapshots ? nil : "nothing fetched yet; open CrossBar and add or refresh an account",
+                       message: result.hasSnapshots ? nil : "nothing fetched yet; open CrossBar and add, enable or refresh an account",
                        code: result.hasSnapshots ? ExitCode.printed : ExitCode.nothingFetched)
             }
         } catch CLIError.usage(let message) {

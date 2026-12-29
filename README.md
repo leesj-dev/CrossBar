@@ -164,7 +164,7 @@ Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.3:
 | Ollama      | API key                                                                                         |
 | OpenCode    | OpenCode Console sign-in, or a Go API key                                                       |
 | OpenRouter  | API key (a Management key shows the account's balance; a standard key shows its own limits)     |
-| Vercel      | Sign-in for a team with a Token Pass, or an AI Gateway API key                                  |
+| Vercel      | Sign-in or an AI Gateway API key, for a team with a Token Pass                                  |
 | Z.ai        | API key                                                                                         |
 
 Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, or installed with mise. Its limits refresh when you open CrossBar, choose Refresh, or press ⌘R. Opening the web dashboard on another device reads them too. In the background, CrossBar runs `agy` only after Antigravity was used on this Mac, not while it is idle.

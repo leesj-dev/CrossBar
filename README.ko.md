@@ -164,7 +164,7 @@ Claude와 ChatGPT에 더해, OpenUsage 0.8.3에서 가져온 다음 제공자의
 | Ollama      | API 키                                                                           |
 | OpenCode    | OpenCode Console 로그인 또는 Go API 키                                           |
 | OpenRouter  | API 키 (Management 키는 계정 잔액을, 일반 키는 그 키의 한도를 보여 줍니다)       |
-| Vercel      | Token Pass가 있는 팀으로 로그인, 또는 AI Gateway API 키               |
+| Vercel      | Token Pass가 있는 팀의 로그인 또는 AI Gateway API 키               |
 | Z.ai        | API 키                                                                           |
 
 Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 있거나 mise로 설치되어 있어야 합니다. Antigravity 한도는 CrossBar를 열거나 Refresh를 선택하거나 ⌘R을 누를 때 읽습니다. 다른 기기에서 웹 대시보드를 열 때도 읽습니다. 백그라운드에서는 이 Mac에서 Antigravity를 새로 사용한 뒤에만 `agy`를 실행해 읽습니다.

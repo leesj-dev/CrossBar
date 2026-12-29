@@ -156,6 +156,20 @@ final class LinkBridgeTests: XCTestCase {
         XCTAssertEqual(accounts(test.server.last("limits")).count, 0)
     }
 
+    /// An app can still be signed in to it, and is shown with its name.
+    func testAPausedAccountIsOnlyAName() async throws {
+        let test = try await make()
+        let store = test.fixture.container.accounts
+        test.server.forget()
+        store.setEnabled(false, for: store.accounts[0].id)
+        try await waitUntil { test.server.last("limits") != nil }
+        let accounts = accounts(test.server.last("limits"))
+        XCTAssertEqual(accounts.map { $0["name"] as? String }, ["Work", "Personal", "Team"])
+        XCTAssertNil(accounts[0]["fetched_at"])
+        XCTAssertNil(accounts[0]["plan"])
+        XCTAssertEqual((accounts[0]["resources"] as? [String: Any])?.count, 0)
+    }
+
     func testCostsGoOutWhenTheyChanged() async throws {
         let test = try await make(costs: ["claude": [1_798_340_400: 1.02, 1_798_339_800: 0.4125], "grok": [1_798_339_800: 9]])
         await test.fixture.container.usageHistory.refresh()

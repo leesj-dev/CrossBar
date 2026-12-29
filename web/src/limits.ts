@@ -138,7 +138,9 @@ function formatAmount(value: number): string {
 function valueRow(key: string, label: string, resource: LimitResource): ValueRow | undefined {
   const amount = resource.available ?? resource.used;
   if (amount === undefined) return undefined;
-  if (amount === 0 && (key === "rateLimitResets" || /credits$/i.test(key))) return undefined;
+  const isExtra =
+    key === "rateLimitResets" || (/credits$/i.test(key) && resource.limit === undefined);
+  if (amount === 0 && isExtra) return undefined;
   const { unit } = resource;
   if (/^[a-z]{3}$/.test(unit)) {
     const value = amount.toLocaleString("en-US", { style: "currency", currency: unit });

@@ -618,6 +618,8 @@ final class MacsAloneTests: XCTestCase {
         XCTAssertEqual(state.allCosts()["p"]?.map(\.start), [600, Int.max])
         XCTAssertEqual(state.allCosts()["p"]?.last?.dollars, .greatestFiniteMagnitude)
         XCTAssertEqual(state.readers(now: now), [mac, mini])
+        state.others[mini]?.report.accounts = [reading("b", "Read", 5)]
+        XCTAssertEqual(state.readers(now: now), [mac, mini], "this Mac has it but doesn't read it")
         state.others[mini]?.askedAt = Int.min
         XCTAssertEqual(state.readers(now: now), [mac])
     }

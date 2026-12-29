@@ -47,6 +47,34 @@ final class DisabledAccountTests: XCTestCase {
         XCTAssertTrue(http.requests.isEmpty)
     }
 
+    /// A refresh that waits for the one that runs must not follow it, and the provider's wish to wait is kept.
+    func testPausingDuringAReadEndsItAndStartsNoOther() async throws {
+        var account = Account(kind: .codex, label: "Work")
+        let vault = InMemoryCredentialVault()
+        try vault.save(.oauth(.init(accessToken: "key")), for: account.id)
+        let gate = HeldResponse()
+        let http = RoutingHTTPClient { _ in
+            await gate.hold()
+            return HTTPResponse(statusCode: 429, headers: ["Retry-After": "3600"], body: Data())
+        }
+        let runtime = AccountRuntime(account: account, vault: vault, http: http)
+        let store = LimitsStore.forTesting([runtime], defaults: isolatedDefaults())
+        let id = account.cardID
+
+        async let first = store.refresh(cardID: id, force: true)
+        await gate.waitUntilHeld()
+        async let second = store.refresh(cardID: id, force: true)
+        try await Task.sleep(for: .milliseconds(50))
+        account.isPaused = true
+        _ = store.apply([account], registry: CardRegistry(accounts: [account])) { _ in runtime }
+        await gate.release()
+
+        let outcomes = await [first, second]
+        XCTAssertFalse(outcomes.contains(.refreshed))
+        XCTAssertEqual(http.requests.count, 1)
+        XCTAssertNotNil(store.backoffs[id])
+    }
+
     func testAPausedAccountLeavesTheDashboardAndGivesUpItsBadge() {
         var paused = Account(kind: .codex, label: "Home")
         paused.isPaused = true

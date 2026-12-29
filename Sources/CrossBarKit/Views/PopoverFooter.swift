@@ -113,7 +113,7 @@ struct PopoverFooter: View {
 
     private func updateStatusText(now: Date) -> String {
         if isUpdating { return "Updating…" }
-        if !container.accounts.accounts.contains(where: { $0.kind.refreshesAutomatically }) {
+        if !container.accounts.accounts.contains(where: { $0.isEnabled && $0.kind.refreshesAutomatically }) {
             return "Refresh"
         }
         let remaining = max(0, container.limits.nextRefreshAt?.timeIntervalSince(now) ?? limitsStore.refreshInterval)
