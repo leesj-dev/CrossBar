@@ -30,9 +30,18 @@ struct AccountListRow<Grip: View>: View {
             HStack(spacing: Theme.Spacing.m) {
                 ProviderIcon(id: card.icon, side: 18)
                 Text(card.displayName)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(card.isEnabled ? .primary : .secondary)
                     .layoutPriority(1)
-                if let problem {
+                if !card.isEnabled {
+                    Text("Disabled")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                }
+                if card.isEnabled, let problem {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.notice)

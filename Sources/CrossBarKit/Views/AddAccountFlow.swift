@@ -177,9 +177,13 @@ final class AddAccountFlow {
         isWorking = true
         let organization = method == .organizationToken ? organization.trimmed : nil
         let gitHubDomain = gitHubDomain
-        let login = login(kind, method, organization ?? "", gitHubDomain ?? .github)
+        let providerLogin = login(kind, method, organization ?? "", gitHubDomain ?? .github)
         task = Task {
             do {
+                var login = providerLogin
+                if let account = accountSignedInAgain, account.kind == .vercel {
+                    login = try ProviderLogins.keepingTeam(of: await store.credential(for: account.id), in: login)
+                }
                 let result = try await login.login(
                     prompt: { prompt in await self.show(prompt) },
                     pastedCode: input

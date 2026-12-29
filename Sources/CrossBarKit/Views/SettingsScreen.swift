@@ -89,7 +89,7 @@ struct SettingsScreen: View {
     private var displayTab: some View {
         @Bindable var display = container.display
         Section {
-            ForEach(layout.orderedCards()) { card in
+            ForEach(layout.enabledCards()) { card in
                 Toggle(isOn: Binding(
                     get: { display.showsInMenuBar(card.id) },
                     set: { display.setShowsInMenuBar($0, cardID: card.id) }

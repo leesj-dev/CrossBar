@@ -52,6 +52,12 @@ struct DashboardContentView: View {
     private var accountContent: some View {
         if layout.registry.cards.isEmpty {
             EmptyDashboardView { popover.accountSheet = .add }
+        } else if !layout.registry.cards.contains(where: \.isEnabled) {
+            Text("All accounts are disabled. Turn one back on in Accounts.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 22)
         } else if layout.displayGroups.isEmpty {
             Text("Every metric is hidden. Turn them back on in Accounts.")
                 .font(.system(size: 12))

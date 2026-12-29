@@ -27,7 +27,7 @@ The screenshots are from version 0.2.0. Since then there is a fourth tab, [**Acc
 
 ### How it started
 
-CrossBar began with [OpenUsage](https://github.com/robinebers/openusage). Up to 0.7.x, OpenUsage showed a Cost card next to the usage limits, with the list-price cost of your local Claude Code and Codex history. In 0.8.0 the card was gone, and only the limits were left. CrossBar puts the two back together: the providers and usage limits of OpenUsage 0.8.2, with the Cost card of 0.7.
+CrossBar began with [OpenUsage](https://github.com/robinebers/openusage). Up to 0.7.x, OpenUsage showed a Cost card next to the usage limits, with the list-price cost of your local Claude Code and Codex history. In 0.8.0 the card was gone, and only the limits were left. CrossBar puts the two back together: the providers and usage limits of OpenUsage 0.8.3, with the Cost card of 0.7.
 
 Then it adds what a glance at the menu bar was still missing:
 
@@ -44,7 +44,7 @@ Then it adds what a glance at the menu bar was still missing:
 
 - **Limits and costs in one panel.** Session and weekly limits sit beside the cost of your usage, for every account you add. The menu bar itself shows each account's limits, so you rarely need to open the panel.
 - **Prices that follow the published rates.** Every request is priced with long-context tiers, 1-hour cache writes and priority tiers. The rules tokscale-core leaves out are added on top: Claude fast mode, Codex Ultrafast and GPT-5.5 Fast, free Codex auto-review, and DeepSeek's half price outside peak hours. Usage without a known price is left out of the cost, never guessed.
-- **Many tools, one view.** Local history from Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok is counted together. Usage limits are also shown for Amp, Grok Build (formerly Cursor), Devin, Muse Code, Ollama, OpenRouter and Z.ai.
+- **Many tools, one view.** Local history from Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok is counted together. Usage limits are also shown for Amp, Grok Build (formerly Cursor), Devin, Muse Code, Ollama, OpenRouter, Vercel, Capy and Z.ai.
 - **One Claude session list across accounts.** While CrossBar runs, it keeps the Claude desktop app's session lists the same in every account. It backs up the folder first, moves deleted sessions to a trash folder, and holds large deletions until you confirm them.
 - **Change accounts without signing in again.** The Accounts tab changes the account an app uses, one app at a time, once you have signed in to that account there. See [Changing the account an app uses](#changing-the-account-an-app-uses).
 - **All your Macs in one place.** Connect your Macs to add up their costs, list their sessions and change their accounts from any of them. See [Other Macs](#other-macs).
@@ -131,7 +131,7 @@ Once you have more than one account of Claude, ChatGPT or Antigravity, a laptop 
 
 - See which account each app on this Mac uses, and click it to choose another. How that works, and what to avoid, is in [Changing the account an app uses](#changing-the-account-an-app-uses).
 - [Other Macs](#other-macs) you connected have a card of their own.
-- **All Accounts** lists every account in CrossBar, and **Add New Account** adds one.
+- **All Accounts** lists every account in CrossBar, and **Add New Account** adds one. Turn **Enabled** off on an account's page to pause it: it keeps its name, place, settings and sign-in, but is not read or shown until you turn it back on.
 
 ### Settings
 
@@ -149,12 +149,13 @@ An app opened from Finder does not see `CLAUDE_CONFIG_DIR` or `CODEX_HOME` expor
 
 ### Usage limits
 
-Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.2:
+Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.3:
 
 | Provider    | Sign-in                                                                                         |
 | ----------- | ----------------------------------------------------------------------------------------------- |
 | Amp         | Browser sign-in                                                                                 |
 | Antigravity | Google sign-in through the Antigravity CLI (`agy`)                                              |
+| Capy        | Read-only API key (dollar, review credit and machine minute balances)                           |
 | Copilot     | GitHub sign-in (github.com or a GHE.com domain), or an organization and a token for its billing |
 | Devin       | Browser sign-in                                                                                 |
 | Grok        | Browser sign-in                                                                                 |
@@ -163,11 +164,12 @@ Claude and ChatGPT, plus these providers ported from OpenUsage 0.8.2:
 | Ollama      | API key                                                                                         |
 | OpenCode    | OpenCode Console sign-in, or a Go API key                                                       |
 | OpenRouter  | API key (a Management key shows the account's balance; a standard key shows its own limits)     |
+| Vercel      | Sign-in for a team with a Token Pass, or an AI Gateway API key                                  |
 | Z.ai        | API key                                                                                         |
 
 Antigravity needs its CLI, `agy` 1.5.22 or later, in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, or installed with mise. Its limits refresh when you open CrossBar, choose Refresh, or press ⌘R. In the background, CrossBar runs `agy` only after Antigravity was used on this Mac, not while it is idle.
 
-API keys and tokens are stored in the Keychain; `agy` keeps each Antigravity sign-in in a private folder under `~/Library/Application Support/io.github.leesj-dev.crossbar/`. Apart from Antigravity, these providers have not been checked with live accounts yet; their behavior is covered by the tests OpenUsage wrote against recorded responses.
+API keys and tokens are stored in the Keychain; `agy` keeps each Antigravity sign-in in a private folder under `~/Library/Application Support/io.github.leesj-dev.crossbar/`. Apart from Antigravity, these providers have not been checked with live accounts yet; their behavior is covered by tests written against the responses OpenUsage expects.
 
 ## How costs are counted
 

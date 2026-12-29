@@ -12,19 +12,19 @@ package enum UsageReaderError: Error, Sendable {
 @MainActor
 package enum UsageReader {
     package static func read(_ defaults: UserDefaults, token: String? = nil) throws -> UsageReadResult {
-        read(defaults, accounts: try matchingAccounts(in: defaults, token: token))
+        read(defaults, accounts: try matchingAccounts(in: defaults, token: token).filter(\.isEnabled))
     }
 
     /// Only the accounts with these ids, in the order the app lists them. Ids of removed accounts are left out.
     package static func read(_ defaults: UserDefaults, accountIDs: [String]) -> UsageReadResult {
         let wanted = Set(accountIDs)
-        return read(defaults, accounts: AccountStore.load(from: defaults).accounts.filter { wanted.contains($0.cardID) })
+        return read(defaults, accounts: AccountStore.load(from: defaults).accounts.filter { $0.isEnabled && wanted.contains($0.cardID) })
     }
 
     /// The ids (`codex@1a2b3c4d`) of the accounts `token` names: every account when it is nil, every account
     /// of a kind when it names one (`codex`), or the one account it names. Case is ignored.
     package static func accountIDs(in defaults: UserDefaults, token: String? = nil) throws -> [String] {
-        try matchingAccounts(in: defaults, token: token).map(\.cardID)
+        try matchingAccounts(in: defaults, token: token).filter(\.isEnabled).map(\.cardID)
     }
 
     /// When the app last fetched each account, as it saved it: to the whole second. An account with no reading,

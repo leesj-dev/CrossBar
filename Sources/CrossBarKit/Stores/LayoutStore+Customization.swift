@@ -13,8 +13,13 @@ extension LayoutStore {
         orderedCardIDs().compactMap { registry.card(id: $0) }
     }
 
+    /// The cards of the accounts that aren't paused.
+    func enabledCards() -> [AccountCard] {
+        orderedCards().filter(\.isEnabled)
+    }
+
     var displayGroups: [CardMetrics] {
-        orderedCards().compactMap { card in
+        enabledCards().compactMap { card in
             let metrics = orderedSupportedMetrics(for: card.id).filter { isMetricShown($0.id) }
             return metrics.isEmpty ? nil : CardMetrics(card: card, metrics: metrics)
         }

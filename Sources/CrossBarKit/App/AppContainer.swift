@@ -153,9 +153,9 @@ final class AppContainer {
         }
     }
 
-    /// An OpenCode account still on the API key OpenCode took before its Console sign-in.
+    /// An account added with an API key at a provider that also has a sign-in.
     func signsInWithKey(_ cardID: String) async -> Bool {
-        guard let runtime = limitsStore.runtime(for: cardID), runtime.account.kind == .opencodeGo,
+        guard let runtime = limitsStore.runtime(for: cardID), [.opencodeGo, .vercel].contains(runtime.account.kind),
               case .apiKey? = try? await runtime.signIn.loadCredential() else { return false }
         return true
     }

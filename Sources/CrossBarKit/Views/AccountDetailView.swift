@@ -15,19 +15,24 @@ struct AccountDetailView: View {
     @State private var isConfirmingRemoval = false
     @State private var removalError: String?
     @State private var keyAccountID: String?
+    @State private var checkedAccountID: String?
 
     var body: some View {
         if let card = layout.card(id: cardID) {
             VStack(alignment: .leading, spacing: DashboardGrid.sectionSpacing) {
                 let problem = limitsStore.problem(for: cardID)
-                if let problem {
+                if card.isEnabled, let problem {
                     ProblemCard(message: problem)
                 }
                 let account = container.accounts.account(cardID: cardID)
-                if account?.authMethod == .oauth, problem != nil || keyAccountID == cardID {
+                // A Vercel account on a key only replaces the key, so its sign-in waits for that to be known.
+                if card.isEnabled, account?.authMethod == .oauth,
+                   account?.kind != .vercel || (checkedAccountID == cardID && keyAccountID != cardID),
+                   problem != nil || keyAccountID == cardID {
                     signInAgainRow
                 }
                 metricsCard
+                enabledRow(card)
                 if card.kind == .antigravity, !card.needsAntigravitySignIn {
                     infoRow(icon: card.icon, "Refreshes on open, Refresh, or ⌘R.")
                 }
@@ -50,8 +55,29 @@ struct AccountDetailView: View {
                 let usesKey = await container.signsInWithKey(cardID)
                 guard !Task.isCancelled else { return }
                 keyAccountID = usesKey ? cardID : nil
+                checkedAccountID = cardID
             }
         }
+    }
+
+    private func enabledRow(_ card: AccountCard) -> some View {
+        HStack(spacing: 10) {
+            Text("Enabled")
+            Spacer(minLength: 8)
+            Toggle("Enabled", isOn: Binding(
+                get: { layout.card(id: cardID)?.isEnabled ?? true },
+                set: { enabled in
+                    guard let account = container.accounts.account(cardID: cardID) else { return }
+                    container.accounts.setEnabled(enabled, for: account.id)
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, DashboardGrid.cardPadding)
+        .padding(.vertical, PanelMetrics.controlRowPadding)
+        .cardSurface()
     }
 
     @ViewBuilder

@@ -256,6 +256,7 @@ final class LimitsEnvelopeTests: XCTestCase {
             "cursor": ["totalUsage", "grokBot", "autoUsage", "apiUsage", "onDemand", "requests", "credits"],
             "amp": ["agentUsage", "orbHours", "free", "credits"],
             "antigravity": ["geminiSession", "geminiWeekly", "argonWeekly", "nonGeminiSession", "nonGeminiWeekly"],
+            "capy": ["credits", "reviewCredits", "machineMinutes"],
             "copilot": ["premiumCredits", "extraUsage", "chat", "completions"],
             "devin": ["daily", "weekly", "extraUsageBalance"],
             "grok": ["weekly"],
@@ -263,6 +264,7 @@ final class LimitsEnvelopeTests: XCTestCase {
             "ollama": ["session", "weekly", "monthly", "purchasedCredits"],
             "opencode": ["session", "weekly", "monthly"],
             "openrouter": ["balance", "keyLimit"],
+            "vercel": ["session", "monthly", "credits"],
             "zai": ["session", "weekly", "webSearches", "rateLimitResets"]
         ]
 

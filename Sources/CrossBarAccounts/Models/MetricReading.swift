@@ -22,6 +22,8 @@ package struct MetricReading: Hashable {
     package var values: [MetricValue] = []
     package var sessionStartSignal: SessionStartSignal?
     package var showsPaceMarks = false
+    /// What is left of a grant: the row shows its share, the menu bar the amount left.
+    package var isGrantedBalance = false
 
     package enum SessionStartSignal: Hashable {
         /// The provider supplies reset dates for untouched windows. Only exact zero usage marks them fresh.
@@ -90,6 +92,9 @@ package struct MetricReading: Hashable {
     package var valueText: String {
         guard hasData else { return Self.noDataValue }
         if let valueTextOverride { return valueTextOverride }
+        if isGrantedBalance, isBounded {
+            return MetricFormatter.number(fraction * 100, kind: .percent, style: .row)
+        }
         if let first = values.first {
             return MetricFormatter.number(first.number, kind: first.kind, style: .row, currencyCode: first.currencyCode)
         }
@@ -99,6 +104,9 @@ package struct MetricReading: Hashable {
     package var menuBarValue: String {
         guard hasData else { return Self.noDataValue }
         if let valueTextOverride { return valueTextOverride }
+        if isGrantedBalance, values.isEmpty, let limit {
+            return MetricFormatter.number(limit - used, kind: kind, style: .tray, currencyCode: currencyCode)
+        }
         if let first = values.first {
             return MetricFormatter.number(first.number, kind: first.kind, style: .tray, currencyCode: first.currencyCode)
         }

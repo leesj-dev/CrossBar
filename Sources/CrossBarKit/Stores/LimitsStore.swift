@@ -58,10 +58,12 @@ final class LimitsStore {
     /// The sign-ins of all accounts.
     var signIns: [AccountSignIn] { runtimes.keys.compactMap { runtime(for: $0)?.signIn } }
 
-    /// An account that stays keeps its runtime. Returns the ids of the accounts that got a new one.
+    /// An account that stays keeps its runtime. Returns the ids of the accounts to read now: those that got a new
+    /// runtime, and those no longer paused.
     func apply(
         _ accounts: [Account], registry: CardRegistry, makeRuntime: @MainActor (Account) -> any LimitsReading
     ) -> [String] {
+        let paused = Set(self.registry.cards.filter { !$0.isEnabled }.map(\.id))
         self.registry = registry
         let previous = runtimes
         runtimes = Dictionary(uniqueKeysWithValues: accounts.map { ($0.cardID, previous[$0.cardID] ?? makeRuntime($0)) })
@@ -75,7 +77,7 @@ final class LimitsStore {
         if removed { cache.save(next) }
         backoffs = backoffs.filter { runtimes[$0.key] != nil }
         didChange?()
-        return accounts.map(\.cardID).filter { previous[$0] == nil }
+        return accounts.filter { previous[$0.cardID] == nil || ($0.isEnabled && paused.contains($0.cardID)) }.map(\.cardID)
     }
 
     /// `maxAge` replaces the Refresh Every interval as the age below which a shown snapshot is kept.
@@ -85,14 +87,14 @@ final class LimitsStore {
 
     /// When the longest unread of the accounts was read that not every pass reads. Nil if one never was.
     var oldestManualReading: Date? {
-        let readings = registry.cards.filter { !$0.kind.refreshesAutomatically }.map { snapshots[$0.id]?.refreshedAt }
+        let readings = registry.cards.filter { $0.isEnabled && !$0.kind.refreshesAutomatically }.map { snapshots[$0.id]?.refreshedAt }
         return readings.contains(nil) ? nil : readings.compactMap(\.self).min()
     }
 
     @discardableResult
     func refreshManualCards(maxAge: TimeInterval = RefreshSetting.panelOpenMaxAge) async -> [RefreshOutcome] {
         let manualIDs = registry.cards
-            .filter { !$0.kind.refreshesAutomatically }
+            .filter { $0.isEnabled && !$0.kind.refreshesAutomatically }
             .map(\.id)
         guard !manualIDs.isEmpty else { return [] }
         return await refresh(cardIDs: manualIDs, force: false, includeManual: true, maxAge: maxAge)
@@ -146,6 +148,7 @@ final class LimitsStore {
         rereadHourly: Bool = false,
         maxAge: TimeInterval? = nil
     ) async -> RefreshOutcome {
+        guard registry.card(id: cardID)?.isEnabled != false else { return .skipped }
         if !force, let card = registry.card(id: cardID) {
             if !includeManual, !card.kind.refreshesAutomatically { return .skipped }
             if includeManual, card.needsAntigravitySignIn { return .skipped }
@@ -202,6 +205,10 @@ final class LimitsStore {
             AppLog.debug(.refresh, "dropped \(cardID) refresh; the account was removed")
             return .skipped
         }
+        guard registry.card(id: cardID)?.isEnabled != false else {
+            AppLog.debug(.refresh, "dropped \(cardID) refresh; the account was disabled")
+            return .skipped
+        }
         guard !Task.isCancelled else {
             AppLog.debug(.refresh, "cancelled \(cardID) refresh; keeping last-good snapshot")
             return .skipped
@@ -227,7 +234,7 @@ final class LimitsStore {
     }
 
     func refreshHourlyReads() async {
-        for id in registry.cards.map(\.id) {
+        for id in registry.cards.filter(\.isEnabled).map(\.id) {
             guard let runtime = runtimes[id], inFlight[id] == nil, let snapshot = snapshots[id],
                   backoffs[id]?.holds(at: now(), forced: false) != true
             else { continue }

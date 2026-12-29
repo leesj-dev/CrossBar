@@ -27,7 +27,7 @@ CrossBar는 Claude, Codex, Antigravity를 비롯한 AI 도구로 코딩하는 �
 
 ### 시작하게 된 계기
 
-CrossBar는 [OpenUsage](https://github.com/robinebers/openusage)에서 출발했습니다. OpenUsage는 0.7.x까지 사용 한도 옆에 Cost 카드를 보여 주었고, 이 카드는 로컬에 남은 Claude Code와 Codex 기록을 정가로 계산한 비용을 표시했습니다. 그런데 0.8.0에서 이 카드가 사라지고 사용 한도만 남았습니다. 이 점이 아쉬워서, CrossBar는 OpenUsage 0.8.2의 제공자와 사용 한도에 0.7의 Cost 카드를 다시 합쳤습니다.
+CrossBar는 [OpenUsage](https://github.com/robinebers/openusage)에서 출발했습니다. OpenUsage는 0.7.x까지 사용 한도 옆에 Cost 카드를 보여 주었고, 이 카드는 로컬에 남은 Claude Code와 Codex 기록을 정가로 계산한 비용을 표시했습니다. 그런데 0.8.0에서 이 카드가 사라지고 사용 한도만 남았습니다. 이 점이 아쉬워서, CrossBar는 OpenUsage 0.8.3의 제공자와 사용 한도에 0.7의 Cost 카드를 다시 합쳤습니다.
 
 여기에 더해, 메뉴 막대에서 한눈에 보기에는 아직 부족했던 기능을 추가했습니다.
 
@@ -44,7 +44,7 @@ CrossBar는 [OpenUsage](https://github.com/robinebers/openusage)에서 출발했
 
 - **한도와 비용을 한 패널에서 보여 줍니다.** 추가한 모든 계정에 대해 세션 한도와 주간 한도가 사용 비용과 나란히 표시됩니다. 메뉴 막대에도 계정별 한도가 바로 표시되므로, 패널을 열어야 하는 경우가 많지 않습니다.
 - **공개된 요금 체계를 그대로 따릅니다.** 모든 요청에 긴 컨텍스트 구간, 1시간 캐시 쓰기, priority 등급의 단가를 적용합니다. 여기에 tokscale-core가 다루지 않는 규칙도 더합니다. Claude fast 모드, Codex Ultrafast와 GPT-5.5 Fast, 무료인 Codex 자동 리뷰, 피크 시간 외에는 절반 가격인 DeepSeek API가 그런 규칙입니다. 가격을 알 수 없는 사용량은 추정하지 않고 비용에서 제외합니다.
-- **여러 도구를 한 화면에 모읍니다.** Claude Code, Codex, Antigravity, Copilot, OpenCode, Grok의 로컬 기록을 함께 집계합니다. Amp, Grok Build(옛 Cursor), Devin, Muse Code, Ollama, OpenRouter, Z.ai의 사용 한도도 표시합니다.
+- **여러 도구를 한 화면에 모읍니다.** Claude Code, Codex, Antigravity, Copilot, OpenCode, Grok의 로컬 기록을 함께 집계합니다. Amp, Grok Build(옛 Cursor), Devin, Muse Code, Ollama, OpenRouter, Vercel, Capy, Z.ai의 사용 한도도 표시합니다.
 - **Claude 세션 목록을 계정 사이에서 하나로 맞춥니다.** CrossBar가 실행되는 동안에는 Claude 데스크톱 앱의 세션 목록이 모든 계정에서 같게 유지됩니다. 처음 변경하기 전에 폴더를 백업하고, 삭제된 세션은 휴지통 폴더로 옮기며, 한꺼번에 많이 삭제되면 사용자가 확인할 때까지 보류합니다.
 - **다시 로그인하지 않고 계정을 바꿉니다.** 앱에서 한 번 로그인한 계정이라면 Accounts 탭에서 앱마다 따로 바꿀 수 있습니다. 자세한 내용은 [앱이 쓰는 계정 바꾸기](#앱이-쓰는-계정-바꾸기)를 참고하세요.
 - **여러 Mac을 한곳에서 봅니다.** Mac을 서로 연결하면 어느 Mac에서나 전체 비용과 세션을 보고 계정을 바꿀 수 있습니다. 자세한 내용은 [다른 Mac](#다른-mac)을 참고하세요.
@@ -131,7 +131,7 @@ Claude, ChatGPT, Antigravity 중 하나라도 계정이 여러 개 있으면, �
 
 - 이 Mac의 앱마다 쓰는 계정을 보여 주며, 계정을 누르면 다른 계정을 고를 수 있습니다. 동작 방식과 주의할 점은 [앱이 쓰는 계정 바꾸기](#앱이-쓰는-계정-바꾸기)에 있습니다.
 - 연결한 [다른 Mac](#다른-mac)은 별도의 카드로 표시됩니다.
-- **All Accounts**는 CrossBar에 있는 모든 계정을 보여 주고, **Add New Account**로 계정을 추가합니다.
+- **All Accounts**는 CrossBar에 있는 모든 계정을 보여 주고, **Add New Account**로 계정을 추가합니다. 계정 화면에서 **Enabled**를 끄면 그 계정을 일시 중지합니다. 이름, 위치, 설정, 로그인은 그대로 남고, 다시 켤 때까지 읽지도 보여 주지도 않습니다.
 
 ### Settings
 
@@ -149,12 +149,13 @@ Finder에서 실행한 앱은 셸에서 export한 `CLAUDE_CONFIG_DIR`이나 `COD
 
 ### 사용 한도
 
-Claude와 ChatGPT에 더해, OpenUsage 0.8.2에서 가져온 다음 제공자의 한도를 표시합니다.
+Claude와 ChatGPT에 더해, OpenUsage 0.8.3에서 가져온 다음 제공자의 한도를 표시합니다.
 
 | 제공자      | 로그인 방식                                                                      |
 | ----------- | -------------------------------------------------------------------------------- |
 | Amp         | 브라우저 로그인                                                                  |
 | Antigravity | Antigravity CLI(`agy`)를 통한 Google 로그인                                      |
+| Capy        | 읽기 전용 API 키 (달러, 리뷰 크레딧, 머신 시간 잔액)                                         |
 | Copilot     | GitHub 로그인(github.com 또는 GHE.com 도메인), 또는 조직 이름과 결제 정보용 토큰 |
 | Devin       | 브라우저 로그인                                                                  |
 | Grok        | 브라우저 로그인                                                                  |
@@ -163,11 +164,12 @@ Claude와 ChatGPT에 더해, OpenUsage 0.8.2에서 가져온 다음 제공자의
 | Ollama      | API 키                                                                           |
 | OpenCode    | OpenCode Console 로그인 또는 Go API 키                                           |
 | OpenRouter  | API 키 (Management 키는 계정 잔액을, 일반 키는 그 키의 한도를 보여 줍니다)       |
+| Vercel      | Token Pass가 있는 팀으로 로그인, 또는 AI Gateway API 키               |
 | Z.ai        | API 키                                                                           |
 
 Antigravity를 사용하려면 `agy` 1.5.22 이상이 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` 중 한 곳에 있거나 mise로 설치되어 있어야 합니다. Antigravity 한도는 CrossBar를 열거나 Refresh를 선택하거나 ⌘R을 누를 때 읽습니다. 백그라운드에서는 이 Mac에서 Antigravity를 새로 사용한 뒤에만 `agy`를 실행해 읽습니다.
 
-API 키와 토큰은 키체인에 보관합니다. Antigravity 로그인 정보는 `agy`가 `~/Library/Application Support/io.github.leesj-dev.crossbar/` 아래의 비공개 폴더에 계정별로 보관합니다. Antigravity를 제외한 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 녹화된 응답으로 작성한 테스트로만 동작을 검증했습니다.
+API 키와 토큰은 키체인에 보관합니다. Antigravity 로그인 정보는 `agy`가 `~/Library/Application Support/io.github.leesj-dev.crossbar/` 아래의 비공개 폴더에 계정별로 보관합니다. Antigravity를 제외한 제공자들은 아직 실제 계정으로 확인하지 않았으며, OpenUsage가 예상하는 응답 형태를 기준으로 작성한 테스트로만 동작을 검증했습니다.
 
 ## 비용 계산 방식
 

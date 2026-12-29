@@ -176,6 +176,13 @@ package final class AccountStore {
         didChange?()
     }
 
+    package func setEnabled(_ enabled: Bool, for id: UUID) {
+        guard let index = accounts.firstIndex(where: { $0.id == id }), accounts[index].isEnabled != enabled else { return }
+        accounts[index].isPaused = enabled ? nil : true
+        persist()
+        didChange?()
+    }
+
     package func remove(_ id: UUID) async throws {
         guard removing.insert(id).inserted else { return }
         defer { removing.remove(id) }

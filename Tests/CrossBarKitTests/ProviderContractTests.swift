@@ -33,6 +33,7 @@ final class ProviderContractTests: XCTestCase {
             .antigravity: [
                 "geminiPro: Session", "geminiWeekly: Weekly", "argonWeekly: Argon Weekly", "claude: Claude", "claudeWeekly: Claude Weekly"
             ],
+            .capy: ["credits: Credits", "reviewCredits: Reviews", "machineMinutes: Minutes"],
             .copilot: ["premium: Credits", "extra: Extra Usage", "chat: Chat", "completions: Completions"],
             .devin: ["daily: Daily quota", "weekly: Weekly quota", "extra: Extra usage balance"],
             .grok: ["weekly: Weekly limit", "payAsYouGo: Pay as you go"],
@@ -40,6 +41,7 @@ final class ProviderContractTests: XCTestCase {
             .ollama: ["session: Session", "weekly: Weekly", "monthly: Monthly", "purchasedCredits: Purchased Credits"],
             .opencodeGo: ["session: Session", "weekly: Weekly", "monthly: Monthly"],
             .openrouter: ["balance: Balance", "keyLimit: Key Limit", "budget: Budget", "freeRequests: Free Requests"],
+            .vercel: ["session: Session", "monthly: Monthly", "credits: AI Gateway Credits"],
             .zai: ["session: Session", "weekly: Weekly", "webSearches: Web Searches", "rateLimitResets: Rate Limit Resets"]
         ]
         for kind in ProviderKind.allCases {
@@ -61,7 +63,9 @@ final class ProviderContractTests: XCTestCase {
             .copilot: [["premium"], ["orgCredits", "orgSpend"]],
             .devin: [["daily", "weekly"]],
             .grok: [["weekly"]],
-            .openrouter: [["balance", "keyLimit"]]
+            .openrouter: [["balance", "keyLimit"]],
+            .vercel: [["session", "monthly"]],
+            .capy: [["credits"]]
         ]
         for kind in ProviderKind.allCases {
             XCTAssertEqual(kind.menuBarKeySets, expected[kind], kind.rawValue)

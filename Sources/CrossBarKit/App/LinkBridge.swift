@@ -166,7 +166,7 @@ final class LinkBridge {
     private var accounts: [LinkAccount] {
         let (layout, limitsStore, keys) = (container.layout, container.limitsStore, container.accountKeys.keys)
         var newest: [AccountKey: (id: String, readAt: Date)] = [:]
-        let cards = layout.orderedCards()
+        let cards = layout.enabledCards()
         for card in cards {
             guard let key = keys[card.id] else { continue }
             let readAt = limitsStore.snapshots[card.id]?.refreshedAt ?? .distantPast
@@ -216,7 +216,7 @@ final class LinkBridge {
         switch kind {
         case .refresh:
             AppLog.notice(.link, "refresh requested from another device")
-            await container.limits.refreshForRequest(accountIDs: container.layout.orderedCards().map(\.id))
+            await container.limits.refreshForRequest(accountIDs: container.layout.enabledCards().map(\.id))
             await container.seats.refresh()
             sendLimits()
             sendSeats()

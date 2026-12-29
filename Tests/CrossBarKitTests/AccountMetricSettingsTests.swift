@@ -44,7 +44,7 @@ final class AccountMetricSettingsTests: QuietWindowTestCase {
                 .environment(container.limitsStore)
         )
         let switches = Self.switches(in: host)
-        XCTAssertEqual(switches.count, metrics.count, "every metric of the account has its own switch")
+        XCTAssertEqual(switches.count, metrics.count + 1, "every metric has its own switch, above the account's Enabled one")
         switches[1].performClick(nil)
 
         try await waitUntil { !container.layout.isMetricShown(metrics[1]) }

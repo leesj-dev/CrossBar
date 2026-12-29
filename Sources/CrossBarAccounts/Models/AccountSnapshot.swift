@@ -67,6 +67,7 @@ package struct AccountSnapshot: Hashable, Sendable, Codable {
                 periodDurationMs: periodDurationMs
             )
             result.sessionStartSignal = descriptor.sample.sessionStartSignal
+            result.isGrantedBalance = descriptor.sample.isGrantedBalance
             return result
         case .values(_, let values, let expiriesAt):
             data.values = values

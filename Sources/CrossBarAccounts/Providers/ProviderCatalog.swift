@@ -33,6 +33,7 @@ package struct ProviderCatalog {
         case .cursor: CursorUsageSource(signIn: signIn)
         case .amp: AmpUsageSource(signIn: signIn)
         case .antigravity: AntigravityUsageSource(usage: antigravityUsage)
+        case .capy: CapyUsageSource(signIn: signIn)
         case .copilot: CopilotUsageSource(signIn: signIn)
         case .devin: DevinUsageSource(signIn: signIn)
         case .grok: GrokUsageSource(signIn: signIn)
@@ -40,6 +41,7 @@ package struct ProviderCatalog {
         case .ollama: OllamaUsageSource(signIn: signIn)
         case .opencodeGo: OpenCodeUsageSource(signIn: signIn)
         case .openrouter: OpenRouterUsageSource(signIn: signIn)
+        case .vercel: VercelUsageSource(signIn: signIn)
         case .zai: ZAIUsageSource(signIn: signIn)
         }
     }

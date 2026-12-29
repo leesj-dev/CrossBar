@@ -9,6 +9,7 @@ extension Account {
         case .cursor: CursorMetrics.descriptors(for: card)
         case .amp: AmpMetrics.descriptors(for: card)
         case .antigravity: AntigravityMetric.descriptors(for: card)
+        case .capy: CapyMetrics.descriptors(for: card)
         case .copilot: CopilotMetrics.descriptors(for: card)
         case .devin: DevinMetrics.descriptors(for: card)
         case .grok: GrokMetrics.descriptors(for: card)
@@ -16,6 +17,7 @@ extension Account {
         case .ollama: OllamaMetrics.descriptors(for: card)
         case .opencodeGo: OpenCodeMetrics.descriptors(for: card)
         case .openrouter: OpenRouterMetrics.descriptors(for: card)
+        case .vercel: VercelMetrics.descriptors(for: card)
         case .zai: ZAIMetrics.descriptors(for: card)
         }
     }
@@ -31,6 +33,7 @@ extension ProviderKind {
         case .cursor: CursorMetrics.menuBarKeySets
         case .amp: AmpMetrics.menuBarKeySets
         case .antigravity: AntigravityMetric.menuBarKeySets
+        case .capy: CapyMetrics.menuBarKeySets
         case .copilot: CopilotMetrics.menuBarKeySets
         case .devin: DevinMetrics.menuBarKeySets
         case .grok: GrokMetrics.menuBarKeySets
@@ -38,6 +41,7 @@ extension ProviderKind {
         case .ollama: OllamaMetrics.menuBarKeySets
         case .opencodeGo: OpenCodeMetrics.menuBarKeySets
         case .openrouter: OpenRouterMetrics.menuBarKeySets
+        case .vercel: VercelMetrics.menuBarKeySets
         case .zai: ZAIMetrics.menuBarKeySets
         }
     }

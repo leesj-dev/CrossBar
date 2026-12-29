@@ -126,7 +126,7 @@ final class LimitsRefresher {
     /// `use` is the use of Antigravity that this reads the limits after.
     private func refreshManualLimitsIfStale(after use: Date? = nil) {
         guard manualRefreshTask == nil,
-              layout.registry.cards.contains(where: { !$0.kind.refreshesAutomatically }) else { return }
+              layout.registry.cards.contains(where: { $0.isEnabled && !$0.kind.refreshesAutomatically }) else { return }
         manualRefreshTask = Task { [weak self] in
             defer { if !Task.isCancelled { self?.manualRefreshTask = nil } }
             guard let self else { return }

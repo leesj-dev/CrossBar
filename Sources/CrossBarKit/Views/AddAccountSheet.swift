@@ -112,6 +112,8 @@ private struct ChoiceList<Item: Hashable, Label: View>: View {
             .listItemTint(.monochrome)
         }
         .listStyle(.inset)
+        // Text-only sign-in choices otherwise use shorter rows than the provider icons.
+        .environment(\.defaultMinListRowHeight, 28)
         .scrollContentBackground(.hidden)
         .scrollDisabled(true)
         .background(Theme.cardFill, in: .rect(cornerRadius: 10))

@@ -18,7 +18,7 @@ let package = Package(
         // The HTTP server for phones and other Macs.
         .package(url: "https://github.com/apple/swift-nio", from: "2.86.0"),
         // Updates for the released app: an appcast on GitHub Releases, archives signed with an EdDSA key.
-        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1")
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1")
     ],
     targets: [
         .target(

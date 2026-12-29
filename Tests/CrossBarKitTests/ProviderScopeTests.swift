@@ -37,7 +37,7 @@ final class ProviderScopeTests: XCTestCase {
 
     func test_providersAreOfferedInOpenUsageOrder() {
         XCTAssertEqual(ProviderKind.allCases, [
-            .claude, .codex, .cursor, .amp, .antigravity, .copilot, .devin, .grok, .muse, .ollama, .opencodeGo, .openrouter, .zai
+            .claude, .codex, .cursor, .amp, .antigravity, .capy, .copilot, .devin, .grok, .muse, .ollama, .opencodeGo, .openrouter, .vercel, .zai
         ])
     }
 

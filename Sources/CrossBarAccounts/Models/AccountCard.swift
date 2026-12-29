@@ -12,6 +12,7 @@ package struct AccountCard: Identifiable, Hashable {
     package var needsAntigravitySignIn: Bool { kind == .antigravity && antigravityProfileID == nil }
     /// The letter of the account's name on its menu bar mark. `CardRegistry` sets it for every account of a kind with several.
     package var badge: String?
+    package var isEnabled = true
 
     package var displayName: String { kind.displayName }
     package var icon: String { kind.rawValue }
@@ -42,7 +43,8 @@ extension AccountCard {
     init(account: Account) {
         self.init(
             id: account.cardID, kind: account.kind, accountLabel: account.label, organization: account.organization,
-            domain: account.domain, antigravityProfileID: account.antigravityProfile?.id
+            domain: account.domain, antigravityProfileID: account.antigravityProfile?.id,
+            isEnabled: account.isEnabled
         )
     }
 }

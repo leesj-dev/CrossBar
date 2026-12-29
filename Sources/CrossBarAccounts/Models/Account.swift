@@ -13,6 +13,7 @@ package enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case cursor
     case amp
     case antigravity
+    case capy
     case copilot
     case devin
     case grok
@@ -20,6 +21,7 @@ package enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case ollama
     case opencodeGo = "opencode"
     case openrouter
+    case vercel
     case zai
 
     /// Whether every pass reads the limits. Reading Antigravity's runs its CLI for seconds, so that is done when asked
@@ -33,6 +35,7 @@ package enum ProviderKind: String, Codable, CaseIterable, Sendable {
         case .cursor: "Grok Build"
         case .amp: "Amp"
         case .antigravity: "Antigravity"
+        case .capy: "Capy"
         case .copilot: "Copilot"
         case .devin: "Devin"
         case .grok: "Grok"
@@ -40,6 +43,7 @@ package enum ProviderKind: String, Codable, CaseIterable, Sendable {
         case .ollama: "Ollama"
         case .opencodeGo: "OpenCode"
         case .openrouter: "OpenRouter"
+        case .vercel: "Vercel"
         case .zai: "Z.ai"
         }
     }
@@ -68,6 +72,7 @@ package enum ProviderKind: String, Codable, CaseIterable, Sendable {
                        .init(label: "Usage Dashboard", url: URL(string: "https://www.cursor.com/dashboard")!)]
         case .amp: [.init(label: "Usage Dashboard", url: URL(string: "https://ampcode.com/settings")!)]
         case .antigravity: []
+        case .capy: [.init(label: "Usage Dashboard", url: URL(string: "https://capy.ai/settings/org/usage")!)]
         case .copilot: [.init(label: "Status Page", url: URL(string: "https://www.githubstatus.com/")!),
                         .init(label: "Usage Dashboard", url: URL(string: "https://github.com/settings/billing")!)]
         case .devin: [.init(label: "Usage Dashboard", url: URL(string: "https://app.devin.ai/settings/plans")!)]
@@ -80,6 +85,8 @@ package enum ProviderKind: String, Codable, CaseIterable, Sendable {
         case .openrouter: [.init(label: "Status Page", url: URL(string: "https://status.openrouter.ai/")!),
                            .init(label: "Usage Dashboard", url: URL(string: "https://openrouter.ai/activity")!),
                            .init(label: "Credits", url: URL(string: "https://openrouter.ai/settings/credits")!)]
+        case .vercel: [.init(label: "Status Page", url: URL(string: "https://www.vercel-status.com/")!),
+                       .init(label: "Usage Dashboard", url: VercelUsageClient.tokenPassPage)]
         case .zai: [.init(label: "Usage Dashboard", url: URL(string: "https://z.ai/manage-apikey/coding-plan/personal/my-plan")!),
                     .init(label: "API Keys", url: URL(string: "https://z.ai/manage-apikey/apikey-list")!)]
         }
@@ -88,10 +95,12 @@ package enum ProviderKind: String, Codable, CaseIterable, Sendable {
     package var authMethods: [ProviderAuthMethod] {
         switch self {
         case .claude, .codex, .cursor, .amp, .antigravity, .devin, .grok, .muse: [.oauth]
+        case .capy: [.apiKey(keyPage: URL(string: "https://capy.ai/settings/api")!)]
         case .copilot: [.oauth, .organizationToken]
         case .ollama: [.apiKey(keyPage: URL(string: "https://ollama.com/settings/keys")!)]
         case .opencodeGo: [.oauth, .apiKey(keyPage: URL(string: "https://opencode.ai/console")!)]
         case .openrouter: [.apiKey(keyPage: URL(string: "https://openrouter.ai/settings/management-keys")!)]
+        case .vercel: [.oauth, .apiKey(keyPage: VercelUsageClient.apiKeysPage)]
         case .zai: [.apiKey(keyPage: URL(string: "https://z.ai/manage-apikey/apikey-list")!)]
         }
     }
@@ -109,6 +118,10 @@ package struct Account: Codable, Identifiable, Hashable, Sendable {
     package let domain: String?
     var antigravityProfile: AntigravityProfile?
     let addedAt: Date
+    /// True for a paused account, which keeps its place, name, settings, and sign-in but isn't read or shown. Nil
+    /// otherwise, so lists saved before the switch existed still read.
+    var isPaused: Bool?
+    package var isEnabled: Bool { isPaused != true }
 
     /// Sign In Again always uses the Console for OpenCode, even when the saved credential is a Go key.
     package var authMethod: ProviderAuthMethod {

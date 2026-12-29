@@ -10,7 +10,7 @@ package struct CardRegistry: Sendable {
 
     init(cards: [AccountCard], descriptors: [MetricDescriptor]) {
         var badges: [String: String] = [:]
-        for accounts in Dictionary(grouping: cards, by: \.kind).values where accounts.count > 1 {
+        for accounts in Dictionary(grouping: cards.filter(\.isEnabled), by: \.kind).values where accounts.count > 1 {
             for (account, tag) in zip(accounts, AccountInitials.tags(for: accounts.map(\.accountName))) { badges[account.id] = tag }
         }
         let cards = cards.map { card in

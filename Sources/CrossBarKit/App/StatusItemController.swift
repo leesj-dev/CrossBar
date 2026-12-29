@@ -125,7 +125,7 @@ final class StatusItemController: NSObject {
     private func updateImage() {
         let content = withObservationTracking {
             container.hideFromScreenShare.isConcealing ? MenuBarContent(accounts: []) : MenuBarContentBuilder.build(
-                cards: container.layout.orderedCards(),
+                cards: container.layout.enabledCards(),
                 hiddenAccountIDs: container.display.menuBarHiddenAccountIDs,
                 mergesSameKind: container.display.menuBarMergesSameKind,
                 descriptors: container.layout.registry.descriptors(for:),
