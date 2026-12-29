@@ -214,6 +214,21 @@ final class SessionsTabTests: QuietWindowTestCase {
         XCTAssertNil(button("This Mac", in: alone), "one Mac needs no groups")
     }
 
+    /// All rows of a group at once made opening the tab, and each frame of the panel's morph, slow.
+    func test_aGroupBuildsOnlyTheRowsInView() async throws {
+        for n in 0..<50 {
+            try write(keyA, String(format: "local_00000000-0000-4000-8000-%012d", n), title: "Row \(n).", last: 1_000_000 + n)
+        }
+        let defaults = isolatedDefaults()
+        defaults.set(true, forKey: SessionsViewOptions.groupByProviderKey)
+        let list = listStore()
+        let host = render(ScrollView { SessionsTabView().defaultAppStorage(defaults) }, list: list)
+        try await waitUntil { shows("Row 49.", in: host) }
+        XCTAssertEqual(list.sessions.count, 50)
+        XCTAssertNotNil(button("Claude Code", in: host))
+        XCTAssertFalse(shows("Row 0.", in: host))
+    }
+
     func test_foldedGroupsDoNotReadTheWholeHistory() async throws {
         for n in 0..<160 {
             try write(keyA, String(format: "local_00000000-0000-4000-8000-%012d", n), last: 1_000_000 + n)

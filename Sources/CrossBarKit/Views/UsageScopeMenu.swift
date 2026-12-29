@@ -12,10 +12,7 @@ struct UsageScopeMenu: View {
                 option(.thisMac)
                 ForEach(history.otherMacs) { option(.mac($0.id)) }
             } label: {
-                HStack(spacing: 4) {
-                    Text(title(history.scope)).font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
-                }
+                MenuLabel(title: title(history.scope))
             }
             .menuStyle(.button)
             .buttonStyle(.plain)

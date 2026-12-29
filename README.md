@@ -118,7 +118,7 @@ When a provider has more than one account, a laptop before an account's name sho
 ### Sessions tab
 
 - Recent sessions with an indicator on the ones still running. **Show** picks what each one lists: cost, tokens and latest model.
-- **Group** groups them by project or by provider, and by device when [other Macs](#other-macs) are connected.
+- **Group** groups them by project or by provider, and by device when [other Macs](#other-macs) are connected. Drag the grips to choose which comes first.
 - A session the Claude app runs over SSH is listed under the Mac or server it runs on.
 - Right-click a session to copy its resume command or show its project in Finder.
 - The Claude session list sync is always on. The footer speaks up only while it copies sessions or needs a decision.

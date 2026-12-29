@@ -199,10 +199,7 @@ struct ModelsTabView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
-            }
+            MenuLabel(title: title)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

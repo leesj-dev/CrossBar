@@ -50,7 +50,7 @@ struct DashboardLiveRow: View {
             .onContinuousHover { phase in
                 if case .active = phase { hover.inlineHover(true) } else { hover.inlineHover(false) }
             }
-            .motionAwareHoverPopover(
+            .motionAwarePopover(
                 isPresented: Binding(
                     get: { hover.isPresented },
                     // A click-outside dismiss removes the detail view without an `.ended` hover event,

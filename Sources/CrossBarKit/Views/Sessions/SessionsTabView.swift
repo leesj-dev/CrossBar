@@ -32,7 +32,7 @@ extension EnvironmentValues {
     @Entry var sessionActions = SessionsTabActions.system
 }
 
-/// The Sessions tab: customizable grouping (`Device → Project → Provider → Time`),
+/// The Sessions tab: customizable grouping (by device, project and provider, in the user's order),
 /// per-metric visibility (`Cost`, `Tokens`, `Model`), and session sync status.
 struct SessionsTabView: View {
     @Environment(SessionListStore.self) private var sessionList: SessionListStore?
@@ -41,6 +41,7 @@ struct SessionsTabView: View {
     @AppStorage(SessionsViewOptions.groupByDeviceKey) private var groupByDevice = true
     @AppStorage(SessionsViewOptions.groupByProjectKey) private var groupByProject = false
     @AppStorage(SessionsViewOptions.groupByProviderKey) private var groupByProvider = false
+    @AppStorage(SessionsViewOptions.groupOrderKey) private var groupOrder = SessionGroupOrder.standard
     @AppStorage(SessionsViewOptions.showCostKey) private var showCost = true
     @AppStorage(SessionsViewOptions.showTokensKey) private var showTokens = false
     @AppStorage(SessionsViewOptions.showModelKey) private var showModel = true
@@ -56,6 +57,7 @@ struct SessionsTabView: View {
             groupByDevice: groupByDevice && hasOtherDevices,
             groupByProject: groupByProject,
             groupByProvider: groupByProvider,
+            groupOrder: groupOrder,
             showCost: showCost,
             showTokens: showTokens,
             showModel: showModel
@@ -76,6 +78,8 @@ struct SessionsTabView: View {
                 showProjectOnRow: showProjectOnRow,
                 showProviderOnRow: showProviderOnRow
             )
+            // Only the list the grip is in moves with the drag.
+            .animation(nil, value: groupOrder)
             if let sessionSync {
                 SyncStatusFooter(store: sessionSync)
             }
@@ -89,37 +93,20 @@ struct SessionsTabView: View {
     private var controlsBar: some View {
         HStack(spacing: Theme.Spacing.m) {
             Spacer(minLength: Theme.Spacing.s)
-            Menu {
-                if hasOtherDevices { Toggle("Device", isOn: $groupByDevice) }
-                Toggle("Project", isOn: $groupByProject)
-                Toggle("Provider", isOn: $groupByProvider)
-            } label: {
-                menuLabel("Group")
+            CheckboxMenu(title: "Group") {
+                SessionGroupList(order: $groupOrder, groupings: groupOrder.groupings.filter { $0 != .device || hasOtherDevices }) { grouping in
+                    switch grouping {
+                    case .device: $groupByDevice
+                    case .project: $groupByProject
+                    case .provider: $groupByProvider
+                    }
+                }
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .fixedSize()
-
-            Menu {
-                Toggle("Cost", isOn: $showCost)
-                Toggle("Tokens", isOn: $showTokens)
-                Toggle("Model", isOn: $showModel)
-            } label: {
-                menuLabel("Show")
+            CheckboxMenu(title: "Show") {
+                CheckboxMenuRow(title: "Cost", isOn: $showCost)
+                CheckboxMenuRow(title: "Tokens", isOn: $showTokens)
+                CheckboxMenuRow(title: "Model", isOn: $showModel)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .fixedSize()
-        }
-    }
-
-    private func menuLabel(_ title: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 11))
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -135,18 +122,28 @@ struct SessionsTabView: View {
         if sessions.isEmpty {
             emptyState
         } else if options.isGrouped {
-            let nodes = SessionGrouper.group(sessions: sessions, options: options, folderNames: folderNames)
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                ForEach(nodes) { node in
-                    groupSection(
-                        node,
-                        depth: 0,
-                        folderNames: folderNames,
-                        showProjectOnRow: showProjectOnRow,
-                        showProviderOnRow: showProviderOnRow
-                    )
+            let lines = SessionListLine.lines(
+                of: SessionGrouper.group(sessions: sessions, options: options, folderNames: folderNames), collapsed: collapsedGroups)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(lines) { line in
+                    Group {
+                        switch line.content {
+                        case .group(let node):
+                            groupHeader(node, depth: line.depth)
+                        case .session(let session):
+                            row(
+                                for: session,
+                                folderNames: folderNames,
+                                showProjectOnRow: showProjectOnRow,
+                                showProviderOnRow: showProviderOnRow
+                            )
+                        }
+                    }
+                    .padding(.leading, CGFloat(line.depth) * 8)
+                    .padding(.top, line.gap)
                 }
-                loadMoreSentinel(shown: nodes.reduce(0) { $0 + $1.shownCount(collapsed: collapsedGroups) })
+                loadMoreSentinel(shown: lines.count)
+                    .padding(.top, Theme.Spacing.m)
             }
         } else {
             LazyVStack(alignment: .leading, spacing: 6) {
@@ -198,71 +195,38 @@ struct SessionsTabView: View {
         }
     }
 
-    private func groupSection(
-        _ node: SessionGroupNode,
-        depth: Int,
-        folderNames: [String: String],
-        showProjectOnRow: Bool,
-        showProviderOnRow: Bool
-    ) -> AnyView {
+    private func groupHeader(_ node: SessionGroupNode, depth: Int) -> some View {
         let isCollapsed = collapsedGroups.contains(node.id)
-        return AnyView(
-            VStack(alignment: .leading, spacing: 2) {
-                Button {
-                    withAnimation(Motion.spring) {
-                        if isCollapsed {
-                            collapsedGroups.remove(node.id)
-                        } else {
-                            collapsedGroups.insert(node.id)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 8)
-                        groupIcon(for: node.kind)
-                        Text(node.title)
-                            .font(.system(size: depth == 0 ? 11.5 : 11, weight: .semibold))
-                            .foregroundStyle(depth == 0 ? .primary : .secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Text("\(node.totalCount)")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                            .monospacedDigit()
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 3)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if !isCollapsed {
-                    VStack(alignment: .leading, spacing: depth == 0 && !node.children.isEmpty ? Theme.Spacing.m : 6) {
-                        ForEach(node.children) { child in
-                            groupSection(
-                                child,
-                                depth: depth + 1,
-                                folderNames: folderNames,
-                                showProjectOnRow: showProjectOnRow,
-                                showProviderOnRow: showProviderOnRow
-                            )
-                        }
-                        ForEach(node.sessions) { session in
-                            row(
-                                for: session,
-                                folderNames: folderNames,
-                                showProjectOnRow: showProjectOnRow,
-                                showProviderOnRow: showProviderOnRow
-                            )
-                        }
-                    }
-                    .padding(.leading, 8)
+        return Button {
+            withAnimation(Motion.spring) {
+                if isCollapsed {
+                    collapsedGroups.remove(node.id)
+                } else {
+                    collapsedGroups.insert(node.id)
                 }
             }
-        )
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 8)
+                groupIcon(for: node.kind)
+                Text(node.title)
+                    .font(.system(size: depth == 0 ? 11.5 : 11, weight: .semibold))
+                    .foregroundStyle(depth == 0 ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("\(node.totalCount)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder

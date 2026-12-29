@@ -31,7 +31,7 @@ extension LayoutStore {
         else { return false }
         return recordingUndoStep {
             let ordered = orderedCardIDs()
-            guard let next = Self.reordered(ordered, dragged: dragged, target: target) else { return false }
+            guard let next = ordered.reordered(dragged: dragged, target: target) else { return false }
             state.cardOrder = next
             return true
         }
@@ -47,7 +47,7 @@ extension LayoutStore {
                 if members[family] == nil { families.append(family) }
                 members[family, default: []].append(card.id)
             }
-            guard let next = Self.reordered(families, dragged: dragged, target: target) else { return false }
+            guard let next = families.reordered(dragged: dragged, target: target) else { return false }
             state.cardOrder = next.flatMap { members[$0] ?? [] }
             return true
         }
@@ -56,26 +56,11 @@ extension LayoutStore {
     @discardableResult
     func reorderMetric(dragged: String, target: String, in cardID: String) -> Bool {
         recordingUndoStep {
-            guard let next = Self.reordered(metricOrder(for: cardID), dragged: dragged, target: target) else {
+            guard let next = metricOrder(for: cardID).reordered(dragged: dragged, target: target) else {
                 return false
             }
             state.metricOrderByCard[cardID] = next
             return true
         }
-    }
-
-    /// Pure reorder: remove `dragged`, reinsert it adjacent to `target` (after it when moving down, before
-    /// it when moving up). Returns nil when either id is missing or they're identical. Mirrors the proven
-    /// macOS drag-reorder math from crafcat7/Peakmon (Apache-2.0).
-    static func reordered(_ ids: [String], dragged: String, target: String) -> [String]? {
-        guard dragged != target,
-              let from = ids.firstIndex(of: dragged),
-              let to = ids.firstIndex(of: target) else { return nil }
-        var next = ids
-        next.remove(at: from)
-        guard let adjusted = next.firstIndex(of: target) else { return nil }
-        let insert = from < to ? adjusted + 1 : adjusted
-        next.insert(dragged, at: insert)
-        return next
     }
 }

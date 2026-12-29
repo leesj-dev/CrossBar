@@ -65,11 +65,33 @@ final class SessionListStoreTests: XCTestCase {
         }
         let nodes = SessionGrouper.group(sessions: sessions, options: SessionsViewOptions(groupByProject: true, groupByProvider: true),
                                          folderNames: [:])
-        func shown(_ collapsed: Set<String>) -> Int { nodes.reduce(0) { $0 + $1.shownCount(collapsed: collapsed) } }
+        func shown(_ collapsed: Set<String>) -> Int { SessionListLine.lines(of: nodes, collapsed: collapsed).count }
         XCTAssertEqual(shown([]), 8, "three sessions, two projects and their three providers")
         XCTAssertEqual(shown(["proj:two"]), 4)
         XCTAssertEqual(shown(["proj:two/prov:codex"]), 7, "the group of another project is another group")
         XCTAssertEqual(shown(["proj:one", "proj:two"]), 2)
+        let lines = SessionListLine.lines(of: nodes, collapsed: ["proj:one"])
+        XCTAssertEqual(lines.map(\.depth), [0, 0, 1, 2, 1, 2])
+        XCTAssertEqual(Set(lines.map(\.id)).count, lines.count)
+    }
+
+    func testTheGroupsNestInTheUsersOrder() {
+        var order = SessionGroupOrder.standard
+        XCTAssertEqual(order.groupings, [.device, .project, .provider])
+        XCTAssertTrue(order.move("provider", to: "device"))
+        XCTAssertFalse(order.move("provider", to: "provider"))
+        XCTAssertEqual(order.rawValue, "provider,device,project")
+        XCTAssertEqual(SessionGroupOrder(rawValue: "provider,tool,provider").groupings, [.provider, .device, .project],
+                       "whatever was saved, every grouping is there once")
+
+        let sessions = [("a", SessionTool.codex, "/w/one"), ("b", .grok, "/w/one"), ("c", .codex, "/w/two")].map { id, tool, path in
+            SessionSummary(tool: tool, sessionID: id, title: id, projectPath: path,
+                           lastActivity: Date(timeIntervalSince1970: 1), isRunning: false)
+        }
+        let nodes = SessionGrouper.group(
+            sessions: sessions, options: SessionsViewOptions(groupByProject: true, groupByProvider: true, groupOrder: order), folderNames: [:])
+        XCTAssertEqual(nodes.map(\.kind), [.provider(.codex), .provider(.grok)])
+        XCTAssertEqual(nodes[0].children.map(\.title), ["one", "two"])
     }
 
     func testNobodyKnowsWhatRunsOnAMacThatIsOff() {
