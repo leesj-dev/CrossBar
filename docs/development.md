@@ -153,8 +153,8 @@ Back both up: Keychain Access exports the certificate with its private key as .p
 To release:
 
 1. Look at what changed in [OpenUsage](https://github.com/robinebers/openusage) since the commit named in `docs/provenance.md`, port only fixes to a provider's API, a sign-in or security, and note the last commit you looked at. The `*UsageClient` and `*UsageMapper` files have the same names there.
-2. Set the version in `VERSION`.
+2. Set the version in `VERSION`, and write what changed for the people who use CrossBar in `docs/releases/<version>.md`. The update window shows it.
 3. Run `script/build_dmg.sh`. It builds the universal app into `dist/release/`, packs `CrossBar-<version>.dmg`, and writes `appcast.xml` pointing at that release's download.
-4. Tag the commit `v<version>`, create a GitHub release for the tag, and attach the `.dmg` and `appcast.xml`. Installed copies read the appcast of the latest release.
+4. Tag the commit `v<version>`, create a GitHub release for the tag with the same notes, and attach the `.dmg` and `appcast.xml`. Installed copies read the appcast of the latest release.
 
 A release is not notarized and is signed without the hardened runtime: without a Team ID, library validation would refuse Sparkle.

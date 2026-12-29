@@ -118,7 +118,7 @@ struct CrossBarCLI {
                   request waits for that refresh instead of starting another.
                   --timeout is how long to wait, in seconds (default 45, at most 600).
 
-    usage         Read the local Claude Code and Codex history from disk (CLAUDE_CONFIG_DIR, CODEX_HOME)
+    usage         Read this Mac's local history from disk (CLAUDE_CONFIG_DIR and CODEX_HOME are followed)
                   and print its totals, or with --json the whole report. It needs no app and no sign-in.
                   --timezone picks the zone that days are cut in (default: this Mac's zone).
                   Unlike the app's Cost card and Models tab, this output does not exclude Codex's

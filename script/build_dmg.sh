@@ -2,6 +2,7 @@
 # Builds the release of the version in VERSION into dist/release/: CrossBar.app (universal, signed with
 # "CrossBar Self-Signed"), CrossBar-<version>.dmg, and appcast.xml for Sparkle. Upload the .dmg and
 # appcast.xml to the GitHub release tagged v<version>; the app reads the appcast of the latest release.
+# The appcast carries docs/releases/<version>.md, which the update window shows.
 #
 # Needs, once per Mac: script/make_signing_identity.sh, and the Sparkle key in the login keychain under
 # the account "crossbar" (.build/artifacts/sparkle/Sparkle/bin/generate_keys --account crossbar). The
@@ -25,6 +26,12 @@ case "${1:-}" in
   --local) LOCAL=1 ;;
   *) echo "usage: script/build_dmg.sh [--local]" >&2; exit 2 ;;
 esac
+
+NOTES="$ROOT/docs/releases/$VERSION.md"
+if [ -z "$LOCAL" ] && [ ! -s "$NOTES" ]; then
+  echo "error: write the release notes in docs/releases/$VERSION.md first" >&2
+  exit 1
+fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -56,7 +63,9 @@ echo "==> writing appcast.xml"
 UPDATES="$STAGE/updates"
 mkdir "$UPDATES"
 cp "$DMG" "$UPDATES/"
-"$SPARKLE_BIN/generate_appcast" --account crossbar --maximum-deltas 0 --link "$REPO_URL" \
+# Notes with the archive's name are the ones of that release.
+cp "$NOTES" "$UPDATES/CrossBar-$VERSION.md"
+"$SPARKLE_BIN/generate_appcast" --account crossbar --maximum-deltas 0 --link "$REPO_URL" --embed-release-notes \
   --download-url-prefix "$REPO_URL/releases/download/v$VERSION/" -o "$OUT/appcast.xml" "$UPDATES"
 
 echo "$OUT/appcast.xml"
