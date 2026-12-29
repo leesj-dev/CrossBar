@@ -15,11 +15,6 @@ enum CLICommand: Equatable, Sendable {
     /// `crossbar accounts use`: change `app` to `account`. `endsSessions` (`--yes`) goes ahead with a change that
     /// ends running Code sessions.
     case useAccount(app: String, account: String, endsSessions: Bool)
-    /// `crossbar switch`: print the Claude Code and Codex sign-ins, switching first to `account` when given.
-    case switchSignIn(account: String?)
-    /// `crossbar import-history`: add the history in `from`, a `sessions.db`, to CrossBar's. `accounts` is the file
-    /// that says which account of `from` is which of CrossBar's.
-    case importHistory(from: String, accounts: String, dryRun: Bool)
 
     static let defaultRefreshTimeout: TimeInterval = 45
     /// Ten minutes, well past the app's own two-minute limit on one account's read.
@@ -30,9 +25,7 @@ enum CLICommand: Equatable, Sendable {
         return switch arguments.first {
         case "usage": try parseUsage(options)
         case "refresh": try parseRefresh(options)
-        case "switch": try parseSwitch(options)
         case "accounts": try parseAccounts(options)
-        case "import-history": try parseImportHistory(options)
         default: try parseLimits(arguments)
         }
     }
@@ -89,28 +82,6 @@ enum CLICommand: Equatable, Sendable {
         return help ? .help : .refresh(provider: provider, timeout: timeout)
     }
 
-    private static func parseSwitch(_ arguments: [String]) throws -> CLICommand {
-        var account: String?
-        var help = false
-        for argument in arguments {
-            switch argument {
-            case "-h", "--help": help = true
-            default:
-                if argument.hasPrefix("-") {
-                    throw CLIError.usage("Unknown option: \(argument)")
-                }
-                guard account == nil else {
-                    throw CLIError.usage("Only one account can be switched to at a time.")
-                }
-                guard argument.contains("@") else {
-                    throw CLIError.usage("Name an account id, such as claude@1a2b3c4d.")
-                }
-                account = argument.lowercased()
-            }
-        }
-        return help ? .help : .switchSignIn(account: account)
-    }
-
     private static func parseAccounts(_ arguments: [String]) throws -> CLICommand {
         var words: [String] = []
         var help = false, json = false, endsSessions = false
@@ -135,36 +106,6 @@ enum CLICommand: Equatable, Sendable {
         }
         guard !json else { throw CLIError.usage("--json only goes with 'crossbar accounts'.") }
         return .useAccount(app: words[1], account: words[2].lowercased(), endsSessions: endsSessions)
-    }
-
-    private static func parseImportHistory(_ arguments: [String]) throws -> CLICommand {
-        var from: String?, accounts: String?
-        var help = false, dryRun = false
-        var index = 0
-        func file(after option: String) throws -> String {
-            index += 1
-            guard index < arguments.count, !arguments[index].isEmpty, !arguments[index].hasPrefix("-") else {
-                throw CLIError.usage("\(option) needs a file.")
-            }
-            return arguments[index]
-        }
-        while index < arguments.count {
-            let argument = arguments[index]
-            switch argument {
-            case "-h", "--help": help = true
-            case "--dry-run": dryRun = true
-            case "--from": from = try file(after: argument)
-            case "--accounts": accounts = try file(after: argument)
-            default:
-                throw CLIError.usage(argument.hasPrefix("-") ? "Unknown option: \(argument)" : "Unexpected argument: \(argument)")
-            }
-            index += 1
-        }
-        if help { return .help }
-        guard let from, let accounts else {
-            throw CLIError.usage("Name both files: 'crossbar import-history --from <sessions.db> --accounts <accounts.json>'.")
-        }
-        return .importHistory(from: from, accounts: accounts, dryRun: dryRun)
     }
 
     private static func parseUsage(_ arguments: [String]) throws -> CLICommand {

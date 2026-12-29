@@ -2,7 +2,7 @@ import CrossBarAccounts
 import CrossBarSeats
 import Foundation
 
-/// Answers `crossbar accounts` and `crossbar switch` (see `SeatsSignal`). Any process of the user can post a
+/// Answers `crossbar accounts` (see `SeatsSignal`). Any process of the user can post a
 /// request, and all it can do is what running those commands does.
 @MainActor
 final class SeatsListener: NSObject {
@@ -47,7 +47,6 @@ final class SeatsListener: NSObject {
         switch request {
         case .state: break
         case .use(let app, _, _): AppLog.notice(.auth, "account change of \(app.displayName) requested from the command line")
-        case .useEverywhere(let kind, _): AppLog.notice(.auth, "\(kind.rawValue) account change requested from the command line")
         }
         reply(.accepted, to: requestID)
         Task { [answer] in

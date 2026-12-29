@@ -39,8 +39,6 @@ package enum SeatsRequest: Equatable, Sendable {
     case state
     /// Change one app. A change that would end running Code sessions needs `endsSessions`.
     case use(SeatApp, AccountKey, endsSessions: Bool)
-    /// `crossbar switch`: change every app of the kind that has a saved sign-in for the account.
-    case useEverywhere(SignInKind, AccountKey)
 }
 
 package struct SeatsReply: Codable, Equatable, Sendable {
@@ -63,7 +61,7 @@ package struct SeatsReply: Codable, Equatable, Sendable {
     }
 }
 
-/// How `crossbar accounts` and `crossbar switch` ask the running app, in the way `LimitsRefreshSignal` does it
+/// How `crossbar accounts` asks the running app, in the way `LimitsRefreshSignal` does it
 /// for `crossbar refresh`: a request with a fresh id, then the replies `accepted` at once and `finished` with
 /// the state. Every process on the Mac can see these notifications, so they name accounts by key and carry no
 /// email address and no credential.
@@ -97,10 +95,6 @@ package enum SeatsSignal {
             info["app"] = app.rawValue
             info["account"] = account.rawValue
             info["endsSessions"] = endsSessions
-        case .useEverywhere(let kind, let account):
-            info["request"] = "useEverywhere"
-            info["kind"] = kind.rawValue
-            info["account"] = account.rawValue
         }
         return info
     }
@@ -118,10 +112,6 @@ package enum SeatsSignal {
             guard let app = (userInfo["app"] as? String).flatMap(SeatApp.init(rawValue:)), let account,
                   account.provider == app.provider else { return nil }
             return .use(app, account, endsSessions: userInfo["endsSessions"] as? Bool ?? false)
-        case "useEverywhere":
-            guard let kind = (userInfo["kind"] as? String).flatMap(SignInKind.init(rawValue:)), let account,
-                  account.provider == kind.rawValue else { return nil }
-            return .useEverywhere(kind, account)
         default:
             return nil
         }

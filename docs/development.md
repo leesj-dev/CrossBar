@@ -103,7 +103,7 @@ To run just the Swift tests, use `script/test_quiet.sh`, or `script/test_quiet.s
 - `SavedMarks` says which Codex copies no longer work. `wasCurrent` is set when the current sign-in is saved and cleared when CrossBar replaces it, so an account that has it without being current left some other way. `isRefused` is the server's answer to `SignInCheck`, which `CodexSeat.change` asks before it quits anything; it stays until another sign-in of the account is saved. Such an account is not in `ready`. For Claude Code and Antigravity nothing tells, so their copies stay offered. Tests pass their own `SignInCheck` and never use the network.
 - `SeatStore` is what the views use. At launch it lets the controller settle such a change, then moves the copies of earlier versions into the Keychain before it first looks at the apps, then saves the current sign-ins every five minutes and when the panel opens.
 - `SeatRows` turns the apps' states, the change plans and the accounts into what the Accounts tab shows, and `SeatChangeFlow` decides when a change is confirmed. Neither draws anything, so most of the tab is tested as data. `AccountsFixture` in the tests hosts the whole panel with made-up accounts.
-- macOS ties the saved copies to the app that made them, so the command line tool never opens them. `crossbar accounts` and `crossbar switch` ask the app through distributed notifications (`SeatsSignal`), as `crossbar refresh` does. Any process can see those, so they name accounts by key and never by address.
+- macOS ties the saved copies to the app that made them, so the command line tool never opens them. `crossbar accounts` asks the app through distributed notifications (`SeatsSignal`), as `crossbar refresh` does. Any process can see those, so they name accounts by key and never by address.
 - The app publishes two values in its settings for the tool: `crossbar.accountKeys.v1`, the key of each account id, and `crossbar.seats.v1`, the last state of the apps. Neither holds an email address or a credential.
 - An account key is the provider and the first 16 hex digits of the SHA-256 of the account's identity. An account without an identity, such as an API key's, gets a key made of this Mac's id and its own.
 
@@ -134,15 +134,6 @@ To work on the page, `(cd web && npm run dev:mock)` serves it with invented answ
 ```
 
 `web/public/licenses.txt` lists the work of others in the page and the server, with SwiftNIO and the packages it brings. Update it when their versions in `Package.resolved`, a font or an icon changes.
-
-To bring in the history agentsview recorded on a Mac, quit CrossBar there after the first command:
-
-```sh
-crossbar accounts --json > accounts.json
-crossbar import-history --from ~/.agentsview/sessions.db --accounts accounts.json --dry-run
-```
-
-Without `--dry-run` it saves what it found. Running it twice adds nothing.
 
 ## Releasing
 

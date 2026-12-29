@@ -21,7 +21,7 @@ final class CLIProcessTests: XCTestCase {
 
     func testEveryCommandPrintsTheHelp() throws {
         for arguments in [["--help"], ["-h"], ["-v", "-h"], ["claude", "--help"], ["refresh", "--help"], ["usage", "-h"],
-                          ["accounts", "--help"], ["accounts", "use", "-h"], ["switch", "--help"], ["import-history", "-h"]] {
+                          ["accounts", "--help"], ["accounts", "use", "-h"]] {
             let result = try run(arguments)
             XCTAssertEqual(result.stdout, Self.help, "\(arguments)")
             XCTAssertEqual(result.stderr, "", "\(arguments)")
@@ -42,20 +42,12 @@ final class CLIProcessTests: XCTestCase {
             (["usage", "--force"], "Unknown option: --force"),
             (["usage", "--timezone", "--json"], "--timezone needs an IANA time zone name."),
             (["usage", "--timezone", "Not/AZone"], "Unknown time zone: Not/AZone"),
-            (["switch", "claude"], "Name an account id, such as claude@1a2b3c4d."),
-            (["switch", "a@1", "b@2"], "Only one account can be switched to at a time."),
-            (["switch", "--json"], "Unknown option: --json"),
             (["accounts", "--bogus"], "Unknown option: --bogus"),
             (["accounts", "list"], "Unexpected argument: list"),
             (["accounts", "--yes"], "--yes only goes with 'crossbar accounts use'."),
             (["accounts", "use", "codex"],
              "Name an app and an account, such as 'crossbar accounts use claudeCode claude@1a2b3c4d'."),
-            (["accounts", "use", "codex", "codex@1", "--json"], "--json only goes with 'crossbar accounts'."),
-            (["import-history"], "Name both files: 'crossbar import-history --from <sessions.db> --accounts <accounts.json>'."),
-            (["import-history", "--from"], "--from needs a file."),
-            (["import-history", "--accounts", "-x"], "--accounts needs a file."),
-            (["import-history", "extra"], "Unexpected argument: extra"),
-            (["import-history", "--force"], "Unknown option: --force")
+            (["accounts", "use", "codex", "codex@1", "--json"], "--json only goes with 'crossbar accounts'.")
         ]
         for (arguments, message) in cases {
             let result = try run(arguments)
@@ -71,8 +63,6 @@ final class CLIProcessTests: XCTestCase {
            crossbar usage [--json] [--timezone <IANA name>]
            crossbar accounts [--json]
            crossbar accounts use <app> <account> [--yes]
-           crossbar switch [account]
-           crossbar import-history --from <sessions.db> --accounts <accounts.json> [--dry-run]
 
     Print the usage CrossBar last fetched, as crossbar.limits.v2 JSON, and exit. The app refreshes
     on its own schedule; this command never refreshes or signs in.
@@ -103,18 +93,6 @@ final class CLIProcessTests: XCTestCase {
                   An app that is open is quit and reopened, except Claude Code, which refuses while
                   its own sessions run. --yes goes ahead when that ends Code sessions in Claude Desktop.
 
-    switch        The older form of 'accounts', kept for programs that use it. Print which Claude and
-                  ChatGPT account Claude Code, Claude Desktop and Codex are signed in to on this Mac, as
-                  crossbar.switch.v1 JSON: per account id, "active" (signed in now) and "switchable"
-                  (CrossBar holds its saved sign-in). With an account id, first change every app of its
-                  kind to that account; an app that refuses doesn't stop the others. While CrossBar is
-                  closed, print the last state it saved, with nothing switchable.
-
-    import-history
-                  Add the limit history of another program, kept in <sessions.db>, to the history of the
-                  CrossBar app this command belongs to. <accounts.json> says which of its accounts is which
-                  of CrossBar's. --dry-run prints what would be added and changes nothing.
-
     Options:
       -v, --version
       -h, --help
@@ -128,8 +106,7 @@ final class CLIProcessTests: XCTestCase {
       6  refresh: an account got no new reading before the timeout, or the app's refresh of it
          failed; the last reading is printed
          accounts use: CrossBar has not finished the change yet
-      7  accounts use, switch: the change was refused or failed; switch prints the state after it
-         import-history: nothing could be imported
+      7  accounts use: the change was refused or failed
 
     """
 }

@@ -27,27 +27,6 @@ final class CLIArgumentsTests: XCTestCase {
     }
 }
 
-final class ImportHistoryArgumentsTests: XCTestCase {
-    func testParsesImportHistory() throws {
-        XCTAssertEqual(
-            try CLICommand.parse(["import-history", "--from", "Old/sessions.db", "--accounts", "accounts.json"]),
-            .importHistory(from: "Old/sessions.db", accounts: "accounts.json", dryRun: false))
-        XCTAssertEqual(
-            try CLICommand.parse(["import-history", "--dry-run", "--accounts", "a", "--from", "b"]),
-            .importHistory(from: "b", accounts: "a", dryRun: true))
-        XCTAssertEqual(try CLICommand.parse(["import-history", "--help"]), .help)
-    }
-
-    func testRejectsBadImportHistoryArguments() {
-        for arguments in [
-            [], ["--from", "a"], ["--accounts", "a"], ["--from"], ["--from", "--accounts", "a"], ["--from", "", "--accounts", "a"],
-            ["--from", "a", "--accounts", "b", "c"], ["--from", "a", "--accounts", "b", "--force"]
-        ] {
-            XCTAssertThrowsError(try CLICommand.parse(["import-history"] + arguments), "\(arguments)")
-        }
-    }
-}
-
 final class UsageCommandTests: XCTestCase {
     func testParsesUsageOptions() throws {
         XCTAssertEqual(try CLICommand.parse(["usage"]), .usage(json: false, timeZone: nil))

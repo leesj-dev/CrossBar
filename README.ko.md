@@ -266,7 +266,6 @@ crossbar refresh [provider] [--timeout <seconds>]
 crossbar usage [--json] [--timezone <IANA name>]
 crossbar accounts [--json]
 crossbar accounts use <app> <account> [--yes]
-crossbar switch [account]
 ```
 
 - `crossbar`는 앱이 마지막으로 가져온 사용 한도를 JSON으로 출력합니다. 계정마다 `accountKey`가 있으며, 같은 계정이면 어느 Mac에서나 값이 같습니다.
@@ -277,7 +276,6 @@ crossbar switch [account]
 - `crossbar accounts`는 이 Mac의 앱이 각각 어느 계정으로 로그인되어 있고 어느 계정으로 바꿀 수 있는지를 실행 중인 앱에 물어 출력합니다. CrossBar에 있는 모든 계정의 ID와 키도 함께 보여 줍니다. `--json`을 붙이면 같은 내용을 `crossbar.accounts.v1` 형식으로 출력합니다.
 - `crossbar accounts use <app> <account>`는 앱 하나의 계정을 바꿉니다. 앱은 `claudeApp`, `claudeCode`, `codex`, `antigravity` 중 하나이고, 계정에는 ID나 키를 넣습니다. 열려 있는 앱은 종료했다가 다시 엽니다. 그 때문에 Claude 앱에서 실행 중인 Code 세션이 끝나게 되면 바꾸지 않고 세션 수를 알려 주며, `--yes`를 붙이면 그대로 진행합니다.
 - 두 명령 모두 앱이 실행 중이어야 합니다. 종료 코드 5는 앱이 실행 중이 아니거나 응답하지 않음(`crossbar accounts`는 마지막으로 저장한 상태를 출력), 6은 변경이 아직 끝나지 않음, 7은 변경이 거부되었거나 실패했음을 뜻합니다. 이유는 표준 오류로 출력합니다.
-- `crossbar switch`는 예전 형식의 명령이며, AgentsView의 휴대폰 페이지를 위해 남겨 두었습니다. Claude·ChatGPT 계정마다 이 Mac의 Claude Code, Claude 앱, Codex 중 하나가 그 계정으로 로그인되어 있는지(`active`)와 그 계정으로 전환할 수 있는지(`switchable`)를 `crossbar.switch.v1` JSON으로 출력합니다. 계정 ID를 주면 그 종류의 앱 가운데 그 계정의 사본이 있는 앱을 모두 먼저 바꿉니다. 한 앱이 거부해도 나머지는 바꾸고, 종료 코드 7과 함께 이유를 알려 줍니다. CrossBar가 꺼져 있으면 마지막으로 저장한 상태를 출력하되 `switchable`은 모두 `false`이고, 바꾸는 요청은 거부합니다.
 
 ## 개인정보
 

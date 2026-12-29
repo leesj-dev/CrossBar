@@ -58,8 +58,6 @@ extension SeatStore {
             return reply()
         case .use(let app, let account, let endsSessions):
             return await use(app, account, endsSessions: endsSessions)
-        case .useEverywhere(let kind, let account):
-            return await useEverywhere(kind, account)
         }
     }
 
@@ -83,36 +81,6 @@ extension SeatStore {
     func confirmationMessage(_ plan: ChangePlan) -> String {
         let sessions = plan.runningSessions == 1 ? "1 Code session" : "\(plan.runningSessions) Code sessions"
         return "\(plan.app.displayName) has to quit and reopen, which ends \(sessions) running in it. Add --yes to go ahead."
-    }
-
-    /// An app that refuses doesn't hold up the others, and an app with no saved sign-in for the account keeps
-    /// the one it has.
-    private func useEverywhere(_ kind: SignInKind, _ account: AccountKey) async -> SeatsReply {
-        guard !isBusy else { return reply(error: SeatError.otherChange.message) }
-        await refresh()
-        let apps = kind.apps.filter { state(of: $0)?.ready.contains(account) == true }
-        guard !apps.isEmpty else {
-            let places = kind.apps.map(\.displayName).joined(separator: " or ")
-            return reply(error: "You haven't signed in to this account on this Mac. Sign in to it in \(places).")
-        }
-        // The legacy switch request covers only restarts and sessions seen before the first change.
-        var plans: [ChangePlan] = []
-        for app in apps { plans.append(await plan(app, to: account)) }
-        var changed: [SeatApp] = []
-        var failed: [(app: SeatApp, reason: String)] = []
-        for plan in plans where state(of: plan.app)?.current.contains(account) != true {
-            let app = plan.app
-            let limit: SessionLimit = plan.effect == .restartsApp ? .upTo(plan.runningSessions) : .none
-            if let reason = await change(app, to: account, ending: limit) {
-                failed.append((app, reason))
-            } else {
-                changed.append(app)
-            }
-        }
-        guard !failed.isEmpty else { return reply(changed.isEmpty ? .alreadyActive : .changed) }
-        let reasons = failed.map(\.reason).joined(separator: " ")
-        guard let first = changed.first else { return reply(error: reasons) }
-        return reply(error: "\(first.displayName) changed to this account, but \(failed[0].app.displayName) did not. \(reasons)")
     }
 
     private func reply(_ outcome: SeatsReply.Outcome? = nil, error: String? = nil) -> SeatsReply {

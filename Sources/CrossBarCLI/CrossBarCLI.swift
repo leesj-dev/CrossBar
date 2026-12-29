@@ -19,10 +19,6 @@ struct CrossBarCLI {
                 let app = AppBundleLocator.locate()
                 print(app.version.map { "crossbar \($0)" } ?? "crossbar (development build)")
 
-            case .importHistory(let from, let accounts, let dryRun):
-                print(try ImportHistoryCommand.run(
-                    from: from, accounts: accounts, dryRun: dryRun, app: AppBundleLocator.locate()))
-
             case .refresh(let provider, let timeout):
                 let app = AppBundleLocator.locate()
                 let defaults = settings(of: app)
@@ -34,16 +30,6 @@ struct CrossBarCLI {
                     source: DefaultsSnapshotSource(defaults: defaults, bundleIdentifier: app.bundleIdentifier),
                     channel: DistributedRefreshChannel(bundleIdentifier: app.bundleIdentifier)
                 )
-                finish(output.data, message: output.message, code: output.code)
-
-            case .switchSignIn(let account):
-                let app = AppBundleLocator.locate()
-                let defaults = settings(of: app)
-                CFPreferencesAppSynchronize(app.bundleIdentifier as CFString)
-                let output = await SwitchCommand.run(
-                    target: account, links: SignInLinks.read(defaults),
-                    lastReport: { lastReport(defaults, app) }, clock: SystemRefreshClock(),
-                    channel: DistributedSeatsChannel(bundleIdentifier: app.bundleIdentifier))
                 finish(output.data, message: output.message, code: output.code)
 
             case .accounts(let json):
@@ -77,8 +63,6 @@ struct CrossBarCLI {
             }
         } catch CLIError.usage(let message) {
             fail("\(message)\nRun 'crossbar --help' for usage.", code: ExitCode.badArguments)
-        } catch let error as HistoryImportError {
-            fail(error.message, code: ExitCode.changeFailed)
         } catch UsageReaderError.unknownProvider(let provider) {
             fail("Unknown provider: \(provider)", code: ExitCode.badArguments)
         } catch {
@@ -120,8 +104,6 @@ struct CrossBarCLI {
            crossbar usage [--json] [--timezone <IANA name>]
            crossbar accounts [--json]
            crossbar accounts use <app> <account> [--yes]
-           crossbar switch [account]
-           crossbar import-history --from <sessions.db> --accounts <accounts.json> [--dry-run]
 
     Print the usage CrossBar last fetched, as crossbar.limits.v2 JSON, and exit. The app refreshes
     on its own schedule; this command never refreshes or signs in.
@@ -152,18 +134,6 @@ struct CrossBarCLI {
                   An app that is open is quit and reopened, except Claude Code, which refuses while
                   its own sessions run. --yes goes ahead when that ends Code sessions in Claude Desktop.
 
-    switch        The older form of 'accounts', kept for programs that use it. Print which Claude and
-                  ChatGPT account Claude Code, Claude Desktop and Codex are signed in to on this Mac, as
-                  crossbar.switch.v1 JSON: per account id, "active" (signed in now) and "switchable"
-                  (CrossBar holds its saved sign-in). With an account id, first change every app of its
-                  kind to that account; an app that refuses doesn't stop the others. While CrossBar is
-                  closed, print the last state it saved, with nothing switchable.
-
-    import-history
-                  Add the limit history of another program, kept in <sessions.db>, to the history of the
-                  CrossBar app this command belongs to. <accounts.json> says which of its accounts is which
-                  of CrossBar's. --dry-run prints what would be added and changes nothing.
-
     Options:
       -v, --version
       -h, --help
@@ -177,7 +147,6 @@ struct CrossBarCLI {
       6  refresh: an account got no new reading before the timeout, or the app's refresh of it
          failed; the last reading is printed
          accounts use: CrossBar has not finished the change yet
-      7  accounts use, switch: the change was refused or failed; switch prints the state after it
-         import-history: nothing could be imported
+      7  accounts use: the change was refused or failed
     """
 }

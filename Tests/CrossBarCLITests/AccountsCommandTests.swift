@@ -3,6 +3,19 @@ import XCTest
 @testable import CrossBarAccounts
 @testable import CrossBarCLI
 
+/// Answers a request the way the test says the app does.
+@MainActor
+final class FakeSeatsChannel: SeatsChannel {
+    var isAppRunning = true
+    var respond: (SeatsRequest) -> SeatsSignal.Answer?
+    private(set) var sent: [SeatsRequest] = []
+
+    init(_ respond: @escaping (SeatsRequest) -> SeatsSignal.Answer?) { self.respond = respond }
+
+    var answer: SeatsSignal.Answer? { sent.last.flatMap(respond) }
+    func send(_ request: SeatsRequest, at time: Date) { sent.append(request) }
+}
+
 @MainActor
 final class AccountsCommandTests: XCTestCase {
     private let a = AccountKey(provider: "claude", identity: "acct-a/org-a")

@@ -237,16 +237,14 @@ final class SeatStoreTests: XCTestCase {
     }
 
     func testCLIRetriesAnUnfinishedChange() async {
-        for request in [SeatsRequest.use(.claudeApp, b, endsSessions: false), .useEverywhere(.claude, b)] {
-            let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
-            let store = makeStore([app])
-            app.set { $0.failure = "Failed"; $0.doubt = "Quit Claude first." }
-            await store.change(.claudeApp, to: b, ending: .upTo(0))
-            app.set { $0.failure = nil; $0.doubt = nil }
-            let reply = await store.answer(request)
-            XCTAssertEqual(reply.outcome, .changed)
-            XCTAssertEqual(app.now.changes, [b])
-        }
+        let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
+        let store = makeStore([app])
+        app.set { $0.failure = "Failed"; $0.doubt = "Quit Claude first." }
+        await store.change(.claudeApp, to: b, ending: .upTo(0))
+        app.set { $0.failure = nil; $0.doubt = nil }
+        let reply = await store.answer(.use(.claudeApp, b, endsSessions: false))
+        XCTAssertEqual(reply.outcome, .changed)
+        XCTAssertEqual(app.now.changes, [b])
     }
 
     func testCLIAndPhoneRejectAppOpenedAfterPlan() async {
@@ -265,12 +263,10 @@ final class SeatStoreTests: XCTestCase {
     }
 
     func testCLIRestartWithZeroSessions() async {
-        for request in [SeatsRequest.use(.codex, c, endsSessions: false), .useEverywhere(.codex, c)] {
-            let app = FakeSeat(.codex, saved: [c])
-            let reply = await makeStore([app]).answer(request)
-            XCTAssertEqual(reply.outcome, .changed)
-            XCTAssertEqual(app.now.limits, [.upTo(0)])
-        }
+        let app = FakeSeat(.codex, saved: [c])
+        let reply = await makeStore([app]).answer(.use(.codex, c, endsSessions: false))
+        XCTAssertEqual(reply.outcome, .changed)
+        XCTAssertEqual(app.now.limits, [.upTo(0)])
     }
 
     func testCLIOnlyEndsSessionsCountedAtRequest() async {
@@ -876,53 +872,6 @@ final class SeatStoreTests: XCTestCase {
         reply = await store.answer(.use(.claudeApp, b, endsSessions: true))
         XCTAssertEqual(reply.outcome, .changed)
     }
-
-    func testUseEverywhereCountsBeforeChangingTheFirstApp() async {
-        let gate = HeldResponse()
-        let code = FakeSeat(.claudeCode, current: a, saved: [a, b], gate: gate)
-        let app = FakeSeat(.claudeApp, current: a, saved: [a, b])
-        app.set { $0.runningSessions = 1 }
-        let store = makeStore([code, app])
-        let request = Task { await store.answer(.useEverywhere(.claude, b)) }
-        await gate.waitUntilHeld()
-        app.set { $0.runningSessions = 2 }
-        await gate.release()
-        let reply = await request.value
-        XCTAssertEqual(code.now.changes, [b])
-        XCTAssertEqual(app.now.changes, [])
-        XCTAssertTrue(reply.error?.contains("Try again") == true)
-    }
-
-    func testUseEverywhereSkipsAppsWithNoCopyAndGoesOnAfterARefusal() async {
-        let app = FakeSeat(.claudeApp, current: a), code = FakeSeat(.claudeCode, current: a, saved: [a, b])
-        let store = makeStore([app, code])
-
-        // The Claude app never had B, so it keeps its sign-in.
-        var reply = await store.answer(.useEverywhere(.claude, b))
-        XCTAssertEqual(reply.outcome, .changed)
-        XCTAssertEqual(app.now.changes, [])
-        XCTAssertEqual(code.now.changes, [b])
-
-        reply = await store.answer(.useEverywhere(.claude, b))
-        XCTAssertEqual(reply.outcome, .alreadyActive)
-
-        // Claude Code goes first and refuses; the Claude app is changed all the same.
-        app.set { [a, b] in $0.saved = [a, b]; $0.current = [b] }
-        code.set { $0.refusal = "Close the Claude Code session first." }
-        reply = await store.answer(.useEverywhere(.claude, a))
-        XCTAssertNil(reply.outcome)
-        XCTAssertEqual(
-            reply.error, "Claude Desktop changed to this account, but Claude CLI did not. Close the Claude Code session first.")
-        XCTAssertEqual(reply.report.states.map(\.current), [[a], [b]])
-    }
-
-    func testUseEverywhereWithNoCopyAnywhereIsRefused() async {
-        let store = makeStore([FakeSeat(.claudeApp, current: a), FakeSeat(.claudeCode)])
-        let reply = await store.answer(.useEverywhere(.claude, b))
-        XCTAssertEqual(
-            reply.error,
-            "You haven't signed in to this account on this Mac. Sign in to it in Claude CLI or Claude Desktop.")
-    }
 }
 
 @MainActor
@@ -932,8 +881,7 @@ final class SeatsSignalTests: XCTestCase {
 
     func testRequestsRoundTrip() {
         for request: SeatsRequest in [
-            .state, .use(.claudeApp, account, endsSessions: true), .use(.claudeCode, account, endsSessions: false),
-            .useEverywhere(.claude, account)
+            .state, .use(.claudeApp, account, endsSessions: true), .use(.claudeCode, account, endsSessions: false)
         ] {
             XCTAssertEqual(SeatsSignal.request(in: SeatsSignal.userInfo(request, sentAt: now), now: now), request)
         }

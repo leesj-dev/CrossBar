@@ -266,7 +266,6 @@ crossbar refresh [provider] [--timeout <seconds>]
 crossbar usage [--json] [--timezone <IANA name>]
 crossbar accounts [--json]
 crossbar accounts use <app> <account> [--yes]
-crossbar switch [account]
 ```
 
 - `crossbar` prints the usage limits the app last fetched, as JSON. Each account carries an `accountKey`, which is the same on every Mac.
@@ -277,7 +276,6 @@ crossbar switch [account]
 - `crossbar accounts` asks the running app which account each app on this Mac is signed in to and which accounts it can change to. It also lists every account in CrossBar with its id and key. `--json` prints the same as `crossbar.accounts.v1`.
 - `crossbar accounts use <app> <account>` changes one app: `claudeApp`, `claudeCode`, `codex` or `antigravity`. The account is an id or a key. An open app is quit and reopened. When that would end Code sessions running in the Claude app, the command stops and says how many, and `--yes` goes ahead.
 - Both need the app. Exit code 5 means it is not running or did not answer (`crossbar accounts` then prints the last state it saved), 6 that a change has not finished yet, and 7 that a change was refused or failed, with the reason on standard error.
-- `crossbar switch` is the older form, kept for AgentsView's phone page. It prints, as `crossbar.switch.v1` JSON, whether each Claude and ChatGPT account is signed in to Claude Code, the Claude app or Codex on this Mac (`active`) and whether it can be switched to (`switchable`). With an account id it first changes every app of that kind that has a copy for the account; one that refuses doesn't stop the others, and exit code 7 gives the reason. While CrossBar is closed it prints the last saved state with nothing switchable, and refuses to change anything.
 
 ## Privacy
 

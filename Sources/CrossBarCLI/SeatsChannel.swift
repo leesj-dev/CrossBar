@@ -3,7 +3,7 @@ import CrossBarAccounts
 import CrossBarSeats
 import Foundation
 
-/// The line to the running app for `crossbar accounts` and `crossbar switch`.
+/// The line to the running app for `crossbar accounts`.
 @MainActor
 protocol SeatsChannel: AnyObject {
     var isAppRunning: Bool { get }
@@ -23,12 +23,10 @@ struct SeatsWait: Sendable {
         case timedOut
     }
 
-    /// Reading takes a moment. AgentsView gives a read 20 seconds in all.
+    /// Reading takes a moment.
     static let read = SeatsWait(timeout: 12)
     /// A Claude app that doesn't load the account is quit and put back, which can take over two minutes.
     static let change = SeatsWait(timeout: 180)
-    /// AgentsView stops `crossbar switch` after two minutes, so the command has to answer before that.
-    static let compatibleChange = SeatsWait(timeout: 105)
 
     var timeout: TimeInterval
     var pollInterval: TimeInterval = 0.1

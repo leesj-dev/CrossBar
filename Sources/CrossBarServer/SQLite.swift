@@ -95,9 +95,9 @@ final class SQLite {
     private var statements: [String: OpaquePointer] = [:]
 
     /// `:memory:` is a database that only exists here. The file has to be there already.
-    init(path: String, readOnly: Bool = false) throws {
+    init(path: String) throws {
         var connection: OpaquePointer?
-        let flags = (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE) | SQLITE_OPEN_NOMUTEX
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX
         let status = sqlite3_open_v2(path, &connection, flags, nil)
         guard status == SQLITE_OK, let connection else {
             sqlite3_close_v2(connection)
