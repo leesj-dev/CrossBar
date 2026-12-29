@@ -80,7 +80,10 @@ private struct PanelBars<Top: View, Bottom: View>: ViewModifier {
                 return min(max(below / Self.fullFrost, 0), 1)
             } action: { _, under in
                 state.underBottom = under
-                if state.hasContentUnderBottom != (under > 0) { state.hasContentUnderBottom = under > 0 }
+                // The system's edge effect is all or nothing, so a point or less left over from rounding must
+                // not count: it would draw a band above the footer of a page that fits.
+                let isUnder = under * Self.fullFrost > 1
+                if state.hasContentUnderBottom != isUnder { state.hasContentUnderBottom = isUnder }
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 guard let clampHeight = MenuBarPopover.clampHeight else { return false }

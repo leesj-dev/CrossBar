@@ -108,7 +108,7 @@ final class PanelHeightController {
             PanelGeometry.height(content: rawHeight, attachedSheet: panel.attachedSheet?.frame.height),
             maximumHeight()
         )
-        guard abs(panel.frame.height - height) > 1 else { return }
+        guard panel.frame.height != height.rounded(.up) else { return }
         panel.setFrame(
             PanelGeometry.frame(topLeft: anchorTopLeft, width: PanelMetrics.width, height: height),
             display: false
@@ -192,10 +192,11 @@ enum PanelGeometry {
     /// Snaps the top edge and height to whole points. AppKit rounds a window's origin and size
     /// separately, so a half-point status-item anchor plus the morph's fractional heights would land
     /// the top edge on either of two points from frame to frame and visibly shake the panel. The top
-    /// rounds down so the gap below the status item never shrinks.
+    /// rounds down so the gap below the status item never shrinks. The height rounds up, or a fraction of
+    /// a point of the page would be left to scroll.
     static func frame(topLeft: NSPoint, width: CGFloat, height: CGFloat) -> NSRect {
         let top = topLeft.y.rounded(.down)
-        let height = height.rounded()
+        let height = height.rounded(.up)
         return NSRect(
             origin: NSPoint(x: topLeft.x, y: top - height),
             size: NSSize(width: width, height: height)

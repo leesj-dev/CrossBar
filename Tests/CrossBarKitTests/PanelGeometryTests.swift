@@ -44,6 +44,12 @@ final class PanelGeometryTests: XCTestCase {
         XCTAssertTrue(frames.allSatisfy { $0.minY == $0.minY.rounded() && $0.height == $0.height.rounded() })
     }
 
+    func testFrameIsNeverShorterThanTheContent() {
+        let frame = PanelGeometry.frame(topLeft: NSPoint(x: 0, y: 900), width: 320, height: 500.3)
+
+        XCTAssertEqual(frame.height, 501)
+    }
+
     func testAttachedSheetRaisesThePanelUntilItEnds() {
         XCTAssertEqual(PanelGeometry.height(content: 250, attachedSheet: nil), 250)
         XCTAssertEqual(PanelGeometry.height(content: 250, attachedSheet: 394), 394 + PanelGeometry.sheetMargin)
