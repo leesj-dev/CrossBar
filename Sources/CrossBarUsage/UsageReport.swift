@@ -181,7 +181,7 @@ public struct UsageReport: Codable, Sendable {
     public static let costStep = 600
 
     /// The limits that a request fills: the tool's, but Antigravity limits Gemini and the models of others apart.
-    static func costKey(_ harness: Harness, model: String) -> String {
+    public static func costKey(_ harness: Harness, model: String) -> String {
         harness == .antigravity && !model.lowercased().hasPrefix("gemini") ? CostKey.antigravityOther.rawValue : harness.rawValue
     }
 

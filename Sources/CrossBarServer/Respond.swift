@@ -27,7 +27,7 @@ extension Route {
         case .mac(.pair), .mac(.updates), .mac(.request), .mac(.change), .mac(.leave), .mac(.name), .mac(.invite),
              .mac(.cancelInvitation), .mac(.hub), .mac(.archive), .mac(.handOver), .mac(.giveUp):
             BodyLimit(longest: longestBody, within: arriveWithin, timeout: .requestTimeout)
-        case .file, .pair, .limits, .refresh, .history, .burnRate, .apps, .readChange, .requestChange:
+        case .file, .pair, .limits, .refresh, .history, .burnRate, .usage, .apps, .readChange, .requestChange:
             BodyLimit(longest: longestBody, within: arriveWithin)
         }
     }

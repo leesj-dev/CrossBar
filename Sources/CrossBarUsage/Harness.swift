@@ -7,6 +7,17 @@ public enum Harness: String, Codable, Sendable, CaseIterable {
     case copilot
     case opencode
     case grok
+
+    public var displayName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        case .antigravity: "Antigravity"
+        case .copilot: "Copilot"
+        case .opencode: "OpenCode"
+        case .grok: "Grok"
+        }
+    }
 }
 
 public struct TokenCounts: Codable, Hashable, Sendable {

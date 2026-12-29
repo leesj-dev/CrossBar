@@ -62,13 +62,13 @@ struct StoredSharedNews {
 
     /// For this Mac's app.
     func shown<Part>() -> LinkDaysNews<Part> {
-        let decoder = JSONDecoder()
-        let days = days.map { day in
-            // Leaves out what only a newer CrossBar knows.
-            let parts = (try? decoder.decode([Known<Part>].self, from: Data(day.parts.utf8)))?.compactMap(\.value) ?? []
-            return LinkDaysNews<Part>.Day(mac: day.mac, day: day.day, parts: parts)
-        }
+        let days = days.map { LinkDaysNews<Part>.Day(mac: $0.mac, day: $0.day, parts: Self.read($0.parts)) }
         return LinkDaysNews(revision: revision, isAll: isAll, isLast: isLast, days: days)
+    }
+
+    /// The parts in the text of an array, without what only a newer CrossBar knows.
+    fileprivate static func read<Part: Decodable>(_ parts: String) -> [Part] {
+        (try? JSONDecoder().decode([Known<Part>].self, from: Data(parts.utf8)))?.compactMap(\.value) ?? []
     }
 
     /// The answer for another Mac, `{"revision":…,"is_all":…,"is_last":…,"days":[{"mac":…,"day":…,"parts":[…]}]}`.
@@ -103,6 +103,23 @@ extension Database {
             (mac: try $0.text(0), day: try $0.int(1))
         }
         for (mac, day) in days where !macs.contains(mac) { try write(topic, mac: mac, day: day, parts: "[]") }
+        if topic == .usage { readUsage = readUsage.filter { macs.contains($0.key) } }
+    }
+
+    /// What a Mac used on the UTC days `from` through `to`. Days before `recent` are not kept in memory.
+    func usage(of mac: String, from: Int, to: Int, recent: Int) throws -> [UsagePart] {
+        var known = readUsage[mac, default: [:]].filter { $0.key >= recent }
+        let days = try connection.all(
+            "SELECT day, revision, parts FROM usage WHERE mac = ?1 AND day BETWEEN ?2 AND ?3 ORDER BY day", [mac, from, to]
+        ) { row -> [UsagePart] in
+            let (day, revision) = (try row.int(0), try row.int(1))
+            if let known = known[day], known.revision == revision { return known.parts }
+            let parts: [UsagePart] = StoredSharedNews.read(try row.text(2))
+            if day >= recent { known[day] = (revision, parts) }
+            return parts
+        }
+        readUsage[mac] = known
+        return days.flatMap(\.self)
     }
 
     private func storeID() throws -> String {

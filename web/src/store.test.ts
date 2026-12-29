@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Refusal, appsAnswer, fakeServer, limitsAnswer } from "./fake-server.js";
+import { Refusal, appsAnswer, fakeServer, limitsAnswer, usageAnswer } from "./fake-server.js";
 import { PageStore } from "./store.svelte.js";
 
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -159,6 +159,115 @@ describe("limits", () => {
     fakeServer({ "GET limits": () => new Refusal(401, "not_paired", "Not connected.") });
     await store.loadLimits();
     expect(store).toMatchObject({ needsPairing: true, limitsError: null });
+  });
+});
+
+describe("usage", () => {
+  it("isn't read until it shows, then again after being hidden", async () => {
+    const server = fakeServer();
+    await store.open();
+    expect(server.count("GET usage")).toBe(0);
+    store.showTokens(true);
+    store.showTokens(true);
+    expect(server.count("GET usage")).toBe(1);
+    store.showTokens(false);
+    store.pause();
+    await wait(11_000);
+    await store.resume();
+    expect(server.count("GET usage")).toBe(1);
+    store.showTokens(true);
+    store.pause();
+    await wait(11_000);
+    await store.resume();
+    expect(server.count("GET usage")).toBe(3);
+  });
+
+  it("keeps the newest answer when an older one arrives after it", async () => {
+    let answerOld = (_: unknown): void => {};
+    const old = new Promise((resolve) => (answerOld = resolve));
+    fakeServer({ "GET usage": inTurn<unknown>(old, usageAnswer("day")) });
+    const first = store.loadUsage();
+    await store.setPeriod("7d");
+    answerOld(new Refusal(500, "internal", "Old error."));
+    await first;
+    expect(store.usage!.series.bucket).toBe("day");
+    expect(store).toMatchObject({ usageError: null, usageLoading: false });
+  });
+
+  it("says that the Mac doesn't answer without touching the limits", async () => {
+    fakeServer({ "GET usage": unreachable });
+    await store.loadLimits();
+    await store.loadUsage();
+    expect(store).toMatchObject({ unreachable: false, usageError: null, limitsError: null });
+    store.showTokens(true);
+    expect(store.unreachable).toBe(true);
+    expect(store.limits).not.toBeNull();
+    store.showTokens(false);
+    expect(store.unreachable).toBe(false);
+  });
+
+  it("isn't read again when its tab is back soon", async () => {
+    const server = fakeServer();
+    await store.open();
+    store.showTokens(true);
+    store.showTokens(false);
+    store.showTokens(true);
+    await wait(0);
+    store.showTokens(false);
+    store.showTokens(true);
+    expect(server.count("GET usage")).toBe(1);
+    store.showTokens(false);
+    await wait(11_000);
+    store.showTokens(true);
+    expect(server.count("GET usage")).toBe(2);
+  });
+
+  it("tries again after a failure when its tab is back", async () => {
+    const server = fakeServer({
+      "GET usage": inTurn<unknown>(
+        usageAnswer(),
+        new Refusal(500, "internal", "Something went wrong."),
+        usageAnswer("day"),
+      ),
+    });
+    await store.open();
+    store.showTokens(true);
+    await wait(0);
+    await store.setPeriod("30d");
+    expect(store.usageError).not.toBeNull();
+    store.showTokens(false);
+    store.showTokens(true);
+    await wait(0);
+    expect(server.count("GET usage")).toBe(3);
+    expect(store.usageError).toBeNull();
+  });
+
+  it("never leaves an answer under the name of what couldn't be read", async () => {
+    fakeServer({
+      "GET usage": ({ url }) =>
+        url.searchParams.has("day")
+          ? new Refusal(500, "internal", "Something went wrong.")
+          : usageAnswer("day"),
+    });
+    await store.setPeriod("7d");
+    const day = store.selectDay("2026-12-26");
+    expect(store.usageIsOld).toBe(true);
+    await day;
+    expect(store).toMatchObject({ usage: null, usageError: "Something went wrong." });
+    await store.selectDay(null);
+    expect(store.usage!.series.bucket).toBe("day");
+    await store.loadUsage();
+    expect(store.usageIsOld).toBe(false);
+  });
+
+  it("reads a week's hours for the scale when a day opens, not at each step", async () => {
+    const server = fakeServer();
+    await store.setPeriod("30d");
+    await store.selectDay("2026-12-25");
+    await store.stepDay(-1);
+    const weeks = server.requests.filter(({ url }) => url.searchParams.has("bucket"));
+    expect(weeks.map(({ url }) => url.searchParams.get("period"))).toEqual(["7d"]);
+    expect(store.weekUsage!.bucket).toBe("hour");
   });
 });
 

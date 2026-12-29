@@ -2,18 +2,18 @@ import Foundation
 
 /// What a request is for, if it may be asked for like this.
 enum Route: Equatable {
-    case file(String), pair, limits, refresh, history, burnRate, apps, readChange(String), requestChange(String), mac(MacRoute)
+    case file(String), pair, limits, refresh, history, burnRate, usage, apps, readChange(String), requestChange(String), mac(MacRoute)
 
     var requiresChange: Bool {
         switch self {
         case .requestChange: true
-        case .file, .pair, .limits, .refresh, .history, .burnRate, .apps, .readChange, .mac: false
+        case .file, .pair, .limits, .refresh, .history, .burnRate, .usage, .apps, .readChange, .mac: false
         }
     }
 
     var worksAfterMove: Bool {
         switch self {
-        case .file, .pair, .limits, .refresh, .history, .burnRate, .apps, .readChange, .requestChange,
+        case .file, .pair, .limits, .refresh, .history, .burnRate, .usage, .apps, .readChange, .requestChange,
              .mac(.leave), .mac(.archive), .mac(.handOver): true
         case .mac(.pair), .mac(.state), .mac(.read), .mac(.store), .mac(.updates), .mac(.request), .mac(.change),
              .mac(.name), .mac(.invite), .mac(.cancelInvitation), .mac(.hub), .mac(.giveUp): false
@@ -52,6 +52,7 @@ extension Route {
             case "limits/refresh": self = .refresh
             case "limits/history": self = .history
             case "limits/burn-rate": self = .burnRate
+            case "usage": self = .usage
             case "apps": self = .apps
             default:
                 if let id = api.removingPrefix("changes/"), Self.isSegment(id) {
@@ -104,7 +105,7 @@ extension Route {
             }
         case .requestChange: method == "PUT"
         case .readChange: reads
-        case .file, .limits, .history, .burnRate, .apps: reads
+        case .file, .limits, .history, .burnRate, .usage, .apps: reads
         }
     }
 }

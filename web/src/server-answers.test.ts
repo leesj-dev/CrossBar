@@ -3,10 +3,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import apps from "../../Tests/Fixtures/web/apps.json";
 import rates from "../../Tests/Fixtures/web/burn-rate.json";
 import changes from "../../Tests/Fixtures/web/changes.json";
+import historyUsage from "../../Tests/Fixtures/web/history-usage.json";
 import history from "../../Tests/Fixtures/web/history.json";
 import limits from "../../Tests/Fixtures/web/limits.json";
 import pair from "../../Tests/Fixtures/web/pair.json";
 import refusals from "../../Tests/Fixtures/web/refusals.json";
+import usage from "../../Tests/Fixtures/web/usage.json";
 import { fakeServer, Refusal } from "./fake-server.js";
 import Page from "./Page.svelte";
 
@@ -72,4 +74,28 @@ it("shows the phone answers from PhoneAnswerFilesTests", async () => {
     account_id,
   });
   expect(within(dialog).getByRole("button", { name: "Quit and Reopen" })).toBeTruthy();
+});
+
+it("shows the usage from PhoneAnswerFilesTests", async () => {
+  fakeServer({
+    "GET limits": () => limits,
+    "POST limits/refresh": () => limits,
+    "GET limits/history": () => historyUsage,
+    "GET usage": () => usage,
+  });
+  render(Page);
+  const claude = within(await screen.findByRole("region", { name: "Claude limits" }));
+  await fireEvent.click(claude.getByRole("button", { name: "Weekly history" }));
+  await fireEvent.click(await claude.findByRole("button", { name: "Cost" }));
+  const { cost } = historyUsage.windows.at(-1)!.usage!;
+  expect(claude.getAllByText(`$${cost.toFixed(2)}`).length).toBeGreaterThan(0);
+  expect(claude.getByRole("columnheader", { name: "Per 1%" })).toBeTruthy();
+
+  await fireEvent.click(screen.getByRole("tab", { name: "Tokens" }));
+  const tokens = within(await screen.findByRole("region", { name: "Tokens" }));
+  expect(await tokens.findByText("31.8")).toBeTruthy();
+  expect(tokens.getByRole("button", { name: "Dec 23, 10.2M" })).toBeTruthy();
+  expect(tokens.getByText("Claude Code")).toBeTruthy();
+  const models = within(screen.getByRole("region", { name: "By model" }));
+  expect(models.getByText("Opus 5.5")).toBeTruthy();
 });

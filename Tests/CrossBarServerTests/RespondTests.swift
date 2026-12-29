@@ -101,7 +101,8 @@ final class RespondTests: XCTestCase {
         let server = try TestServer()
         let cookie = server.pair(canChange: true)
         let paths = [
-            "/api/v1/limits", "/api/v1/limits/history", "/api/v1/limits/burn-rate", "/api/v1/apps", "/api/v1/changes/x"
+            "/api/v1/limits", "/api/v1/limits/history", "/api/v1/limits/burn-rate", "/api/v1/usage", "/api/v1/apps",
+            "/api/v1/changes/x"
         ]
         let token = String(cookie.dropFirst("crossbar=".count))
         XCTAssertTrue(cookie.hasPrefix("crossbar="))

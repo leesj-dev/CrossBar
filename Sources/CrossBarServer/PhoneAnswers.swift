@@ -42,7 +42,8 @@ extension ServerState {
                 }
                 return value
             }
-            return try .json(200, database.history(account: name("account_id"), resource: name("resource"), now: now, zone: zone))
+            return try .json(200, history(
+                account: name("account_id"), resource: name("resource"), withUsage: head.parameter("usage") == "true", now: now, zone: zone))
         case .burnRate:
             struct Rates: Encodable { var providers: [BurnRate] }
             let plans = Dictionary(
@@ -50,6 +51,11 @@ extension ServerState {
                 uniquingKeysWith: { _, last in last })
             let rates = try database.burnRates(costs: allCosts(), plans: plans, now: now, zone: zone(of: head))
             return try .json(200, Rates(providers: rates))
+        case .usage:
+            let zone = try zone(of: head)
+            let span = UsageSpan(period: head.parameter("period"), day: head.parameter("day"), bucket: head.parameter("bucket"))
+            guard let span else { throw Failure.badRequest }
+            return try .json(200, usage(span, now: now, zone: zone))
         case .apps:
             return try .json(200, apps(canChange: access.from?.device.canChange == true, now: now))
         case .requestChange(let id):

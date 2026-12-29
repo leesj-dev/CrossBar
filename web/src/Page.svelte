@@ -1,15 +1,18 @@
 <!--
   agentsmeter: a phone-first page with the plan limits of every coding-agent
-  account and the accounts the Mac's apps use. On a phone it has Limits and
-  Accounts tabs; on a wide screen both show side by side.
+  account, the tokens and cost of all Macs and the accounts the Mac's apps use.
+  On a phone it has Limits, Tokens and Accounts tabs; on a wide screen all show,
+  Tokens above Accounts beside the limits.
 -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import AccountsCard from "./AccountsCard.svelte";
   import { accountsLeft, usedBy } from "./accounts.js";
   import ChangeDialog from "./ChangeDialog.svelte";
   import Icon from "./Icon.svelte";
   import LimitsCard from "./LimitsCard.svelte";
+  import ModelsCard from "./ModelsCard.svelte";
+  import TokensCard from "./TokensCard.svelte";
   import { buildProviders, distributeColumns, type LimitView } from "./limits.js";
   import Pairing from "./Pairing.svelte";
   import { takeCode } from "./pairing.js";
@@ -21,12 +24,12 @@
 
   const TABS = [
     { id: "limits", label: m.tab_limits() },
+    { id: "tokens", label: m.tab_tokens() },
     { id: "accounts", label: m.tab_accounts() },
   ];
-  // ?tab=accounts opens the Accounts tab, for a bookmark or shortcut.
-  let tab = $state(
-    new URLSearchParams(window.location.search).get("tab") === "accounts" ? "accounts" : "limits",
-  );
+  // ?tab=tokens or ?tab=accounts opens that tab, for a bookmark or shortcut.
+  const asked = new URLSearchParams(window.location.search).get("tab");
+  let tab = $state(TABS.find(({ id }) => id === asked)?.id ?? "limits");
   let tabIndex = $derived(TABS.findIndex(({ id }) => id === tab));
 
   let code = $state(takeCode());
@@ -40,6 +43,12 @@
   const WIDE_QUERY = "(min-width: 1280px)";
   let desktop = $state(false);
   let now = $state(Date.now());
+
+  let tokensShown = $derived(desktop || tab === "tokens");
+  $effect(() => {
+    const shown = tokensShown;
+    untrack(() => store.showTokens(shown));
+  });
 
   onMount(() => {
     const media = window.matchMedia(WIDE_QUERY);
@@ -124,6 +133,60 @@
   </div>
 {/snippet}
 
+{#snippet tokensPanel()}
+  <div
+    class="panel"
+    role={desktop ? undefined : "tabpanel"}
+    id="am-panel-tokens"
+    aria-labelledby={desktop ? undefined : "am-tab-tokens"}
+  >
+    {#if desktop}<h2>{m.tab_tokens()}</h2>{/if}
+
+    {#if store.usageError}
+      {@render notice(
+        m.usage_load_error({ error: store.usageError }),
+        m.retry(),
+        () => void store.loadUsage(),
+      )}
+    {/if}
+    <TokensCard {store} {desktop} {now} />
+    <ModelsCard {store} />
+  </div>
+{/snippet}
+
+{#snippet accountsPanel()}
+  <div
+    class="panel"
+    role={desktop ? undefined : "tabpanel"}
+    id="am-panel-accounts"
+    aria-labelledby={desktop ? undefined : "am-tab-accounts"}
+  >
+    {#if desktop}<h2>{m.tab_accounts()}</h2>{/if}
+
+    {#if store.appsError}
+      {@render notice(
+        m.accounts_load_error({ error: store.appsError }),
+        m.retry(),
+        () => void store.loadApps(),
+      )}
+    {/if}
+    {#each macs as mac (mac.id)}
+      <AccountsCard
+        {mac}
+        {left}
+        {now}
+        canChange={store.apps!.can_change}
+        changing={store.changing}
+        problem={store.changeError}
+        onchange={(app, account_id) => void store.change({ mac: mac.id, app, account_id })}
+      />
+    {/each}
+    {#if macs.length > 0 && !store.apps!.can_change}
+      <p class="subtle">{m.view_only()}</p>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="am">
   <main class="page">
     <header>
@@ -145,7 +208,7 @@
               aria-label={m.refresh_all()}
               onclick={() => void store.refresh()}
             >
-              <span class="refresh-icon" class:spin={store.refreshing}>
+              <span class="refresh-icon" class:spin={store.refreshing || store.usageLoading}>
                 <Icon name="refresh" size={16} stroke={1.8} />
               </span>
               <span class="refresh-text" aria-hidden="true">{m.refresh_all()}</span>
@@ -188,37 +251,15 @@
       <Pairing {code} {connect} />
     {:else}
       <div class="panels">
-        {#if desktop || tab === "accounts"}
-          <div
-            class="panel"
-            role={desktop ? undefined : "tabpanel"}
-            id="am-panel-accounts"
-            aria-labelledby={desktop ? undefined : "am-tab-accounts"}
-          >
-            {#if desktop}<h2>{m.tab_accounts()}</h2>{/if}
-
-            {#if store.appsError}
-              {@render notice(
-                m.accounts_load_error({ error: store.appsError }),
-                m.retry(),
-                () => void store.loadApps(),
-              )}
-            {/if}
-            {#each macs as mac (mac.id)}
-              <AccountsCard
-                {mac}
-                {left}
-                {now}
-                canChange={store.apps!.can_change}
-                changing={store.changing}
-                problem={store.changeError}
-                onchange={(app, account_id) => void store.change({ mac: mac.id, app, account_id })}
-              />
-            {/each}
-            {#if macs.length > 0 && !store.apps!.can_change}
-              <p class="subtle">{m.view_only()}</p>
-            {/if}
+        {#if desktop}
+          <div class="side">
+            {@render tokensPanel()}
+            {@render accountsPanel()}
           </div>
+        {:else if tab === "tokens"}
+          {@render tokensPanel()}
+        {:else if tab === "accounts"}
+          {@render accountsPanel()}
         {/if}
 
         {#if desktop || tab === "limits"}
@@ -320,8 +361,8 @@
     top: -0.125em;
     margin: 0;
     font-family: "Gloock", Georgia, serif;
-    /* Leaves room for the toggle and Refresh on a narrow phone. */
-    font-size: clamp(20px, calc((100vw - 204px) * 0.178), 36px);
+    /* Leaves room for the toggle and Refresh at 402px, the narrowest phone this page is for (iPhone 18 Pro). */
+    font-size: 35px;
     font-weight: 400;
     line-height: 1;
     letter-spacing: -0.01em;
@@ -375,7 +416,7 @@
     top: 4px;
     bottom: 4px;
     left: 4px;
-    width: calc((100% - 8px) / 2);
+    width: calc((100% - 8px) / 3);
     border-radius: 999px;
     background: var(--am-seg-on);
     box-shadow: var(--am-seg-shadow);
@@ -387,8 +428,9 @@
     position: relative;
     z-index: 1;
     flex: 1;
+    min-width: 0;
     min-height: 44px;
-    padding: 0 20px;
+    padding: 0 4px;
     border: 0;
     border-radius: 999px;
     background: transparent;
@@ -409,6 +451,13 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    min-width: 0;
   }
 
   .panel {

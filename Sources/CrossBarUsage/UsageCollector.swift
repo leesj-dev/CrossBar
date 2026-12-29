@@ -49,12 +49,12 @@ public actor UsageCollector {
                 }
 
                 // Hours start on a quarter hour in every zone, so one lookup serves the quarter.
-                let quarter = Int((timestamp.timeIntervalSince1970 / 900).rounded(.down))
+                let quarter = Int((timestamp.timeIntervalSince1970 / Double(UsagePart.length)).rounded(.down))
                 let hour = hours[quarter] ?? calendar.dateInterval(of: .hour, for: timestamp)?.start ?? timestamp
                 hours[quarter] = hour
                 if includeParts {
                     parts[PartKey(quarter: quarter, harness: harness, model: raw.modelIndex, session: raw.sessionIndex), default: UsagePart(
-                        start: quarter * 900, harness: harness, model: raw.model, session: key ?? "")
+                        start: quarter * UsagePart.length, harness: harness, model: raw.model, session: key ?? "")
                     ].amount.add(tokens: tokens, cost: raw.cost)
                 }
                 let day = days[hour] ?? UsageDay(date: hour, timeZone: timeZone)

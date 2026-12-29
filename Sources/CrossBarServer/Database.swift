@@ -1,4 +1,5 @@
 import CrossBarMessages
+import CrossBarUsage
 import Foundation
 
 /// Why the history can't be used.
@@ -100,6 +101,8 @@ final class Database {
     private static let seenInterval = 600
 
     let connection: SQLite
+    /// The recent days of usage as last read, by Mac and day, because decoding a month takes more than 0.1 s.
+    var readUsage: [String: [Int: (revision: Int, parts: [UsagePart])]] = [:]
 
     /// Opens the history in a folder that `DataFolder.prepare` made.
     convenience init(folder: URL, log: (String) -> Void = { _ in }) throws(OpenError) {
@@ -200,6 +203,14 @@ final class Database {
     /// Every account that has a series of the resource, also those removed from CrossBar.
     func accounts(resource: String) throws -> [String] {
         try connection.all("SELECT DISTINCT account FROM series WHERE resource = ?1 ORDER BY account", [resource]) { try $0.text(0) }
+    }
+
+    /// Every account with a reading in this time.
+    func accounts(from: Int, to: Int) throws -> [String] {
+        try connection.all("""
+        SELECT DISTINCT account FROM series
+        WHERE EXISTS (SELECT 1 FROM sample WHERE series = id AND fetched_at BETWEEN ?1 AND ?2)
+        """, [from, to]) { try $0.text(0) }
     }
 
     func historySince() throws -> Int? {

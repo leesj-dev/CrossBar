@@ -47,6 +47,39 @@ export interface Usage {
   cost: number;
 }
 
+export type Period = "24h" | "7d" | "30d";
+
+/** A period that ends now, or one day as YYYY-MM-DD. */
+export type UsageQuery = { timezone: string } & (
+  | { period: Period }
+  | { day: string }
+  /** The hours of the last week instead of its days. */
+  | { period: "7d"; bucket: "hour" }
+);
+
+export interface UsageModel extends Usage {
+  name: string;
+}
+
+export interface UsageTool extends Usage {
+  id: string;
+  name: string;
+}
+
+export interface UsageBucket {
+  start: string;
+  end: string;
+  models: UsageModel[];
+}
+
+/** What all Macs used, by hour or by day, and its sums by model and tool. */
+export interface UsageSeries {
+  bucket: "hour" | "day";
+  buckets: UsageBucket[];
+  models: (UsageModel & { color: string })[];
+  tools: UsageTool[];
+}
+
 export interface LimitHistorySlot {
   start: string;
   end: string;
@@ -193,6 +226,7 @@ export const api = {
     request<LimitHistory>("GET", `limits/history?${query(values)}`),
   burnRate: (timezone: string) =>
     request<{ providers: LimitBurnRate[] }>("GET", `limits/burn-rate?${query({ timezone })}`),
+  usage: (values: UsageQuery) => request<UsageSeries>("GET", `usage?${query(values)}`),
   apps: () => request<Apps>("GET", "apps"),
   requestChange: (id: string, change: ChangeRequest) =>
     request<Change>("PUT", `changes/${id}`, change),

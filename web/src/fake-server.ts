@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { Limits } from "./api.js";
+import type { Limits, UsageSeries } from "./api.js";
 
 type Answer = (request: { url: URL; body: unknown }) => unknown;
 
@@ -40,6 +40,36 @@ export const limitsAnswer = (extra: Partial<Limits> = {}): Limits => ({
   ],
   ...extra,
 });
+
+const opus = { name: "Opus 5.5", tokens: 12_000_000, cost: 17 };
+const gpt = { name: "GPT-6.1 Sol", tokens: 7_200_000, cost: 3.6 };
+
+/**
+ * Usage on 2026-12-27 in Seoul: every hour of it, or the seven days that end
+ * with it, with the same use in the last two.
+ */
+export function usageAnswer(bucket: "hour" | "day" = "hour"): UsageSeries {
+  const at = (day: number, hour: number) =>
+    new Date(Date.UTC(2026, 11, day, hour)).toISOString().slice(0, 19) + "+09:00";
+  const count = bucket === "hour" ? 24 : 7;
+  return {
+    bucket,
+    buckets: Array.from({ length: count }, (_, i) => ({
+      start: bucket === "hour" ? at(27, i) : at(21 + i, 0),
+      end: bucket === "hour" ? at(27, i + 1) : at(22 + i, 0),
+      models: (bucket === "hour" ? i === 14 || i === 15 : i >= 5) ? [opus, gpt] : [],
+    })),
+    models: [
+      { name: "GPT-6.1 Sol", color: "oklch(0.49 0.18 261)", tokens: 14_400_000, cost: 7.2 },
+      { name: "Opus 5.5", color: "oklch(0.52 0.22 306)", tokens: 24_000_000, cost: 34 },
+    ],
+    tools: [
+      { id: "claude", name: "Claude Code", tokens: 24_000_000, cost: 34 },
+      { id: "codex", name: "Codex", tokens: 14_400_000, cost: 7.2 },
+      { id: "antigravity", name: "Antigravity", tokens: 0, cost: 0 },
+    ],
+  };
+}
 
 export const appsAnswer = (canChange = true, extra: object = {}) => ({
   can_change: canChange,
@@ -96,6 +126,10 @@ export function fakeServer(answers: Record<string, Answer> = {}) {
     "POST limits/refresh": () => limitsAnswer(),
     "GET limits/burn-rate": () => ({ providers: [] }),
     "GET apps": () => appsAnswer(),
+    "GET usage": ({ url: { searchParams } }) =>
+      usageAnswer(
+        searchParams.get("period")?.endsWith("d") && !searchParams.has("bucket") ? "day" : "hour",
+      ),
     ...answers,
   };
   vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {

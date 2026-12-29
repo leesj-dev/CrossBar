@@ -218,7 +218,7 @@ In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossba
 
 ## Web dashboard
 
-agentsmeter, a page for the browser of your phone or any other device, shows every account's limits, how they went over the last weeks and how fast you are using them up. A device you allow to can also change the account an app on this Mac uses. The page is off until you turn it on, and it needs [Tailscale](https://tailscale.com) on this Mac and on the device, with MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
+agentsmeter, a page for the browser of your phone or any other device, shows every account's limits, how they went over the last weeks and how fast you are using them up, and the tokens and cost by model and tool. A device you allow to can also change the account an app on this Mac uses. The page is off until you turn it on, and it needs [Tailscale](https://tailscale.com) on this Mac and on the device, with MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
 
 1. Turn on **Settings → Devices → Web Dashboard**. Once Tailscale has published it, the page's address shows there.
 2. Click **Add Device…**, choose whether the device can change accounts, and click **Create Code**.
@@ -229,6 +229,8 @@ agentsmeter, a page for the browser of your phone or any other device, shows eve
 - The connected devices are listed under the page's address while the dashboard is on. The menu beside one changes whether it can change accounts, or removes it.
 - Changing an account follows the rules of [the Accounts tab](#changing-the-account-an-app-uses). When an app has to quit and reopen, the page asks first. Signing in happens only on the Mac.
 - How fast you are using a limit up is worked out from the costs of this Mac and the [Macs connected to it](#other-macs). It is too low while you also work on a Mac that isn't connected.
+- Tokens adds up all of these Macs over the last 24 hours, 7 days or 30 days. Press a day to see its hours.
+- A limit's history can also show the tokens and cost behind it, and the cost of 1%. That needs a provider with a single account, because local history doesn't say which account was used.
 
 **Record Limit History** under **Settings → Advanced** keeps the readings of your limits without the page. The page needs them, so it always records. They are saved in `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`.
 

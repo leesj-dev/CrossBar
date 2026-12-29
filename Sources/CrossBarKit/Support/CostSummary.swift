@@ -52,27 +52,13 @@ struct CostSource: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
 
-    static let claude = CostSource(id: "claude", name: "Claude")
-    static let codex = CostSource(id: "codex", name: "Codex")
-    static let antigravity = CostSource(id: "antigravity", name: "Antigravity")
-    static let copilot = CostSource(id: "copilot", name: "Copilot")
-    static let opencode = CostSource(id: "opencode", name: "OpenCode")
-    static let grok = CostSource(id: "grok", name: "Grok")
-
-    init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
+    static let claude = CostSource(.claude)
+    static let codex = CostSource(.codex)
 
     init(_ harness: Harness) {
-        switch harness {
-        case .claude: self = .claude
-        case .codex: self = .codex
-        case .antigravity: self = .antigravity
-        case .copilot: self = .copilot
-        case .opencode: self = .opencode
-        case .grok: self = .grok
-        }
+        id = harness.rawValue
+        // The card says "Claude", as the limits do.
+        name = harness == .claude ? "Claude" : harness.displayName
     }
 }
 

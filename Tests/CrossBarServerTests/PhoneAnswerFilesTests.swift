@@ -1,4 +1,5 @@
 import CrossBarMessages
+import CrossBarUsage
 import Foundation
 import XCTest
 @testable import CrossBarServer
@@ -76,6 +77,50 @@ final class PhoneAnswerFilesTests: XCTestCase {
         XCTAssertEqual(rate.status, 200)
         try Fixture.assertSame(Self.rounded(rate.body), "web/burn-rate.json")
         try assertAnswer(get("apps"), "apps")
+    }
+
+    /// With one Claude account, whose usage can be told, and what two Macs used in the last days.
+    func testWhatTokensThePageShows() throws {
+        let server = try TestServer(empty: true)
+        let database = server.state.database
+        try database.add(
+            Device(id: Secret.uuid(), name: "Mac mini", mac: mini, createdAt: TestServer.now, lastSeenAt: TestServer.now),
+            tokenHash: Secret.hash("mini"))
+        try server.state.knowMacs()
+        func part(_ at: String, _ harness: Harness, _ model: String, _ tokens: TokenCounts, _ cost: Double) -> UsagePart {
+            var part = UsagePart(start: t("2026-12-\(at)Z"), harness: harness, model: model, session: "\(harness.rawValue):\(at.prefix(2))")
+            part.amount.requests = 1
+            part.amount.tokens = tokens
+            part.amount.cost = cost
+            part.amount.pricedRequests = 1
+            part.amount.pricedTokens = tokens.total
+            return part
+        }
+        func use(_ mac: String, _ parts: [UsagePart]) throws {
+            for (day, parts) in Dictionary(grouping: parts, by: { Clock.utcDay($0.start) }) {
+                try database.write(.usage, mac: mac, day: day, parts: String(decoding: try JSON.encoder.encode(parts), as: UTF8.self))
+            }
+        }
+        let long = TokenCounts(input: 20_000, output: 80_000, cacheRead: 8_400_000, cacheWrite: 500_000)
+        let short = TokenCounts(input: 10_000, output: 20_000, cacheRead: 1_170_000)
+        // The Mac mini has a copy of this session.
+        let copied = part("26T08:45", .claude, "claude-opus-5-5", long, 7.5)
+        try use(TestServer.mac, [
+            part("23T02:00", .claude, "claude-opus-5-5", long, 7.5), part("23T05:15", .claude, "claude-sonnet-5-5", short, 0.75),
+            part("25T01:30", .claude, "claude-opus-5-5", short, 1.25), part("25T06:00", .codex, "gpt-6-sol", long, 4.5),
+            copied, part("27T02:15", .claude, "claude-opus-5-5", short, 1.25)
+        ])
+        try use(mini, [copied, part("26T12:00", .codex, "gpt-6-sol", short, 0.5)])
+        for (at, used, resets) in [("23T03:00", 12.0, "24"), ("25T02:00", 4, "31"), ("26T04:00", 5, "31"), ("26T10:00", 11, "31"), ("27T03:00", 13, "31")] {
+            let sample = Sample(
+                fetchedAt: t("2026-12-\(at)Z"), used: used, limit: 100, resetsAt: t("2026-12-\(resets)T00:00Z"), windowSeconds: 604_800, plan: "Max")
+            try database.store(account: work, resource: "weekly", mac: TestServer.mac, sample, onConflict: .keep)
+        }
+        let cookie = server.pair(canChange: false)
+        try assertAnswer(server.get("/api/v1/usage?\(TestServer.seoul)&period=7d", cookie), "usage")
+        let history = server.get("/api/v1/limits/history?account_id=\(work)&resource=weekly&\(TestServer.seoul)&usage=true", cookie)
+        XCTAssertEqual(history.body["usage"].text, "included")
+        try assertAnswer(history, "history-usage")
     }
 
     func testHowAChangeGoes() throws {

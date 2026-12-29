@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Refusal, appsAnswer, fakeServer, limitsAnswer } from "./fake-server.js";
+import { Refusal, appsAnswer, fakeServer, limitsAnswer, usageAnswer } from "./fake-server.js";
 import Page from "./Page.svelte";
 import { PageStore } from "./store.svelte.js";
 
@@ -31,7 +31,7 @@ describe("Page", () => {
       await screen.findByRole("img", { name: "Used by Claude Desktop and Claude CLI" }),
     ).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Test Mac" })).toBeNull();
-    await fireEvent.keyDown(screen.getByRole("tab", { name: "Limits" }), { key: "ArrowRight" });
+    await fireEvent.keyDown(screen.getByRole("tab", { name: "Limits" }), { key: "ArrowLeft" });
     expect(await card()).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Claude limits" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Left" })).toBeNull();
@@ -44,13 +44,16 @@ describe("Page", () => {
     expect(await card()).toBeTruthy();
   });
 
-  it("shows both side by side without tabs on a wide screen", async () => {
+  it("shows all of it without tabs on a wide screen, Tokens above the accounts", async () => {
     stubWideScreen();
-    fakeServer();
+    const server = fakeServer();
     render(Page);
-    expect(await card()).toBeTruthy();
+    const accounts = await card();
+    const tokens = await screen.findByRole("region", { name: "Tokens" });
+    expect(tokens.compareDocumentPosition(accounts)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(await screen.findByRole("region", { name: "Claude limits" })).toBeTruthy();
     expect(screen.queryByRole("tablist")).toBeNull();
+    expect(server.count("GET usage")).toBe(1);
   });
 
   it("switches between used and left and remembers it", async () => {
@@ -165,6 +168,189 @@ describe("Page", () => {
     await fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("CrossBar was updated. Reload this page.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+});
+
+describe("tokens", () => {
+  const tokens = () => screen.getByRole("region", { name: "Tokens" });
+  const open = async () => fireEvent.click(await screen.findByRole("tab", { name: "Tokens" }));
+  const bars = (chart: string) =>
+    within(screen.getByRole("group", { name: chart })).getAllByRole("button");
+
+  it("reads the usage only when its tab shows, and again on Refresh all", async () => {
+    const server = fakeServer();
+    const store = new PageStore("Asia/Seoul");
+    render(Page, { store });
+    await waitFor(() => expect(store.refreshing).toBe(false));
+    await screen.findByRole("region", { name: "Claude limits" });
+    expect(server.count("GET usage")).toBe(0);
+    await open();
+    expect(await screen.findByText("38.4")).toBeTruthy();
+    expect(server.count("GET usage")).toBe(1);
+    expect(screen.queryByRole("button", { name: "Left" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh all" }));
+    await waitFor(() => expect(server.count("GET usage")).toBe(2));
+  });
+
+  it("opens from the address with a chip per tool used and the models ranked", async () => {
+    window.history.replaceState(null, "", "/?tab=tokens");
+    const server = fakeServer();
+    render(Page, { store: new PageStore("Asia/Seoul") });
+    expect(await screen.findByText("38.4")).toBeTruthy();
+    expect(server.count("GET usage")).toBe(1);
+    expect(
+      Object.fromEntries(server.requests.find((r) => r.name === "GET usage")!.url.searchParams),
+    ).toEqual({ timezone: "Asia/Seoul", period: "24h" });
+    expect(tokens().querySelector(".small")!.textContent).toBe("$41.20");
+    const chips = [...tokens().querySelectorAll(".chip-name")].map((chip) =>
+      chip.textContent!.trim(),
+    );
+    expect(chips).toEqual(["Claude Code", "Codex"]);
+    const models = within(screen.getByRole("region", { name: "By model" })).getAllByRole(
+      "listitem",
+    );
+    expect(models.map((item) => item.textContent!.replace(/\s+/g, " ").trim())).toEqual([
+      "Opus 5.5 62.5% 24.0M",
+      "GPT-6.1 Sol 37.5% 14.4M",
+    ]);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Cost" }));
+    expect(screen.getByText("$34.00", { selector: ".value" })).toBeTruthy();
+    expect(server.count("GET usage")).toBe(1);
+  });
+
+  it("selects an hour from its bar and moves with the arrow keys", async () => {
+    fakeServer();
+    render(Page);
+    await open();
+    await screen.findByText("38.4");
+    const hour = screen.getByRole("button", { name: "14:00 – 15:00, 19.2M" });
+    await fireEvent.click(hour);
+    expect(screen.getByRole("status").textContent).toContain("Opus 5.5");
+    expect(screen.getByRole("button", { name: "15:00 – 16:00, 19.2M" }).className).toContain(
+      "faded",
+    );
+    await fireEvent.keyDown(hour, { key: "ArrowRight" });
+    expect(screen.getByRole("status").textContent).toContain("15:00 – 16:00");
+    await fireEvent.keyDown(hour, { key: "End" });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(bars("Usage by hour").at(-1)!.getAttribute("aria-label")).toBe(
+      "23:00 – 24:00, no usage",
+    );
+  });
+
+  it("goes into a day from 7 days, steps between days and back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-27T03:00:00Z"));
+    const server = fakeServer();
+    const store = new PageStore("Asia/Seoul");
+    render(Page, { store });
+    await open();
+    await fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    await screen.findByRole("group", { name: "Usage by day" });
+    await fireEvent.click(bars("Usage by day")[6]!);
+    expect(await screen.findByText("Today")).toBeTruthy();
+    await screen.findByRole("group", { name: "Usage by hour" });
+    // The keyboard goes on from the way back, and from the day after it.
+    const back = screen.getByRole("button", { name: "Back to days" });
+    expect(document.activeElement).toBe(back);
+    const bar = bars("Usage by hour")[0];
+    expect(screen.getByRole("button", { name: "Next day" })).toHaveProperty("disabled", true);
+    await fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    expect(screen.getByText("Yesterday")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    expect(screen.getByText("2026/12/25 Fri")).toBeTruthy();
+    await waitFor(() => expect(store.usageIsOld).toBe(false));
+    expect(bars("Usage by hour")[0]).toBe(bar);
+    await fireEvent.click(back);
+    expect(screen.queryByRole("button", { name: "Previous day" })).toBeNull();
+    await screen.findByRole("group", { name: "Usage by day" });
+    await waitFor(() => expect(document.activeElement).toBe(bars("Usage by day")[4]));
+    const asked = server.requests
+      .filter((r) => r.name === "GET usage" && !r.url.searchParams.has("bucket"))
+      .map((r) => r.url.searchParams.get("day") ?? r.url.searchParams.get("period"));
+    expect(asked).toEqual(["24h", "7d", "2026-12-27", "2026-12-26", "2026-12-25", "7d"]);
+    vi.useRealTimers();
+  });
+
+  it("dims what it showed before until the answer arrives, and opens no day of it", async () => {
+    let answer = (_: unknown): void => {};
+    const last24Hours = new Promise((resolve) => (answer = resolve));
+    const server = fakeServer({
+      "GET usage": ({ url }) =>
+        url.searchParams.get("period") === "24h" && server.count("GET usage") > 1
+          ? last24Hours
+          : usageAnswer("day"),
+    });
+    const { container } = render(Page);
+    const dimmed = () => [...container.querySelectorAll(".old")].map((e) => e.classList[0]);
+    await open();
+    await fireEvent.click(await screen.findByRole("button", { name: "7d" }));
+    await waitFor(() => expect(dimmed()).toEqual([]));
+    await fireEvent.click(screen.getByRole("button", { name: "24h" }));
+    expect(dimmed()).toHaveLength(4);
+    await fireEvent.click(bars("Usage by day")[6]!);
+    expect(screen.queryByRole("button", { name: "Back to days" })).toBeNull();
+    answer(usageAnswer());
+    await screen.findByRole("group", { name: "Usage by hour" });
+    expect(dimmed()).toEqual([]);
+  });
+
+  it("draws every day on the scale of the week, and leaves the focus where it went", async () => {
+    let answer = (_: unknown): void => {};
+    let days: unknown = usageAnswer("day");
+    const quiet = usageAnswer();
+    for (const bucket of quiet.buckets) {
+      bucket.models = bucket.models.map((model) => ({ ...model, tokens: model.tokens / 2 }));
+    }
+    fakeServer({
+      "GET usage": ({ url: { searchParams } }) =>
+        searchParams.has("day") ? quiet : searchParams.has("bucket") ? usageAnswer() : days,
+    });
+    const store = new PageStore();
+    const { container } = render(Page, { store });
+    const axis = () => container.querySelector(".y span")!.textContent;
+    await open();
+    await fireEvent.click(await screen.findByRole("button", { name: "7d" }));
+    await waitFor(() => expect(store.usage?.query).toMatchObject({ period: "7d" }));
+    await fireEvent.click(bars("Usage by day")[5]!);
+    await screen.findByRole("group", { name: "Usage by hour" });
+    await waitFor(() => expect(axis()).toBe("20M"));
+
+    days = new Promise((resolve) => (answer = resolve));
+    await fireEvent.click(screen.getByRole("button", { name: "Back to days" }));
+    expect(axis()).toBe("20M");
+    const cost = screen.getByRole("button", { name: "Cost" });
+    cost.focus();
+    answer(usageAnswer("day"));
+    await screen.findByRole("group", { name: "Usage by day" });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(document.activeElement).toBe(cost);
+  });
+
+  it.each([23, 25])("draws a day of %i hours", async (hours) => {
+    const day = usageAnswer();
+    const buckets = Array.from({ length: hours }, (_, i) => day.buckets[i % 24]!);
+    fakeServer({ "GET usage": () => ({ ...day, buckets }) });
+    render(Page);
+    await open();
+    await screen.findByText("38.4");
+    expect(bars("Usage by hour")).toHaveLength(hours);
+  });
+
+  it("keeps the limits when the usage can't be read, and tries again", async () => {
+    let answer: unknown = new Refusal(500, "internal", "Something went wrong.");
+    fakeServer({ "GET usage": () => answer });
+    render(Page);
+    await open();
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain("Couldn't load token usage. Something went wrong.");
+    answer = usageAnswer();
+    await fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("38.4")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await fireEvent.click(screen.getByRole("tab", { name: "Limits" }));
+    expect(screen.getByRole("region", { name: "Claude limits" })).toBeTruthy();
   });
 });
 

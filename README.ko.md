@@ -218,7 +218,7 @@ CrossBar는 이 Mac의 Claude Desktop, Claude CLI(터미널과 VS Code의 Claude
 
 ## 웹 대시보드
 
-agentsmeter는 휴대폰이나 다른 기기의 브라우저에서 모든 계정의 사용 한도와 최근 몇 주간의 변화, 한도를 쓰는 속도를 볼 수 있는 페이지입니다. 허용한 기기에서는 이 Mac의 앱이 쓰는 계정도 바꿀 수 있습니다. 기본으로 꺼져 있으며, 쓰려면 Mac과 그 기기 모두에 [Tailscale](https://tailscale.com)이 있어야 합니다. Tailscale의 DNS 설정에서 MagicDNS와 HTTPS Certificates도 켜야 합니다.
+agentsmeter는 휴대폰이나 다른 기기의 브라우저에서 모든 계정의 사용 한도와 최근 몇 주간의 변화, 한도를 쓰는 속도, 모델별·도구별 토큰과 비용을 볼 수 있는 페이지입니다. 허용한 기기에서는 이 Mac의 앱이 쓰는 계정도 바꿀 수 있습니다. 기본으로 꺼져 있으며, 쓰려면 Mac과 그 기기 모두에 [Tailscale](https://tailscale.com)이 있어야 합니다. Tailscale의 DNS 설정에서 MagicDNS와 HTTPS Certificates도 켜야 합니다.
 
 1. **Settings → Devices → Web Dashboard**를 켭니다. Tailscale로 페이지가 열리면 그 자리에 주소가 나타납니다.
 2. **Add Device…** 를 누르고, 이 기기에서 계정을 바꿀 수 있게 할지 정한 다음 **Create Code**를 누릅니다.
@@ -229,6 +229,8 @@ agentsmeter는 휴대폰이나 다른 기기의 브라우저에서 모든 계정
 - 대시보드가 켜져 있는 동안 연결된 기기가 페이지 주소 아래에 나옵니다. 옆의 메뉴에서 계정을 바꿀 수 있는지를 정하거나 기기를 제거합니다.
 - 계정을 바꿀 때는 [Accounts 탭](#앱이-쓰는-계정-바꾸기)과 같은 규칙을 따릅니다. 앱을 종료했다가 다시 열어야 하면 페이지에서 먼저 묻습니다. 로그인은 Mac에서만 할 수 있습니다.
 - 한도를 쓰는 속도는 이 Mac과 [연결된 Mac](#다른-mac)의 비용으로 계산하므로, 연결하지 않은 Mac에서도 작업하는 동안에는 실제보다 낮게 나옵니다.
+- Tokens는 이 Mac들의 지난 24시간, 7일, 30일 사용량을 합산합니다. 날짜를 누르면 그날의 시간별 사용량이 나옵니다.
+- 한도 기록에서는 그 한도를 채운 토큰과 비용, 1%당 비용도 볼 수 있습니다. 로컬 기록에는 어느 계정을 썼는지 남지 않으므로, 계정이 하나인 제공자에서만 나옵니다.
 
 **Settings → Advanced**의 **Record Limit History**는 페이지 없이 한도 기록만 남깁니다. 페이지에는 이 기록이 필요하므로, 페이지를 켜 두면 항상 함께 기록합니다. 기록은 `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`에 저장됩니다.
 

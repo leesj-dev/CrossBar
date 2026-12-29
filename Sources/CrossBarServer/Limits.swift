@@ -43,11 +43,7 @@ enum Limits {
     /// Half days for a weekly limit, hours for the others, in order.
     fileprivate static func slotBounds(window: Int, now: Int, zone: TimeZone) -> [(start: Int, end: Int)] {
         if window < longWindow {
-            let last = Clock.hour(now, zone: zone)
-            return (0..<48).reversed().map { back in
-                let start = saturating(last, minus: back * 3600)
-                return (start, saturating(start, minus: -3600))
-            }
+            return hours(48, now: now, zone: zone)
         }
         let today = Clock.day(now, zone: zone)
         let bounds = (-27...1).flatMap { day in
@@ -56,29 +52,46 @@ enum Limits {
         return zip(bounds, bounds.dropFirst()).map { (start: $0, end: $1) }.filter { $0.start <= now }
     }
 
+    /// The last clock hours, in order. The current one is the last.
+    static func hours(_ count: Int, now: Int, zone: TimeZone) -> [(start: Int, end: Int)] {
+        let last = Clock.hour(now, zone: zone)
+        return (0..<count).reversed().map { back in
+            let start = saturating(last, minus: back * 3600)
+            return (start, saturating(start, minus: -3600))
+        }
+    }
+
     fileprivate static func saturating(_ time: Int, minus seconds: Int) -> Int { later(time, than: seconds) }
 }
 
 /// What the history chart of one limit shows.
 struct LimitHistory: Encodable, Equatable {
     var windowSeconds = 0
-    /// Tokens and cost beside the percentages are not there yet.
-    var usage = "unsupported"
+    var usage = Usage.unsupported
+    /// When the first slot starts. Not in the answer.
+    var since: Int?
     var slots: [Slot] = []
     var windows: [Window] = []
+
+    /// Whether slots and windows have tokens and cost, or would have them if they were asked for.
+    enum Usage: String, Encodable { case unsupported, available, included }
 
     struct Slot: Encodable, Equatable {
         var start: String
         var end: String
         var percent: Double?
+        /// From the start of the reading's window up to the reading. Not in the answer.
+        var counted: Range<Int>?
+        var usage: UsageSum?
 
-        private enum CodingKeys: String, CodingKey { case start, end, percent }
+        private enum CodingKeys: String, CodingKey { case start, end, percent, usage }
 
         func encode(to encoder: any Encoder) throws {
             var slot = encoder.container(keyedBy: CodingKeys.self)
             try slot.encode(start, forKey: .start)
             try slot.encode(end, forKey: .end)
             if let percent { try slot.encodeNumber(percent, forKey: .percent) }
+            try slot.encodeIfPresent(usage, forKey: .usage)
         }
     }
 
@@ -88,9 +101,12 @@ struct LimitHistory: Encodable, Equatable {
         var readAt: String
         var percent: Double
         var current: Bool
+        /// From its start up to its last reading. Not in the answer.
+        var counted: Range<Int>?
+        var usage: UsageSum?
 
         private enum CodingKeys: String, CodingKey {
-            case start, percent, current
+            case start, percent, current, usage
             case resetsAt = "resets_at"
             case readAt = "read_at"
         }
@@ -102,6 +118,7 @@ struct LimitHistory: Encodable, Equatable {
             try window.encode(readAt, forKey: .readAt)
             try window.encodeNumber(percent, forKey: .percent)
             try window.encode(current, forKey: .current)
+            try window.encodeIfPresent(usage, forKey: .usage)
         }
     }
 
@@ -167,14 +184,6 @@ extension Database {
         let samples = try samples(account: account, resource: resource, from: from, to: now)
         func text(_ time: Int) -> String { Clock.localText(time, zone: zone) }
 
-        var read = 0
-        let slots = bounds.map { start, end in
-            // The bounds are in order, so the readings before the end only grow.
-            while read < samples.count, samples[read].fetchedAt < end { read += 1 }
-            let last = read > 0 && samples[read - 1].fetchedAt >= start ? samples[read - 1] : nil
-            return LimitHistory.Slot(start: text(start), end: text(end), percent: last?.percent)
-        }
-
         // An idle window's reset time slides, so a split needs use before it.
         var groups: [[Sample]] = []
         for sample in samples {
@@ -184,17 +193,43 @@ extension Database {
                 groups.append([sample])
             }
         }
+        // A window started after the last reading of the one before, also when its reset time is unknown.
+        let starts = groups.indices.map { index in
+            let scheduled = window > 0 ? groups[index].last?.resetsAt.map { Limits.saturating($0, minus: window) } : nil
+            return [scheduled, index > 0 ? groups[index - 1].last?.fetchedAt : nil].compactMap(\.self).max()
+        }
+        // Without a reset time nothing says when the window really started. Nothing before `from` counts, so that an
+        // absurd reset time doesn't have all usage read.
+        func counted(_ group: Int, _ last: Sample) -> Range<Int>? {
+            guard groups[group].last?.resetsAt != nil, let start = starts[group] else { return nil }
+            return min(max(start, from), last.fetchedAt)..<last.fetchedAt
+        }
+
+        var read = 0
+        var group = 0
+        var groupEnd = groups.first?.count ?? 0
+        let slots = bounds.map { start, end in
+            // The bounds are in order, so the readings before the end only grow.
+            while read < samples.count, samples[read].fetchedAt < end {
+                if read == groupEnd {
+                    group += 1
+                    groupEnd += groups[group].count
+                }
+                read += 1
+            }
+            guard read > 0, samples[read - 1].fetchedAt >= start else { return LimitHistory.Slot(start: text(start), end: text(end)) }
+            let last = samples[read - 1]
+            return LimitHistory.Slot(start: text(start), end: text(end), percent: last.percent, counted: counted(group, last))
+        }
+
         var windows: [LimitHistory.Window] = []
         for (index, group) in groups.enumerated() {
             guard let last = group.last, last.fetchedAt >= first else { continue }
-            let scheduled = window > 0 ? last.resetsAt.map { Limits.saturating($0, minus: window) } : nil
-            // It started after the last reading of the window before, also when its reset time is unknown.
-            let before = index > 0 ? groups[index - 1].last?.fetchedAt : nil
-            let start = [scheduled, before].compactMap(\.self).max()
             windows.append(LimitHistory.Window(
-                start: start.map(text), resetsAt: last.resetsAt.map(text), readAt: text(last.fetchedAt), percent: last.percent,
-                current: index == groups.count - 1 && last.resetsAt.map { now < $0 } ?? true))
+                start: starts[index].map(text), resetsAt: last.resetsAt.map(text), readAt: text(last.fetchedAt), percent: last.percent,
+                current: index == groups.count - 1 && last.resetsAt.map { now < $0 } ?? true,
+                counted: counted(index, last)))
         }
-        return LimitHistory(windowSeconds: window, slots: slots, windows: windows)
+        return LimitHistory(windowSeconds: window, since: first, slots: slots, windows: windows)
     }
 }

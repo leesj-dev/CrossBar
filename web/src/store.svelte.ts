@@ -1,5 +1,5 @@
-// State of the page: limits, burn rates, the Mac's apps and the one account
-// change this page can have running. Stored limits show as soon as they arrive;
+// State of the page: limits, burn rates, token usage, the Mac's apps and the one
+// account change this page can have running. Stored limits show as soon as they arrive;
 // a refresh runs beside them, and the limits are read again until it has ended.
 
 import {
@@ -13,9 +13,14 @@ import {
   type LimitBurnRate,
   type LimitHistory,
   type Limits,
+  type Period,
+  type UsageQuery,
+  type UsageSeries,
 } from "./api.js";
+import { addDays, type Metric } from "./format.js";
 import type { LimitView } from "./limits.js";
 import { m } from "./strings.js";
+import { dateInZone } from "./tokens.js";
 
 /**
  * Returning to the page refreshes it, but not this soon after the last load:
@@ -56,6 +61,17 @@ export class PageStore {
   burnRates: LimitBurnRate[] = $state.raw([]);
   refreshing = $state(false);
 
+  period: Period = $state("24h");
+  /** The one day shown by hour, chosen from a period's days. */
+  day: string | null = $state(null);
+  metric: Metric = $state("tokens");
+  /** The usage last answered, and what had been asked. */
+  usage: { query: UsageQuery; series: UsageSeries } | null = $state.raw(null);
+  /** The hours of the last week, which set the scale of a single day. */
+  weekUsage: UsageSeries | null = $state.raw(null);
+  #usageError: ApiError | null = $state.raw(null);
+  usageLoading = $state(false);
+
   apps: Apps | null = $state.raw(null);
   #appsError: ApiError | null = $state.raw(null);
   /** The change that is running, and no other can start meanwhile. */
@@ -80,6 +96,10 @@ export class PageStore {
   #pollUntil = 0;
   #pollTimer: ReturnType<typeof setTimeout> | undefined;
 
+  #tokensShown = $state(false);
+  #usageRequest = 0;
+  #usageLoadedAt = 0;
+
   #appsRequest = 0;
   #shownApps = 0;
   #failedApps = 0;
@@ -98,6 +118,7 @@ export class PageStore {
     return (
       this.#limitsError?.code === NO_ANSWER ||
       this.#appsError?.code === NO_ANSWER ||
+      (this.#tokensShown && this.#usageError?.code === NO_ANSWER) ||
       this.#changeLostSince !== null
     );
   }
@@ -108,6 +129,10 @@ export class PageStore {
 
   get appsError(): string | null {
     return this.#detail(this.#appsError);
+  }
+
+  get usageError(): string | null {
+    return this.#detail(this.#usageError);
   }
 
   /** The error's text, unless the page as a whole says what is wrong. */
@@ -167,6 +192,7 @@ export class PageStore {
   async refresh(): Promise<void> {
     this.#lastLoadedAt = Date.now();
     this.#pollUntil = Date.now() + REFRESH_POLL_LIMIT_MS;
+    if (this.#tokensShown) void this.loadUsage();
     if (this.#posting) return;
     this.#posting = true;
     this.refreshing = true;
@@ -181,6 +207,77 @@ export class PageStore {
     } catch {
       // The limits read as well without it, so the last rates stay.
     }
+  }
+
+  /** Usage is read only while the page shows it. */
+  showTokens(shown: boolean): void {
+    // Before the page has opened, opening it reads the usage.
+    const appeared = shown && !this.#tokensShown && this.#lastLoadedAt > 0;
+    this.#tokensShown = shown;
+    const isRecent =
+      this.#usageError === null && Date.now() - this.#usageLoadedAt < RETURN_REFRESH_MS;
+    if (appeared && !this.usageLoading && !isRecent) void this.loadUsage();
+  }
+
+  get #usageQuery(): UsageQuery {
+    const { timezone, period, day } = this;
+    return day === null ? { timezone, period } : { timezone, day };
+  }
+
+  /** What shows is still the answer to an earlier choice. */
+  get usageIsOld(): boolean {
+    return (
+      this.usage !== null && JSON.stringify(this.usage.query) !== JSON.stringify(this.#usageQuery)
+    );
+  }
+
+  async loadUsage(): Promise<void> {
+    const at = ++this.#usageRequest;
+    const query = this.#usageQuery;
+    this.usageLoading = true;
+    try {
+      const series = await this.#answer(api.usage(query));
+      // Only the newest answer is for what the page asks now.
+      if (at !== this.#usageRequest) return;
+      this.usage = { query, series };
+      this.#usageLoadedAt = Date.now();
+      this.#usageError = null;
+    } catch (error) {
+      if (at !== this.#usageRequest) return;
+      this.#usageError = error as ApiError;
+      // It would stand under the name of another day or period.
+      if (this.usageIsOld) this.usage = null;
+    }
+    this.usageLoading = false;
+  }
+
+  async #loadWeekUsage(): Promise<void> {
+    try {
+      const { timezone } = this;
+      this.weekUsage = await this.#answer(api.usage({ timezone, period: "7d", bucket: "hour" }));
+    } catch {
+      // Each day then has a scale of its own.
+    }
+  }
+
+  async setPeriod(period: Period): Promise<void> {
+    if (period === this.period && this.day === null) return;
+    this.period = period;
+    this.day = null;
+    await this.loadUsage();
+  }
+
+  async selectDay(day: string | null): Promise<void> {
+    if (day === this.day) return;
+    if (this.day === null) void this.#loadWeekUsage();
+    this.day = day;
+    await this.loadUsage();
+  }
+
+  async stepDay(delta: number): Promise<void> {
+    if (this.day === null) return;
+    const next = addDays(this.day, delta);
+    if (next <= dateInZone(new Date(), this.timezone)) await this.selectDay(next);
   }
 
   async loadApps(): Promise<void> {

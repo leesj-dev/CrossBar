@@ -3,6 +3,8 @@ import Foundation
 /// What one session used with one model in a quarter of an hour: the unit in which Macs tell each other their usage.
 /// Quarters fit the hours of every time zone.
 public struct UsagePart: Equatable, Sendable {
+    /// How long a part is, in seconds.
+    public static let length = 900
     /// Ends a day before the year 10000, which some time zones reach earlier and a day's text has no room for.
     static let validStart = 1..<253_402_214_400
     static let validCount = 0...10_000_000_000
@@ -133,19 +135,36 @@ extension UsagePart: Codable {
     }
 }
 
+/// Adds up the usage of several Macs. Of a session that more than one has, as after copying the logs, each part counts
+/// once: the one with the most tokens, as a whole.
+public struct UsageOnce {
+    private var known: [UsagePart.Identity: UsagePart.Amount] = [:]
+
+    public init() {}
+
+    /// What this part adds to those before it, or nil for nothing.
+    public mutating func add(_ part: UsagePart) -> UsagePart.Amount? {
+        // Without a session nobody knows whether they are the same.
+        guard !part.session.isEmpty else { return part.amount }
+        let before = known[part.identity]
+        if let before, part.amount.tokens.total <= before.tokens.total { return nil }
+        known[part.identity] = part.amount
+        return before.map { part.amount - $0 } ?? part.amount
+    }
+}
+
 extension UsageReport {
-    /// This report with the usage of other Macs, in the same time zone. Of a session that several Macs have, as after
-    /// copying the logs, each part counts once: the one with the most tokens, as a whole. `ownParts` is what this
-    /// report holds, in parts.
+    /// This report with the usage of other Macs, in the same time zone, each part once. `ownParts` is what this report
+    /// holds, in parts.
     public func adding(_ macs: [[Int: [UsagePart]]], ownParts: [Int: [UsagePart]]) -> UsageReport {
         let zone = TimeZone(identifier: timeZone) ?? .current
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         var hours: [Int: (start: Date, day: UsageDay)] = [:]
-        var known: [UsagePart.Identity: UsagePart.Amount] = [:]
+        var once = UsageOnce()
         var latest: [String: (start: Int, local: Bool)] = [:]
         for part in ownParts.values.joined() where !part.session.isEmpty {
-            known[part.identity] = part.amount
+            _ = once.add(part)
             latest[part.session] = (max(part.start, latest[part.session]?.start ?? .min), true)
         }
         var added = Dictionary(uniqueKeysWithValues: rows.map {
@@ -153,14 +172,7 @@ extension UsageReport {
         })
         var report = self
         for part in macs.lazy.flatMap(\.values).joined() {
-            var more = part.amount
-            if !part.session.isEmpty {
-                if let before = known[part.identity] {
-                    guard part.amount.tokens.total > before.tokens.total else { continue }
-                    more = part.amount - before
-                }
-                known[part.identity] = part.amount
-            }
+            guard let more = once.add(part) else { continue }
             let hour = hours[part.start] ?? {
                 let date = Date(timeIntervalSince1970: TimeInterval(part.start))
                 let start = calendar.dateInterval(of: .hour, for: date)?.start ?? date

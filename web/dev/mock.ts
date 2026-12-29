@@ -7,13 +7,15 @@ import type { Plugin } from "vite";
 import type {
   Apps,
   Change,
+  ChangeRequest,
   LimitBurnRate,
   LimitHistory,
   LimitHistorySlot,
   LimitHistoryWindow,
   Limits,
   LimitsAccount,
-  Resource,
+  LimitResource,
+  UsageSeries,
 } from "../src/api.js";
 
 const MINUTE = 60_000;
@@ -52,7 +54,12 @@ function local(time: number, offset: number): string {
   return `${text}${offset < 0 ? "-" : "+"}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
-function percent(used: number, windowSeconds: number, resetsIn: number, today?: number): Resource {
+function percent(
+  used: number,
+  windowSeconds: number,
+  resetsIn: number,
+  today?: number,
+): LimitResource {
   return {
     kind: "consumption",
     unit: "percent",
@@ -142,8 +149,16 @@ export function mockLimits(refreshes: number): Limits {
   };
 }
 
-/** Readings that rise through each window, with a day without any. */
-export function mockHistory(resource: string, timezone: string): LimitHistory {
+/**
+ * Readings that rise through each window, with a day without any. Tokens and
+ * cost only for the one provider with a single account, and only when asked.
+ */
+export function mockHistory(
+  accountId: string,
+  resource: string,
+  timezone: string,
+  withUsage: boolean,
+): LimitHistory {
   const offset = zoneOffset(timezone);
   const now = Date.now();
   const weekly = /weekly/i.test(resource);
@@ -181,7 +196,80 @@ export function mockHistory(resource: string, timezone: string): LimitHistory {
       current: reset === nextReset,
     });
   }
-  return { window_seconds: windowMs / 1000, usage: "unsupported", slots, windows };
+  const history = { window_seconds: windowMs / 1000, slots, windows };
+  if (accountId !== ANTIGRAVITY) return { ...history, usage: "unsupported" };
+  if (!withUsage) return { ...history, usage: "available" };
+  const amount = (used: number) => ({ tokens: used * 900_000, cost: used * 1.3 });
+  for (const item of [...slots, ...windows]) {
+    if (item.percent !== undefined) item.usage = amount(item.percent);
+  }
+  return { ...history, usage: "included" };
+}
+
+const MODELS = [
+  { name: "Opus 5.5", color: "oklch(0.52 0.22 306)", tool: "claude", share: 9 },
+  { name: "Sonnet 5.6", color: "oklch(0.62 0.17 45)", tool: "claude", share: 4 },
+  { name: "GPT-6.1 Sol", color: "oklch(0.49 0.18 261)", tool: "codex", share: 5 },
+  { name: "Gemini 4 Pro", color: "oklch(0.62 0.15 170)", tool: "antigravity", share: 2 },
+];
+
+const TOOLS = [
+  { id: "claude", name: "Claude Code" },
+  { id: "codex", name: "Codex" },
+  { id: "antigravity", name: "Antigravity" },
+];
+
+/** The same made-up use for an hour or a day each time; none at night or in the future. */
+function mockUse(start: number, hours: number, offset: number) {
+  const hour = new Date(start + offset * MINUTE).getUTCHours();
+  if (start > Date.now() || (hours === 1 && hour < 8)) return [];
+  return MODELS.map((model, i) => {
+    const wave = Math.abs(Math.sin(start / HOUR / 7 + i * 2));
+    const tokens = Math.round(model.share * wave * hours * 60_000);
+    return { ...model, tokens, cost: tokens * model.share * 3e-7 };
+  }).filter((model) => model.tokens > 0);
+}
+
+export function mockUsage(
+  timezone: string,
+  period: string | null,
+  day: string | null,
+  byHour: boolean,
+): UsageSeries {
+  const offset = zoneOffset(timezone);
+  const midnight = (time: number) =>
+    Math.floor((time + offset * MINUTE) / DAY) * DAY - offset * MINUTE;
+  const bucket = day !== null || period === "24h" || byHour ? "hour" : "day";
+  const step = bucket === "hour" ? HOUR : DAY;
+  const count = byHour ? 7 * 24 : period === "7d" ? 7 : period === "30d" ? 30 : 24;
+  const first =
+    day !== null
+      ? Date.parse(`${day}T00:00:00Z`) - offset * MINUTE
+      : bucket === "hour"
+        ? Math.floor(Date.now() / HOUR) * HOUR - (count - 1) * HOUR
+        : midnight(Date.now()) - (count - 1) * DAY;
+  const used = Array.from({ length: count }, (_, i) =>
+    mockUse(first + i * step, step / HOUR, offset),
+  );
+  const sum = (rows: (typeof used)[number]) => ({
+    tokens: rows.reduce((total, row) => total + row.tokens, 0),
+    cost: rows.reduce((total, row) => total + row.cost, 0),
+  });
+  const all = used.flat();
+  return {
+    bucket,
+    buckets: used.map((rows, i) => ({
+      start: local(first + i * step, offset),
+      end: local(first + (i + 1) * step, offset),
+      models: rows.map(({ name, tokens, cost }) => ({ name, tokens, cost })),
+    })),
+    models: MODELS.map(({ name, color }) => ({
+      name,
+      color,
+      ...sum(all.filter((row) => row.name === name)),
+    })),
+    tools: TOOLS.map((tool) => ({ ...tool, ...sum(all.filter((row) => row.tool === tool.id)) })),
+  };
 }
 
 export function mockBurnRates(timezone: string): LimitBurnRate[] {
@@ -286,7 +374,8 @@ function mockApps(canChange: boolean): Apps {
   };
 }
 
-type Outcome = Pick<Change, "state" | "message" | "sessions" | "title" | "confirm">;
+type Without<T> = T extends unknown ? Omit<T, keyof ChangeRequest | "id"> : never;
+type Outcome = Without<Change>;
 
 /** How a change ends, after 2 seconds; any other works. */
 const OUTCOMES: Record<string, (confirmed: number | undefined) => Outcome> = {
@@ -357,7 +446,16 @@ export function mock(): Plugin {
       return [202, limits()];
     }
     if (path === "limits/history") {
-      return [200, mockHistory(url.searchParams.get("resource") ?? "", timezone)];
+      const { account_id, resource, usage } = Object.fromEntries(url.searchParams);
+      return [200, mockHistory(account_id ?? "", resource ?? "", timezone, usage === "true")];
+    }
+    if (path === "usage") {
+      const period = url.searchParams.get("period");
+      const day = url.searchParams.get("day");
+      if ((period === null) === (day === null)) {
+        return [400, { code: "bad_request", error: "Bad request." }];
+      }
+      return [200, mockUsage(timezone, period, day, url.searchParams.has("bucket"))];
     }
     if (path === "limits/burn-rate") return [200, { providers: mockBurnRates(timezone) }];
     if (path === "apps") return [200, mockApps(canChange)];
@@ -367,7 +465,7 @@ export function mock(): Plugin {
       if (!canChange) return [403, { code: "view_only", error: "This phone can only view." }];
       const known = changes.get(id);
       if (known) return [200, known];
-      const wanted = await body<Omit<Change, "id" | "state">>(request);
+      const wanted = await body<ChangeRequest>(request);
       const change: Change = { ...wanted, id, state: "running" };
       changes.set(id, change);
       setTimeout(() => {
