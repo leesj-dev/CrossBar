@@ -229,7 +229,7 @@ final class HistoryUsageTests: XCTestCase {
         // The reading of 0% is from before its window started, because an idle window slides.
         XCTAssertEqual(amounts(history["slots"]), ["20 110 2", "40 1110 3", "0 0 0", "5 7 1"])
         XCTAssertEqual(amounts(history["windows"]), ["40 1110 3", "5 7 1"])
-        XCTAssertNil((history["slots"] as? [NSDictionary])?.first?["usage"], "nothing was read then")
+        XCTAssertNil(try XCTUnwrap((history["slots"] as? [[String: Any]])?.first)["usage"], "nothing was read then")
 
         let without = ask(server, work, "session", "")
         XCTAssertEqual(without["usage"].text, "available")

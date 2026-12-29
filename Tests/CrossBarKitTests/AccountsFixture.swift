@@ -109,6 +109,14 @@ extension QuietWindowTestCase {
         }
     }
 
+    /// macOS 27 has a menu's name in its title, which the nodes of earlier versions don't know.
+    func accessibleName(of node: NSObject) -> String? {
+        ["accessibilityLabel", "accessibilityTitle"].lazy
+            .filter { node.responds(to: NSSelectorFromString($0)) }
+            .compactMap { node.value(forKey: $0).flatMap { $0 as? String ?? ($0 as? NSAttributedString)?.string } }
+            .first { !$0.isEmpty }
+    }
+
     func pressAccessibly(_ node: NSObject) { node.perform(NSSelectorFromString("accessibilityPerformPress")) }
 
     /// The items a SwiftUI menu hands to AppKit, which makes them only as the menu opens. Asking its delegate

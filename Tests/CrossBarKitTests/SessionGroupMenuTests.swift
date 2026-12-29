@@ -41,6 +41,12 @@ final class SessionGroupMenuTests: QuietWindowTestCase {
         send(.leftMouseUp, at: end, window, host)
     }
 
+    /// From the top.
+    private func checkboxes(in view: NSView) -> [NSButton] {
+        func all(_ view: NSView) -> [NSButton] { [view as? NSButton].compactMap { $0 } + view.subviews.flatMap(all) }
+        return all(view).sorted { $0.convert($0.bounds, to: nil).minY > $1.convert($1.bounds, to: nil).minY }
+    }
+
     func testDraggingAGripReordersTheGroups() async throws {
         let choice = GroupChoice()
         let (window, host) = show(List(choice: choice))
@@ -50,7 +56,14 @@ final class SessionGroupMenuTests: QuietWindowTestCase {
         try await waitUntil { choice.order.groupings == [.provider, .device, .project] }
         XCTAssertEqual(choice.on, [.device])
         try await Task.sleep(for: .milliseconds(500))
-        click(CGPoint(x: 35, y: row * 2.5), window, host)
+        let boxes = checkboxes(in: host)
+        XCTAssertEqual(boxes.map(\.title), ["Provider", "Device", "Project"])
+        XCTAssertEqual(boxes.map(\.state), [.off, .on, .off])
+        // A press on a real checkbox waits for the pointer's next event, which isn't in the queue here.
+        let last = try XCTUnwrap(boxes.last)
+        let center = last.convert(NSPoint(x: last.bounds.midX, y: last.bounds.midY), to: host.superview)
+        XCTAssertIdentical(host.hitTest(center), last, "something covers the checkbox")
+        last.performClick(nil)
         try await waitUntil { choice.on == [.device, .project] }
     }
 

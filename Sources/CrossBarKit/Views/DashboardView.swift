@@ -98,7 +98,7 @@ struct DashboardView: View {
                 reorderLift = nil
                 DashboardTab.recordLastOpened(newTab)
                 guard popover.screen == .dashboard else { return }
-                if !isOpening { holdTabSwitch() }
+                holdTabSwitch()
                 fitHeight()
             }
             // Each screen switch: pin to the outgoing screen for one render (`slideProgress = 0`),
@@ -286,11 +286,12 @@ struct DashboardView: View {
         }
     }
 
-    /// The least height of the dashboard's page while the panel goes to the Sessions tab's height: the most that tab
-    /// can have. The tab's rows are lazy, so a page that grew with the panel would lay them out again for each frame,
-    /// and the height of rows without room is only an estimate. The panel shows the page's top.
+    /// The least height of the dashboard's page while the panel goes to the Sessions tab's height, or opens on that
+    /// tab at the height it had before: the most the tab can have. Its rows are lazy, so a page that grew with the
+    /// panel would lay them out again for each frame, and the height of rows without room is only an estimate. The
+    /// panel shows the page's top.
     private var minimumPageHeight: CGFloat? {
-        guard isSwitchingTab, !isSliding, popover.dashboardTab == .sessions else { return nil }
+        guard isOpening || isSwitchingTab, !isSliding, popover.dashboardTab == .sessions else { return nil }
         return MenuBarPopover.clampHeight?(.greatestFiniteMagnitude)
     }
 

@@ -79,7 +79,7 @@ final class AccountsTabTests: QuietWindowTestCase {
         }
         let menu = "Claude CLI Account on Mac mini"
         func hasMenu() -> Bool {
-            accessibleNodes(in: hosted.host).contains { $0.value(forKey: "accessibilityLabel") as? String == menu }
+            accessibleNodes(in: hosted.host).contains { accessibleName(of: $0) == menu }
         }
 
         say(#""online":true"#)

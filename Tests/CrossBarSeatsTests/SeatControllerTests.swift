@@ -16,6 +16,9 @@ private final class FakeSeat: SeatAdapter {
         var recoveries: [UnfinishedChange] = []
         /// Why a change that was cut short can't be settled.
         var doubt: SeatError?
+        /// Whether a change waits, once it has begun, until this is false again.
+        var isHeld = false
+        var hasBegun = false
     }
 
     let app: SeatApp
@@ -35,6 +38,9 @@ private final class FakeSeat: SeatAdapter {
         ChangePlan(app: app, account: account, effect: .immediate, refusal: state.withLock { $0.refusal })
     }
     func change(to account: AccountKey, ending limit: SessionLimit) async throws -> SeatState {
+        state.withLock { $0.hasBegun = true }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while state.withLock({ $0.isHeld }), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
         try? await Task.sleep(for: delay)
         try state.withLock {
             if let failure = $0.failure { throw failure }
@@ -115,12 +121,15 @@ final class SeatControllerTests: XCTestCase {
     }
 
     func test_twoChangesInOneProcessExcludeEachOther() async throws {
-        let slow = FakeSeat(.claudeCode, delay: .milliseconds(300))
+        let slow = FakeSeat(.claudeCode)
+        slow.state.withLock { $0.isHeld = true }
         let controller = controller([slow, FakeSeat(.codex)])
         let account = account
         async let first = controller.change(.claudeCode, to: account, ending: .none)
-        try await Task.sleep(for: .milliseconds(100))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !slow.state.withLock({ $0.hasBegun }), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         await assertRefused(try await controller.change(.codex, to: account, ending: .none), "Another account is being changed")
+        slow.state.withLock { $0.isHeld = false }
         _ = try await first
     }
 

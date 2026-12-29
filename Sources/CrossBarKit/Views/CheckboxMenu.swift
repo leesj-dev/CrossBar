@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// A small menu of checkboxes above a list. It opens a popover, which stays open while several of them change, and in
@@ -49,8 +50,8 @@ struct CheckboxMenuRow<Grip: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             grip
-            Toggle(title, isOn: $isOn)
-                .toggleStyle(.checkbox)
+            Checkbox(title: title, isOn: $isOn)
+                .fixedSize()
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
@@ -62,5 +63,32 @@ struct CheckboxMenuRow<Grip: View>: View {
 extension CheckboxMenuRow where Grip == EmptyView {
     init(title: String, isOn: Binding<Bool>) {
         self.init(title: title, isOn: isOn) { EmptyView() }
+    }
+}
+
+/// AppKit's checkbox. On macOS 26, nothing in a row with SwiftUI's can be dragged, however the two are laid out.
+private struct Checkbox: NSViewRepresentable {
+    let title: String
+    @Binding var isOn: Bool
+
+    func makeNSView(context: Context) -> NSButton {
+        NSButton(checkboxWithTitle: title, target: context.coordinator, action: #selector(Coordinator.changed))
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.isOn = $isOn
+        button.title = title
+        button.state = isOn ? .on : .off
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(isOn: $isOn) }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var isOn: Binding<Bool>
+
+        init(isOn: Binding<Bool>) { self.isOn = isOn }
+
+        @objc func changed(_ button: NSButton) { isOn.wrappedValue = button.state == .on }
     }
 }

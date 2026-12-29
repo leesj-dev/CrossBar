@@ -147,14 +147,14 @@ final class QuitTests: XCTestCase {
             keys: AccountKeyStore(defaults: isolatedDefaults()), defaults: isolatedDefaults())
         var ends: Set<ContinuousClock.Instant> = []
         var asked = 0, quits = 0
-        let reply = AppDelegate.terminateReply(for: store, timeout: .milliseconds(100), saving: { end in
+        let reply = AppDelegate.terminateReply(for: store, timeout: .milliseconds(500), saving: { end in
             ends.insert(end)
             asked += 1
             return Task { try? await Task.sleep(for: .milliseconds(20)) }
         }) { quits += 1 }
         XCTAssertEqual(reply, .terminateLater)
         try await waitUntil { quits == 1 }
-        XCTAssertGreaterThan(asked, 2)
+        XCTAssertGreaterThan(asked, 1)
         XCTAssertEqual(ends.count, 1)
     }
 

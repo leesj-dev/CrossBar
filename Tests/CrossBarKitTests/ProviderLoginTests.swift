@@ -100,8 +100,13 @@ final class ProviderLoginTests: XCTestCase {
         XCTAssertFalse(body["code_verifier", default: ""].isEmpty)
     }
 
+    /// Nothing is pasted. The end of the input is the user giving up, which must not come before the browser's answer,
+    /// but has to come when there is none.
     private func emptyInput() -> AsyncStream<String> {
-        AsyncStream { $0.finish() }
+        AsyncStream {
+            try? await Task.sleep(for: .seconds(10))
+            return nil
+        }
     }
 
     private func pastedInput(_ value: String) -> AsyncStream<String> {
