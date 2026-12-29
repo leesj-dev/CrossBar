@@ -19,8 +19,9 @@ import XCTest
 enum QuietTestProcess {
     static let focusTestsRequested = ProcessInfo.processInfo.environment["CROSSBAR_FOCUS_TESTS"] == "1"
 
-    /// A sheet marks the process active on the macOS 26 of a CI runner, whatever the policy. Nobody types there.
-    private static let isActiveAllowed = ProcessInfo.processInfo.environment["CI"] == "true"
+    /// A sheet activates the process and becomes key on the macOS 26 of a CI runner, whatever the policy. Nobody types
+    /// there.
+    private static let isFocusAllowed = ProcessInfo.processInfo.environment["CI"] == "true"
 
     @MainActor private static var installed = false
 
@@ -66,8 +67,8 @@ enum QuietTestProcess {
 
     @MainActor
     static func intrusion() -> String? {
-        if NSApp.isActive, !isActiveAllowed { return "the process active" }
-        if let key = NSApp.keyWindow { return "\(type(of: key)) key" }
+        if NSApp.isActive, !isFocusAllowed { return "the process active" }
+        if let key = NSApp.keyWindow, !isFocusAllowed { return "\(type(of: key)) key" }
         if let seen = NSApp.windows.first(where: onAScreen) { return "\(type(of: seen)) on a screen at \(seen.frame)" }
         return nil
     }
