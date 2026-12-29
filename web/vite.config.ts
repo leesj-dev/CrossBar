@@ -31,5 +31,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/vitest-setup.ts"],
+    // Without Node's own localStorage, tests get the one of jsdom.
+    execArgv: ["--no-experimental-webstorage"],
   },
 }));

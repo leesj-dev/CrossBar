@@ -1,31 +1,27 @@
 import "@testing-library/svelte/vitest";
 
-// jsdom has no ResizeObserver, matchMedia or modal dialogs.
-class InertResizeObserver {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-globalThis.ResizeObserver ??= InertResizeObserver;
+// What the page uses and jsdom lacks. Nothing is laid out in a test, so no size changes and no media query matches.
+const nothing = () => {};
 
-window.matchMedia ??= (query: string) =>
-  ({
+window.ResizeObserver = class {
+  observe = nothing;
+  unobserve = nothing;
+  disconnect = nothing;
+};
+window.matchMedia = (media) =>
+  Object.assign(new EventTarget(), {
+    media,
     matches: false,
-    media: query,
-    addEventListener() {},
-    removeEventListener() {},
-  }) as unknown as MediaQueryList;
+    onchange: null,
+    addListener: nothing,
+    removeListener: nothing,
+  });
 
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.open = true;
-};
-HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-  this.open = false;
-};
-
-// Node's own localStorage hides jsdom's and is empty without a file.
-const { jsdom } = globalThis as typeof globalThis & { jsdom: { window: Window } };
-Object.defineProperty(globalThis, "localStorage", {
-  value: jsdom.window.localStorage,
-  configurable: true,
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) {
+    this.open = true;
+  },
+  close(this: HTMLDialogElement) {
+    this.open = false;
+  },
 });

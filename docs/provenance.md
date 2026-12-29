@@ -53,9 +53,9 @@ OpenUsage is not merged. Its commits up to 0fe6620f (2026-12-28) were looked thr
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `sync/src/state.js` | `Sources/CrossBarSessions/SyncState.swift` (b1e6115, f569af1) |
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `sync/src/json.js` | `Sources/CrossBarSessions/RecordJSON.swift` (5ea2aa8, 43061ba) |
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `app/Tests.swift`, `sync/test/*.test.js` | `Tests/CrossBarSessionsTests/{ClaudeLogTests,SessionScannerTests,SyncPlannerTests,SessionSyncEngineTests,ActiveFolderTests,RecordJSONTests}.swift` (same commits as the sources they cover) |
-| https://github.com/leesj-dev/agentsview (MIT), a fork of kenn-io/agentsview | 824f78eff | `frontend/src/lib/components/agentsmeter/**`, `frontend/src/vitest-setup.ts`, `frontend/src/assets/fonts/{geist,gloock}-latin.woff2`, `frontend/public/` (manifest and icons) | `web/` |
-| https://github.com/leesj-dev/agentsview (MIT), a fork of kenn-io/agentsview | 824f78eff | `internal/planlimits/{delta,history,burnrate,multipliers}.go` and their tests | `Sources/CrossBarServer/{Limits,UsageAnswers,BurnRate}.swift` |
-| https://github.com/Emanuele-web04/synara (MIT) | through agentsview 824f78eff | `packages/profile-ui` (marks of Claude, ChatGPT, Antigravity, Cursor, Devin, Grok and OpenCode) | `web/src/marks.ts` |
+| https://github.com/vercel/geist-font (OFL 1.1) | not recorded | the Latin subset of Geist | `web/src/fonts/geist-latin.woff2` |
+| https://github.com/duartp/gloock (OFL 1.1) | not recorded | the Latin subset of Gloock | `web/src/fonts/gloock-latin.woff2` |
+| https://github.com/Emanuele-web04/synara (MIT) | not recorded | `packages/profile-ui` (marks of Claude, ChatGPT, Antigravity, Cursor, Devin, Grok and OpenCode) | `web/src/marks.ts` |
 | https://github.com/robinebers/openusage | 8aafda28dfb34077031b502059d4d01e550c63a8 (0.8) | the other providers' marks in `Sources/CrossBarKit/Resources/ProviderIcons/` | `web/src/marks.ts` |
 
 Identifiers, user-visible strings, module names, bundle identifiers and Keychain service names were renamed from OpenUsage to CrossBar during import. OpenUsage's own logo and icon are not carried over.

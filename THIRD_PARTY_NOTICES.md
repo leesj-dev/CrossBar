@@ -4720,4 +4720,4 @@ limitations under the License.
 
 ## Phone page and its server
 
-The phone page (`web/`) and the server behind it (`Sources/CrossBarServer/`) have a list of their own, `web/public/licenses.txt`, with the license texts. It covers agentsview, the marks from Synara and OpenUsage, the Geist and Gloock fonts, Lucide, Feather, Svelte, esm-env, and SwiftNIO with the packages it brings. It is in the app at `Contents/Resources/Page/licenses.txt`, and the server serves it at `/licenses.txt`.
+The phone page (`web/`) and the server behind it (`Sources/CrossBarServer/`) have a list of their own, `web/public/licenses.txt`, with the license texts. It covers the marks from Synara and OpenUsage, the Geist and Gloock fonts, Lucide, Feather, Svelte, esm-env, and SwiftNIO with the packages it brings. It is in the app at `Contents/Resources/Page/licenses.txt`, and the server serves it at `/licenses.txt`.

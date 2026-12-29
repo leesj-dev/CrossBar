@@ -6,8 +6,6 @@ The page
 
 These parts are used under the MIT License, which is at the end of this file.
 
-agentsview, which the page comes from
-  Copyright (c) 2026 Kenn Software LLC
 Synara (packages/profile-ui): the marks of Claude, ChatGPT, Antigravity, Cursor, Devin, Grok and OpenCode
   Copyright (c) T3 Tools Inc.
 OpenUsage: the marks of the other providers

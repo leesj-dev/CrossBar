@@ -2,8 +2,7 @@ import CrossBarMessages
 import CrossBarUsage
 import Foundation
 
-// What 1% of a limit costs now, compared with what it usually costs. The method and the table of plans come from
-// agentsview's `internal/planlimits/burnrate.go` and `multipliers.go`.
+// What 1% of a limit costs now, compared with what it usually costs.
 
 /// The burn rate of one provider, as a curve over the last days. 100 is the usual.
 struct BurnRate: Encodable, Equatable {
