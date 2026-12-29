@@ -32,19 +32,24 @@ public struct SessionDevice: Equatable, Sendable {
 }
 
 public struct SessionSummary: Identifiable, Equatable, Sendable {
+    /// The title of a session that has none.
+    public static let untitled = "Untitled session"
+
     /// The same on every Mac that has the session.
     public let id: String
     public let tool: SessionTool
     public let sessionID: String
-    public let title: String
+    public var title: String
     public let projectPath: String?
-    public let lastActivity: Date
+    public var lastActivity: Date
     public let isRunning: Bool
     /// Nil on this Mac.
-    public let device: SessionDevice?
+    public var device: SessionDevice?
+    /// The SSH host it runs on, by the name it was started with. The Mac that has the session here only started it.
+    public let host: String?
 
     public init(tool: SessionTool, sessionID: String, title: String, projectPath: String?,
-                lastActivity: Date, isRunning: Bool, device: SessionDevice? = nil) {
+                lastActivity: Date, isRunning: Bool, device: SessionDevice? = nil, host: String? = nil) {
         id = "\(tool.rawValue):\(sessionID)"
         self.tool = tool
         self.sessionID = sessionID
@@ -53,5 +58,6 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
         self.lastActivity = lastActivity
         self.isRunning = isRunning
         self.device = device
+        self.host = host
     }
 }

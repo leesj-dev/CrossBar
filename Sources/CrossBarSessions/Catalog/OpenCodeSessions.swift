@@ -30,7 +30,7 @@ struct OpenCodeSessions {
                 // Milliseconds in the versions there are, seconds in case that changes.
                 let time = row.number(3), seconds = time > 1e11 ? time / 1000 : time
                 return SessionSummary(
-                    tool: .opencode, sessionID: id, title: SessionFiles.trimmed(row.text(1)) ?? SessionFiles.untitled,
+                    tool: .opencode, sessionID: id, title: SessionFiles.trimmed(row.text(1)) ?? SessionSummary.untitled,
                     projectPath: SessionFiles.nonEmpty(row.text(2)),
                     lastActivity: seconds > 0 ? Date(timeIntervalSince1970: seconds) : .distantPast, isRunning: false)
             })

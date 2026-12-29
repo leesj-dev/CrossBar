@@ -163,6 +163,11 @@ final class LinkMessagesTests: XCTestCase {
         try assertWritten(
             .sessions(LinkSessions(days: [one.day: [one]], allDays: [one.day])),
             #"{"type":"sessions","days":[[44,[["codex","a","Title","/work",1798340400,true]]]],"all_days":[44]}"#)
+        var remote = one
+        remote.host = "macmini"
+        let json = #"["codex","a","Title","/work",1798340400,true,"macmini"]"#
+        XCTAssertEqual(try JSONDecoder().decode(LinkSession.self, from: Data(json.utf8)), remote)
+        XCTAssertEqual(try JSONDecoder().decode(LinkSession.self, from: JSONEncoder().encode(remote)), remote)
         try assertWritten(.sessionsWanted(200), #"{"type":"sessions_wanted","count":200}"#)
         let news = #"{"type":"sessions","revision":"s.1","is_all":true,"is_last":true,"days":[{"mac":"m","day":44,"parts":[["codex","a","Title","/work",1798340400,true],["codex","b","No folder",null,1,false],["broken"]]}]}"#
         guard case .sessions(let told) = try LinkEvent.parse(Data(news.utf8)) else { return XCTFail("not sessions") }

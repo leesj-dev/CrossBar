@@ -40,8 +40,8 @@ struct ClaudeSessions {
         return transcripts + records.filter { newest[$0.key] == nil }.map { id, record in
             SessionCandidate(lastActivity: record.lastActivity, path: record.path) {
                 SessionSummary(
-                    tool: .claudeCode, sessionID: id, title: record.title ?? SessionFiles.untitled, projectPath: record.cwd,
-                    lastActivity: record.lastActivity, isRunning: running.contains(id))
+                    tool: .claudeCode, sessionID: id, title: record.title ?? SessionSummary.untitled, projectPath: record.cwd,
+                    lastActivity: record.lastActivity, isRunning: running.contains(id), host: record.host)
             }
         }
     }
@@ -56,6 +56,8 @@ struct ClaudeSessions {
         var cwd: String?
         var lastActivity: Date
         var isArchived: Bool
+        /// Set when the session runs on another computer over SSH, which then has the transcript.
+        var host: String?
         var path: String
 
         /// Of two copies, the one used last counts, and at the same time the one with the lower path.
@@ -71,9 +73,14 @@ struct ClaudeSessions {
         var cwd: String?
         var lastActivityAt: Double?
         var isArchived: Bool?
+        var host: String?
 
         private enum CodingKeys: String, CodingKey {
-            case sessionId, cliSessionId, title, cwd, lastActivityAt, isArchived
+            case sessionId, cliSessionId, title, cwd, lastActivityAt, isArchived, sshConfig
+        }
+
+        private struct SSHConfig: Decodable {
+            var sshHost: String?
         }
 
         init(from decoder: Decoder) throws {
@@ -84,6 +91,7 @@ struct ClaudeSessions {
             cwd = try? c.decode(String.self, forKey: .cwd)
             lastActivityAt = try? c.decode(Double.self, forKey: .lastActivityAt)
             isArchived = try? c.decode(Bool.self, forKey: .isArchived)
+            host = (try? c.decode(SSHConfig.self, forKey: .sshConfig))?.sshHost
         }
     }
 
@@ -95,7 +103,8 @@ struct ClaudeSessions {
         return DesktopRecord(
             recordID: raw.sessionId, sessionID: SessionFiles.nonEmpty(raw.cliSessionId) ?? raw.sessionId,
             title: SessionFiles.nonEmpty(raw.title), cwd: SessionFiles.nonEmpty(raw.cwd),
-            lastActivity: Date(timeIntervalSince1970: (raw.lastActivityAt ?? 0) / 1000), isArchived: raw.isArchived == true, path: url.path)
+            lastActivity: Date(timeIntervalSince1970: (raw.lastActivityAt ?? 0) / 1000), isArchived: raw.isArchived == true,
+            host: SessionFiles.nonEmpty(raw.host), path: url.path)
     }
 
     /// The records by session id, and the ids of archived sessions, whose transcripts are hidden too.
@@ -149,7 +158,7 @@ struct ClaudeSessions {
             default: break
             }
         }
-        return Transcript(title: customTitle ?? summary ?? firstUser ?? SessionFiles.untitled, cwd: cwd)
+        return Transcript(title: customTitle ?? summary ?? firstUser ?? SessionSummary.untitled, cwd: cwd)
     }
 
     // MARK: Running

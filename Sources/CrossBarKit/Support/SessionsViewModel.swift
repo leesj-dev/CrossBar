@@ -10,7 +10,7 @@ struct SessionsViewOptions: Equatable, Sendable {
     static let showTokensKey = "sessions.showTokens"
     static let showModelKey = "sessions.showModel"
 
-    /// Only with sessions of other Macs.
+    /// Only with sessions elsewhere than on this Mac.
     var groupByDevice: Bool = false
     var groupByProject: Bool = false
     var groupByProvider: Bool = false

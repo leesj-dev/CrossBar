@@ -17,6 +17,7 @@ public struct LinkSession: LinkShareable {
     /// How many each Mac tells before anyone wants more.
     public static let first = 100
     private static let longestTitle = 200
+    private static let longestHost = 100
 
     /// The tool's name in CrossBar, such as `claudeCode`.
     public var tool: String
@@ -26,14 +27,17 @@ public struct LinkSession: LinkShareable {
     /// In epoch seconds.
     public var lastActivity: Int
     public var isRunning: Bool
+    /// The SSH host it runs on. An earlier version neither sends nor reads it.
+    public var host: String?
 
-    public init(tool: String, id: String, title: String, folder: String?, lastActivity: Int, isRunning: Bool) {
+    public init(tool: String, id: String, title: String, folder: String?, lastActivity: Int, isRunning: Bool, host: String? = nil) {
         self.tool = tool
         self.id = id
         self.title = String(title.prefix(Self.longestTitle))
         self.folder = folder
         self.lastActivity = lastActivity
         self.isRunning = isRunning
+        self.host = host.map { String($0.prefix(Self.longestHost)) }
     }
 
     /// Which "day" it is in. A session stays in it, so that a change sends a few others again and not all.
@@ -50,6 +54,7 @@ public struct LinkSession: LinkShareable {
         folder = try values.decode(String?.self)
         lastActivity = try values.decode(Int.self)
         isRunning = try values.decode(Bool.self)
+        host = values.isAtEnd ? nil : try values.decode(String?.self)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -60,6 +65,7 @@ public struct LinkSession: LinkShareable {
         try values.encode(folder)
         try values.encode(lastActivity)
         try values.encode(isRunning)
+        if let host { try values.encode(host) }
     }
 }
 

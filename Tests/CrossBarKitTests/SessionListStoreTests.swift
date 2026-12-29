@@ -24,11 +24,38 @@ final class SessionListStoreTests: XCTestCase {
         await list.reload()
         XCTAssertEqual(list.sessions.map(\.sessionID), ["both", "b", "x", "a", "y"])
         XCTAssertEqual(list.sessions.map { $0.device?.name }, ["Mac mini", nil, "Mac mini", nil, "Mac mini"], "where it was used last")
-        XCTAssertTrue(list.hasOtherMacs)
+        XCTAssertTrue(list.hasOtherDevices)
         XCTAssertFalse(list.hasMore)
         list.setOtherMacs([])
         XCTAssertEqual(list.sessions.map(\.sessionID), ["b", "both", "a"])
-        XCTAssertFalse(list.hasOtherMacs)
+        XCTAssertFalse(list.hasOtherDevices)
+    }
+
+    private func session(_ id: String, _ title: String, at time: Int, on device: SessionDevice? = nil, host: String? = nil,
+                         isRunning: Bool = false) -> SessionSummary {
+        SessionSummary(tool: .claudeCode, sessionID: id, title: title, projectPath: nil, lastActivity: Date(timeIntervalSince1970: TimeInterval(time)),
+                       isRunning: isRunning, device: device, host: host)
+    }
+
+    func testASessionOverSSHIsOnItsHost() {
+        // As the Mac that started it sees it, whose record is always a little newer.
+        let there = SessionSummary.joined([
+            session("a", "Its title", at: 20, host: "macmini"), session("b", "Older", at: 5, host: "macmini"),
+            session("c", "Server", at: 3, host: "me@box"), session("a", "First words", at: 10, on: mini, isRunning: true)
+        ])
+        XCTAssertEqual(there.map(\.title), ["Its title", "Older", "Server"])
+        XCTAssertEqual(there.map { $0.device?.name }, ["Mac mini", "Mac mini", "box"], "the host name stands for that Mac")
+        XCTAssertEqual(there[0].lastActivity, Date(timeIntervalSince1970: 20))
+        XCTAssertTrue(there[0].isRunning)
+
+        // As the host sees it.
+        let book = SessionDevice(id: "m1", name: "MacBook")
+        let here = SessionSummary.joined([
+            session("a", "First words", at: 10), session("a", "Its title", at: 20, on: book, host: "macmini"),
+            session("c", "Server", at: 3, on: book, host: "me@box")
+        ])
+        XCTAssertEqual(here.map(\.title), ["Its title", "Server"])
+        XCTAssertEqual(here.map { $0.device?.name }, [nil, "box"])
     }
 
     func testRowsInFoldedGroupsAreNotShownRows() {

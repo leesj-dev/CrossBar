@@ -393,7 +393,7 @@ final class LinkIntegrationTests: XCTestCase {
         XCTAssertEqual(tokens(mini), [101])
 
         // Sessions: the newest at first, and more when someone gets that far.
-        try await waitUntil { mini.sessionList.sessions.count == 100 && book.sessionList.hasOtherMacs }
+        try await waitUntil { mini.sessionList.sessions.count == 100 && book.sessionList.hasOtherDevices }
         XCTAssertTrue(mini.sessionList.sessions.allSatisfy { $0.device?.id == bookID })
         while mini.sessionList.hasMore { await mini.sessionList.loadMore() }
         XCTAssertEqual(mini.sessionList.sessions.count, 131)
@@ -437,7 +437,7 @@ final class LinkIntegrationTests: XCTestCase {
         try await waitUntil { mini.sessionList.sessions.map(\.sessionID) == ["on-mini"] }
         book.link.disconnect()
         XCTAssertEqual(tokens(book), [101])
-        XCTAssertFalse(book.sessionList.hasOtherMacs)
+        XCTAssertFalse(book.sessionList.hasOtherDevices)
         XCTAssertNil(book.link.mainMacName)
     }
 }

@@ -15,8 +15,8 @@ final class SessionListStore {
     /// False until the first read finishes, so the tab can tell "not read yet" from "no sessions".
     private(set) var hasLoaded = false
     private(set) var hasMore = false
-    /// Whether another Mac has told any sessions.
-    private(set) var hasOtherMacs = false
+    /// Whether there are sessions elsewhere than on this Mac.
+    private(set) var hasOtherDevices = false
     private(set) var isLoadingMore = false
 
     /// Asks the other Macs for this many sessions each.
@@ -121,7 +121,7 @@ final class SessionListStore {
     // MARK: The other Macs
 
     func setOtherMacs(_ macs: [OtherMacSessions]) {
-        let macs = macs.map { OtherMacSessions(isOnline: $0.isOnline, told: $0.told, sessions: $0.sessions.sorted(by: Self.isNewer)) }
+        let macs = macs.map { OtherMacSessions(isOnline: $0.isOnline, told: $0.told, sessions: $0.sessions.sorted { $0.isNewer(than: $1) }) }
         guard macs != others else { return }
         others = macs
         // The pages in between would be missing.
@@ -139,10 +139,6 @@ final class SessionListStore {
         }.value
     }
 
-    private static func isNewer(_ one: SessionSummary, _ other: SessionSummary) -> Bool {
-        one.lastActivity != other.lastActivity ? one.lastActivity > other.lastActivity : one.id < other.id
-    }
-
     /// The oldest loaded session of this Mac and of each other that has more.
     private var ends: (own: SessionSummary?, others: [SessionSummary]) {
         (listing?.hasMore == true ? own.last : nil, others.filter { $0.told >= wanted }.compactMap(\.sessions.last))
@@ -151,25 +147,20 @@ final class SessionListStore {
     private var isOwnNext: Bool {
         let ends = ends
         guard let own = ends.own else { return false }
-        return !ends.others.contains { Self.isNewer($0, own) }
+        return !ends.others.contains { $0.isNewer(than: own) }
     }
 
     /// Shows every Mac's sessions down to where one of them has more to load.
     private func combine() {
         guard hasLoaded else { return }
         let ends = ends
-        let end = ([ends.own].compactMap { $0 } + ends.others).min(by: Self.isNewer)
-        var all = own
-        if !others.isEmpty {
-            // A session that went on elsewhere, or was copied, shows where it was used last.
-            var seen = Set<String>()
-            all = (own + others.flatMap(\.sessions)).sorted(by: Self.isNewer).filter { seen.insert($0.id).inserted }
-        }
-        if let end { all = all.filter { !Self.isNewer(end, $0) } }
+        let end = ([ends.own].compactMap { $0 } + ends.others).min { $0.isNewer(than: $1) }
+        var all = SessionSummary.joined(own + others.flatMap(\.sessions))
+        if let end { all = all.filter { !end.isNewer(than: $0) } }
         // An unchanged list is not assigned, so a reread during a tab switch does not re-lay the tab out.
         if all != sessions { sessions = all }
         if hasMore != (end != nil) { hasMore = end != nil }
-        let hasOtherMacs = others.contains { !$0.sessions.isEmpty }
-        if hasOtherMacs != self.hasOtherMacs { self.hasOtherMacs = hasOtherMacs }
+        let hasOtherDevices = others.contains { !$0.sessions.isEmpty } || all.contains { $0.device != nil }
+        if hasOtherDevices != self.hasOtherDevices { self.hasOtherDevices = hasOtherDevices }
     }
 }

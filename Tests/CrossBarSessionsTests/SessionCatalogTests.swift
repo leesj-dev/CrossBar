@@ -33,16 +33,24 @@ final class SessionCatalogTests: XCTestCase {
     }
 
     private func desktopRecord(account: String, id: String, cli: String? = nil, title: String = "T", cwd: String? = "/work/a",
-                               last: Int, archived: Bool = false) throws {
+                               last: Int, archived: Bool = false, host: String? = nil) throws {
         var s = "{\"sessionId\":\"local_\(id)\",\"title\":\"\(title)\",\"lastActivityAt\":\(last),\"isArchived\":\(archived)"
         if let cli { s += ",\"cliSessionId\":\"\(cli)\"" }
         if let cwd { s += ",\"cwd\":\"\(cwd)\"" }
+        if let host { s += ",\"sshConfig\":{\"sshHost\":\"\(host)\",\"sshPort\":22}" }
         try write(s + "}", desktop.appendingPathComponent("\(account)/org/local_\(id).json"))
     }
 
     private func transcript(_ project: String, _ id: String, lines: [String], mtime: Date? = nil) throws {
         try write(lines.joined(separator: "\n") + "\n",
                   claude.appendingPathComponent("projects/\(project)/\(id).jsonl"), mtime: mtime)
+    }
+
+    func test_aSessionOverSSHNamesItsHostUnlessItsTranscriptIsHere() throws {
+        try desktopRecord(account: "a", id: "1", cli: "c1", last: 2_000_000, host: "macmini")
+        try desktopRecord(account: "a", id: "2", cli: "c2", last: 1_000_000, host: "macmini")
+        try transcript("p", "c2", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: catalog().all().map { ($0.sessionID, $0.host) }), ["c1": "macmini", "c2": nil])
     }
 
     func test_desktopRecordsDeduplicateAcrossAccounts() throws {

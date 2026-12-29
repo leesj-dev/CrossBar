@@ -22,7 +22,7 @@ struct CodexSessions {
             return SessionCandidate(lastActivity: modified, path: file.path) { [rolloutCache] in
                 rolloutCache.parsed(file, parse: Self.meta).record.map {
                     SessionSummary(
-                        tool: .codex, sessionID: $0.id, title: names[$0.id] ?? SessionFiles.untitled, projectPath: $0.cwd,
+                        tool: .codex, sessionID: $0.id, title: names[$0.id] ?? SessionSummary.untitled, projectPath: $0.cwd,
                         lastActivity: modified, isRunning: open.contains(file.resolvingSymlinksInPath().path))
                 }
             }

@@ -35,7 +35,7 @@ struct AntigravitySessions {
                 guard let id = SessionFiles.nonEmpty(row.text(0)) else { return nil }
                 return SessionSummary(
                     tool: .antigravity, sessionID: id,
-                    title: SessionFiles.trimmed(row.text(1)) ?? SessionFiles.firstLine(of: row.text(2)) ?? SessionFiles.untitled,
+                    title: SessionFiles.trimmed(row.text(1)) ?? SessionFiles.firstLine(of: row.text(2)) ?? SessionSummary.untitled,
                     projectPath: Self.firstFolder(row.text(4)), lastActivity: row.text(3).flatMap(Timestamp.parse) ?? .distantPast,
                     isRunning: row.text(5) == "CASCADE_RUN_STATUS_RUNNING" || row.number(6) != 0)
             })

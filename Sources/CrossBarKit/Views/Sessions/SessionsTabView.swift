@@ -49,11 +49,11 @@ struct SessionsTabView: View {
     /// How many rows were shown when a page that was read moved nothing.
     @State private var stalledAt: Int?
 
-    private var hasOtherMacs: Bool { sessionList?.hasOtherMacs ?? false }
+    private var hasOtherDevices: Bool { sessionList?.hasOtherDevices ?? false }
 
     private var options: SessionsViewOptions {
         SessionsViewOptions(
-            groupByDevice: groupByDevice && hasOtherMacs,
+            groupByDevice: groupByDevice && hasOtherDevices,
             groupByProject: groupByProject,
             groupByProvider: groupByProvider,
             showCost: showCost,
@@ -90,7 +90,7 @@ struct SessionsTabView: View {
         HStack(spacing: Theme.Spacing.m) {
             Spacer(minLength: Theme.Spacing.s)
             Menu {
-                if hasOtherMacs { Toggle("Device", isOn: $groupByDevice) }
+                if hasOtherDevices { Toggle("Device", isOn: $groupByDevice) }
                 Toggle("Project", isOn: $groupByProject)
                 Toggle("Provider", isOn: $groupByProvider)
             } label: {

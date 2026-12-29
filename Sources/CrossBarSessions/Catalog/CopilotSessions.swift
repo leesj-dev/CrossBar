@@ -20,7 +20,7 @@ struct CopilotSessions {
                 let id = parsed?.sessionID ?? file.url.deletingPathExtension().lastPathComponent
                 guard !id.isEmpty else { return nil }
                 return SessionSummary(
-                    tool: .copilot, sessionID: id, title: parsed?.title ?? SessionFiles.untitled,
+                    tool: .copilot, sessionID: id, title: parsed?.title ?? SessionSummary.untitled,
                     projectPath: Self.folder(of: file.workspace), lastActivity: modified, isRunning: false)
             }
         }

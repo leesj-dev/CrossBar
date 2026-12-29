@@ -35,8 +35,6 @@ final class FileCache<Parsed>: @unchecked Sendable {
 
 /// What the readers of the tools have in common.
 enum SessionFiles {
-    static let untitled = "Untitled session"
-
     static func modificationDate(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }

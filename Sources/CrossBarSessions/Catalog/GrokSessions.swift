@@ -18,7 +18,7 @@ struct GrokSessions {
                 guard SessionFiles.exists(file) else { return nil }
                 let parsed = cache.parsed(file, parse: Self.parse).record
                 return SessionSummary(
-                    tool: .grok, sessionID: id, title: parsed?.title ?? SessionFiles.untitled, projectPath: parsed?.cwd,
+                    tool: .grok, sessionID: id, title: parsed?.title ?? SessionSummary.untitled, projectPath: parsed?.cwd,
                     lastActivity: modified, isRunning: false)
             }
         }
