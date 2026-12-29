@@ -94,14 +94,7 @@ struct SessionsTabView: View {
                 Toggle("Project", isOn: $groupByProject)
                 Toggle("Provider", isOn: $groupByProvider)
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "line.3.horizontal.decrease")
-                    Text("Group")
-                        .font(.system(size: 11))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
+                menuLabel("Group")
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -112,18 +105,21 @@ struct SessionsTabView: View {
                 Toggle("Tokens", isOn: $showTokens)
                 Toggle("Model", isOn: $showModel)
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "eye")
-                    Text("Show")
-                        .font(.system(size: 11))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
+                menuLabel("Show")
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .fixedSize()
+        }
+    }
+
+    private func menuLabel(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 11))
+            Image(systemName: "chevron.down")
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(.secondary)
         }
     }
 
