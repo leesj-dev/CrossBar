@@ -134,14 +134,15 @@ public struct SessionUsage: Codable, Hashable, Sendable {
             pricedRequests: pricedRequests + other.pricedRequests, lastModel: lastModel ?? other.lastModel)
     }
 
-    mutating func add(tokens: TokenCounts, cost price: Double?, model: String, timestamp: Date, latest: inout Date?) {
+    /// `model` is nil when it was not the session itself.
+    mutating func add(tokens: TokenCounts, cost price: Double?, model: String?, timestamp: Date, latest: inout Date?) {
         requests += 1
         self.tokens += tokens
         if let price {
             cost += price
             pricedRequests += 1
         }
-        if latest.map({ timestamp >= $0 }) ?? true {
+        if let model, latest.map({ timestamp >= $0 }) ?? true {
             latest = timestamp
             lastModel = model
         }

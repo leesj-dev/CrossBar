@@ -12,6 +12,8 @@ extension AppContainer {
         let defaults = UserDefaults.standard
         let home = FileManager.default.homeDirectoryForCurrentUser
         let http = URLSessionHTTPClient()
+        let sessions = SessionCatalogSources.standard(environment: ProcessInfo.processInfo.environment, home: home)
+        let rollouts = CodexRollouts(home: sessions.codexHome)
         return AppContainer(
             accounts: AccountStore(
                 defaults: defaults, vault: KeychainCredentialVault(), acceptProfile: { try AntigravityCLI().accept($0) },
@@ -21,13 +23,14 @@ extension AppContainer {
             antigravityUsage: { try await AntigravityCLI().usage(profile: $0) },
             logins: ProviderLogins(http: http, antigravityCLI: { AntigravityCLI() }),
             // The engine reads the real home's history and keeps its caches in Application Support.
-            usageHistory: UsageHistoryStore(collector: UsageCollector(engine: .standard()), defaults: defaults),
+            usageHistory: UsageHistoryStore(
+                collector: UsageCollector(engine: .standard(), codexParents: rollouts.parents), defaults: defaults),
             seats: .live(codexCheck: CodexUsageClient(http: http).hasEnded),
             // The container waits for this before it first looks at the apps.
             prepareSeats: ownsData ? migrateSavedSignIns : {},
             sessionSync: sessionSync(home: home),
             sessionList: SessionListStore(catalog: SessionCatalog(
-                sources: .standard(environment: ProcessInfo.processInfo.environment, home: home),
+                sources: sessions,
                 log: { AppLog.warn("sessions", $0) })),
             link: ownsData ? .live() : nil,
             updater: updater

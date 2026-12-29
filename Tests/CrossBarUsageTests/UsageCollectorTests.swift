@@ -28,6 +28,7 @@ final class UsageCollectorTests: XCTestCase {
         var timestamp: Int
         var session: String
         var cost: Double?
+        var model = "m"
     }
 
     private func encode(_ events: [Event], skipped: UInt64 = 2) -> Data {
@@ -36,7 +37,7 @@ final class UsageCollectorTests: XCTestCase {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         }
         add(skipped)
-        let strings = events.flatMap { [$0.harness, "m", $0.session] }
+        let strings = events.flatMap { [$0.harness, $0.model, $0.session] }
         add(UInt32(strings.count))
         for text in strings {
             add(UInt32(text.utf8.count))
@@ -127,6 +128,25 @@ final class UsageCollectorTests: XCTestCase {
         XCTAssertEqual(UsageReport.costKey(.claude, model: "claude-opus-4-6"), "claude")
     }
 
+    func test_aCodexSubagentCountsAsTheSessionThatStartedIt() async throws {
+        let child = UUID().uuidString.lowercased(), grandchild = UUID().uuidString.lowercased(), parent = sessionID.lowercased()
+        let script = try output(encode([
+            Event(id: 1, harness: "codex", timestamp: hour, session: "rollout-2026-11-24T10-30-06-\(sessionID)", cost: 1),
+            Event(id: 2, harness: "codex", timestamp: hour + 1_000, session: child, cost: 2, model: "reviewer"),
+            Event(id: 3, harness: "codex", timestamp: hour + 2_000, session: grandchild, cost: 4, model: "reviewer")
+        ]))
+        // A loop must not hang it.
+        let collector = try UsageCollector(engine: engine(script), codexParents: { [grandchild: child, child: parent, "x": "y", "y": "x"] })
+        let collection = try await collector.collect(timeZone: utc)
+        XCTAssertEqual(collection.report.sessions.keys.sorted(), ["codex:\(parent)"])
+        XCTAssertEqual(collection.report.sessions["codex:\(parent)"]?.cost, 7)
+        XCTAssertEqual(collection.report.sessions["codex:\(parent)"]?.lastModel, "m", "of its own latest turn")
+        XCTAssertEqual(collection.report.rows.map(\.sessionKeys), [["codex:\(parent)"], ["codex:\(parent)"]])
+        let parts = try XCTUnwrap(collection.local.parts).values.joined().sorted { $0.model < $1.model }
+        XCTAssertEqual(parts.map(\.session), ["codex:\(parent)", "codex:\(parent)"])
+        XCTAssertEqual(parts.map(\.isSubagent), [false, true])
+    }
+
     func test_partsHoldTheSameUsageAsTheRows() async throws {
         let rollout = "rollout-2026-11-24T10-30-06-\(sessionID)"
         let script = try output(encode([
@@ -151,6 +171,9 @@ final class UsageCollectorTests: XCTestCase {
     func test_sessionKeys() {
         XCTAssertEqual(UsageCollector.sessionKey(.claude, session: sessionID), "claude:\(sessionID.lowercased())")
         XCTAssertNil(UsageCollector.sessionKey(.claude, session: "agent"))
+        for name in [sessionID, "rollout-2026-11-24T10-30-06-\(sessionID)", "rollout-2026-11-24T10-30-06-\(sessionID)_\(UUID().uuidString)"] {
+            XCTAssertEqual(UsageCollector.sessionKey(.codex, session: name), "codex:\(sessionID.lowercased())")
+        }
         XCTAssertEqual(UsageCollector.sessionKey(.grok, session: "S1"), "grok:s1")
         XCTAssertNil(UsageCollector.sessionKey(.copilot, session: ""))
     }

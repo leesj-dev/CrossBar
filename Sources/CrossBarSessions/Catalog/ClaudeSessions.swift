@@ -15,27 +15,32 @@ struct ClaudeSessions {
         let running = runningSessionIDs()
         let (records, archivedIDs) = desktopRecords()
         let files = SessionFiles.subdirectories(of: configDir.appendingPathComponent("projects", isDirectory: true))
-            .flatMap(SessionFiles.contents).filter { $0.pathExtension == "jsonl" }
+            .flatMap(SessionFiles.contents)
+            // A subagent's transcript can be beside that of its session.
+            .filter { $0.pathExtension == "jsonl" && !$0.lastPathComponent.hasPrefix("agent-") }
         transcriptCache.keep(files.map(\.path))
 
         // The same id can be in two project folders. Only the newest copy counts, also when it can't be read.
-        var newest: [String: (url: URL, modified: Date)] = [:]
+        var newest: [String: (url: URL, modified: Date, host: String?)] = [:]
         for url in files {
             let id = url.deletingPathExtension().lastPathComponent, modified = SessionFiles.modificationDate(url)
             if archivedIDs.contains(id) { continue }
+            // Claude Desktop copies the transcript of a session over SSH to here, into the folder `ssh-<id>`. Without a
+            // record nobody knows where that session is.
+            let folder = url.deletingLastPathComponent().lastPathComponent, isCopy = folder.hasPrefix("ssh-")
+            let host = isCopy ? records[id]?.host ?? records[String(folder.dropFirst(4))]?.host : nil
+            if isCopy, host == nil { continue }
             if let kept = newest[id], kept.modified > modified || (kept.modified == modified && kept.url.path < url.path) { continue }
-            newest[id] = (url, modified)
+            newest[id] = (url, modified, host)
         }
         let transcripts = newest.map { id, file in
             let record = records[id]
             let lastActivity = max(record?.lastActivity ?? .distantPast, file.modified)
-            // Claude Desktop copies the transcript of a session over SSH into a folder of its own here.
-            let isCopy = file.url.deletingLastPathComponent().lastPathComponent == "ssh-\(id)"
             return SessionCandidate(lastActivity: lastActivity, path: file.url.path) { [transcriptCache] in
                 transcriptCache.parsed(file.url, parse: Self.parse).record.map {
                     SessionSummary(
                         tool: .claudeCode, sessionID: id, title: record?.title ?? $0.title, projectPath: record?.cwd ?? $0.cwd,
-                        lastActivity: lastActivity, isRunning: running.contains(id), host: isCopy ? record?.host : nil)
+                        lastActivity: lastActivity, isRunning: running.contains(id), host: file.host)
                 }
             }
         }

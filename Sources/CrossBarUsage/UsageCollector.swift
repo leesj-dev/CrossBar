@@ -3,23 +3,32 @@ import Foundation
 /// Collects the local history through `UsageEngine` and aggregates its events into hourly rows and sessions.
 public actor UsageCollector {
     private let engine: UsageEngine
+    private let codexParents: @Sendable () -> [String: String]
 
-    public init(engine: UsageEngine) {
+    /// `codexParents` tells which session started each of Codex's subagents, by lowercased ids. Their usage counts as
+    /// that session's, as the engine counts it for Claude Code.
+    public init(engine: UsageEngine, codexParents: @escaping @Sendable () -> [String: String] = { [:] }) {
         self.engine = engine
+        self.codexParents = codexParents
     }
 
     /// `includeEvents: false` returns a report with no `events` (rows only), aggregating directly from the
     /// engine's mapped output without allocating intermediate event arrays or hex event IDs. `parts: false` leaves
     /// out the parts for the other Macs.
     public func collect(timeZone: TimeZone, parts includeParts: Bool = true, includeEvents: Bool = true) async throws -> UsageCollection {
-        try await engine.run { data in
+        // The first time takes a second, so it goes on while the engine runs.
+        let reading = Task.detached { [codexParents] in _ = codexParents() }
+        return try await engine.run { data in
+            await reading.value
+            // Again, for the subagents that started meanwhile.
+            let codexParents = codexParents()
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = timeZone
             var rows: [UsageRow.Key: UsageRow] = [:]
             var hours: [Int: Date] = [:]
             var days: [Date: UsageDay] = [:]
             var sessions: [String: (usage: SessionUsage, latest: Date?)] = [:]
-            var sessionKeyCache: [SessionKeyCacheKey: String?] = [:]
+            var sessionKeyCache: [SessionKeyCacheKey: (key: String?, isSubagent: Bool)] = [:]
             var events: [UsageEvent] = []
             var costs: [String: [Int: Double]] = [:]
             var lastUse: [Harness: Date] = [:]
@@ -29,14 +38,12 @@ public actor UsageCollector {
             let skipped = try UsageEngine.stream(data, includeID: includeEvents) { raw, makeID in
                 guard let harness = raw.harness else { return }
                 let cacheKey = SessionKeyCacheKey(harness: harness, sessionIndex: raw.sessionIndex)
-                let key: String?
-                if let cached = sessionKeyCache[cacheKey] {
-                    key = cached
-                } else {
-                    let computed = Self.sessionKey(harness, session: raw.session)
-                    sessionKeyCache[cacheKey] = computed
-                    key = computed
-                }
+                let (key, isSubagent) = sessionKeyCache[cacheKey] ?? {
+                    let own = Self.sessionKey(harness, session: raw.session)
+                    let key = harness == .codex ? own.map { Self.parentKey(of: $0, codexParents) } : own
+                    sessionKeyCache[cacheKey] = (key, key != own)
+                    return (key, key != own)
+                }()
                 let timestamp = Date(timeIntervalSince1970: Double(raw.timestamp) / 1000)
                 lastUse[harness] = max(lastUse[harness] ?? timestamp, timestamp)
                 let tokens = TokenCounts(
@@ -54,7 +61,7 @@ public actor UsageCollector {
                 hours[quarter] = hour
                 if includeParts {
                     parts[PartKey(quarter: quarter, harness: harness, model: raw.modelIndex, session: raw.sessionIndex), default: UsagePart(
-                        start: quarter * UsagePart.length, harness: harness, model: raw.model, session: key ?? "")
+                        start: quarter * UsagePart.length, harness: harness, model: raw.model, session: key ?? "", isSubagent: isSubagent)
                     ].amount.add(tokens: tokens, cost: raw.cost)
                 }
                 let day = days[hour] ?? UsageDay(date: hour, timeZone: timeZone)
@@ -72,7 +79,9 @@ public actor UsageCollector {
 
                 if let key {
                     var entry = sessions[key] ?? (usage: SessionUsage(), latest: nil)
-                    entry.usage.add(tokens: tokens, cost: raw.cost, model: raw.model, timestamp: timestamp, latest: &entry.latest)
+                    // The session's own latest turn names the model.
+                    entry.usage.add(
+                        tokens: tokens, cost: raw.cost, model: isSubagent ? nil : raw.model, timestamp: timestamp, latest: &entry.latest)
                     sessions[key] = entry
                 }
             }
@@ -101,11 +110,19 @@ public actor UsageCollector {
     }
 
     /// `claude:<id>` or `codex:<id>`, as the Sessions tab names a session. Codex rollouts are named
-    /// `rollout-<time>-<id>`.
+    /// `rollout-<time>-<id>`, and `rollout-<time>-<id>_<another id>` when they continue one.
     static func sessionKey(_ harness: Harness, session: String) -> String? {
-        let id = harness == .codex ? String(session.suffix(36)) : session
+        let id = harness == .codex ? String((session.split(separator: "_").first ?? "").suffix(36)) : session
         if harness == .claude || harness == .codex, UUID(uuidString: id) == nil { return nil }
         return id.isEmpty ? nil : "\(harness.rawValue):\(id.lowercased())"
+    }
+
+    /// The key of the session that the user started, as a subagent can start others.
+    private static func parentKey(of key: String, _ parents: [String: String]) -> String {
+        let prefix = Harness.codex.rawValue + ":"
+        var id = String(key.dropFirst(prefix.count)), seen: Set<String> = []
+        while let parent = parents[id], seen.insert(id).inserted { id = parent }
+        return prefix + id
     }
 }
 

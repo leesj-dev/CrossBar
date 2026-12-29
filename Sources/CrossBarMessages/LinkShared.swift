@@ -54,7 +54,7 @@ public struct LinkSession: LinkShareable {
         folder = try values.decode(String?.self)
         lastActivity = try values.decode(Int.self)
         isRunning = try values.decode(Bool.self)
-        host = values.isAtEnd ? nil : try values.decode(String?.self)
+        host = try? values.decode(String.self)
     }
 
     public func encode(to encoder: any Encoder) throws {

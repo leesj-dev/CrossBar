@@ -58,13 +58,16 @@ public struct UsagePart: Equatable, Sendable {
     /// `harness:id`, or empty when the usage belongs to no known session.
     public var session: String
     public var amount: Amount
+    /// Only subagents of the session used it, so its model is not the session's. Known for Codex only.
+    public var isSubagent: Bool
 
-    public init(start: Int, harness: Harness, model: String, session: String, amount: Amount = Amount()) {
+    public init(start: Int, harness: Harness, model: String, session: String, amount: Amount = Amount(), isSubagent: Bool = false) {
         self.start = start
         self.harness = harness
         self.model = model
         self.session = session
         self.amount = amount
+        self.isSubagent = isSubagent
     }
 
     /// What makes two parts the same, on whichever Mac they are.
@@ -72,6 +75,11 @@ public struct UsagePart: Equatable, Sendable {
         var start: Int
         var harness: Harness
         var model, session: String
+    }
+
+    private mutating func add(_ other: UsagePart) {
+        amount.add(other.amount)
+        isSubagent = isSubagent && other.isSubagent
     }
 
     var identity: Identity { Identity(start: start, harness: harness, model: model, session: session) }
@@ -83,7 +91,8 @@ public struct UsagePart: Equatable, Sendable {
         var merged: [Identity: UsagePart] = [:]
         for part in parts {
             merged[part.identity, default: UsagePart(
-                start: part.start, harness: part.harness, model: part.model, session: part.session)].amount.add(part.amount)
+                start: part.start, harness: part.harness, model: part.model, session: part.session, isSubagent: part.isSubagent)
+            ].add(part)
         }
         let rounded = merged.values.map { part in
             var part = part
@@ -112,6 +121,8 @@ extension UsagePart: Codable {
         amount.cost = try values.decode(Double.self)
         amount.pricedRequests = try values.decode(Int.self)
         amount.pricedTokens = try values.decode(Int.self)
+        // An earlier version doesn't send it, and a later one can send something else.
+        isSubagent = (try? values.decode(Bool.self)) ?? false
         let tokens = amount.tokens
         let counts = [amount.requests, tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite,
                       amount.pricedRequests, amount.pricedTokens]
@@ -132,6 +143,7 @@ extension UsagePart: Codable {
         try values.encode(amount.cost)
         try values.encode(amount.pricedRequests)
         try values.encode(amount.pricedTokens)
+        if isSubagent { try values.encode(true) }
     }
 }
 
@@ -165,6 +177,7 @@ extension UsageReport {
         var latest: [String: (start: Int, local: Bool)] = [:]
         for part in ownParts.values.joined() where !part.session.isEmpty {
             _ = once.add(part)
+            if part.isSubagent { continue }
             latest[part.session] = (max(part.start, latest[part.session]?.start ?? .min), true)
         }
         var added = Dictionary(uniqueKeysWithValues: rows.map {
@@ -185,10 +198,10 @@ extension UsageReport {
             if !part.session.isEmpty {
                 var usage = (report.sessions[part.session] ?? SessionUsage()).merging(SessionUsage(
                     requests: more.requests, tokens: more.tokens, cost: more.cost, pricedRequests: more.pricedRequests,
-                    lastModel: part.model))
+                    lastModel: part.isSubagent ? nil : part.model))
                 // Only this Mac knows the exact order within a quarter. Break remote ties by model name.
                 let previous = latest[part.session] ?? (.min, false)
-                if part.start > previous.start ||
+                if !part.isSubagent, part.start > previous.start ||
                     (part.start == previous.start && !previous.local && part.model > (usage.lastModel ?? "")) {
                     usage.lastModel = part.model
                     latest[part.session] = (part.start, false)

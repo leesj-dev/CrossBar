@@ -65,7 +65,7 @@ public struct UsageEngine: Sendable {
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    func run<T: Sendable>(_ decode: @Sendable (Data) throws -> T) async throws -> T {
+    func run<T: Sendable>(_ decode: @Sendable (Data) async throws -> T) async throws -> T {
         guard let executable else { throw UsageEngineError.notFound }
         try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         let process = Process()
@@ -110,7 +110,7 @@ public struct UsageEngine: Sendable {
             let last = text.split(separator: "\n").last.map(String.init) ?? "status \(process.terminationStatus)"
             throw UsageEngineError.failed(String(last.prefix(300)))
         }
-        return try decode(Data(contentsOf: outputURL, options: .mappedIfSafe))
+        return try await decode(Data(contentsOf: outputURL, options: .mappedIfSafe))
     }
 }
 

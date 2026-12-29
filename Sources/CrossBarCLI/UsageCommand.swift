@@ -1,3 +1,4 @@
+import CrossBarSessions
 import CrossBarUsage
 import Foundation
 
@@ -19,7 +20,9 @@ enum UsageCommand {
         } else {
             zone = .current
         }
-        let collector = UsageCollector(engine: .standard(offline: true, home: home, environment: environment))
+        let rollouts = CodexRollouts(home: SessionCatalogSources.standard(environment: environment, home: home).codexHome)
+        let collector = UsageCollector(
+            engine: .standard(offline: true, home: home, environment: environment), codexParents: rollouts.parents)
         // Only the JSON lists the events.
         let report = try await collector.collect(timeZone: zone, parts: false, includeEvents: json).report
         return json ? try encode(report) : summary(report)

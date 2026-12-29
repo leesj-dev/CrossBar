@@ -45,6 +45,19 @@ final class UsagePartTests: XCTestCase {
         XCTAssertEqual(all.sessions["claude:b"]?.tokens.total, 12)
     }
 
+    func test_aSubagentsModelIsNotThatOfTheSession() throws {
+        let own = part(hour, "s", tokens: 1, model: "own")
+        var agent = part(hour + 900, "s", tokens: 2, model: "z"), same = part(hour, "s", tokens: 4, model: "own")
+        (agent.isSubagent, same.isSubagent) = (true, true)
+        for all in [joined([], with: [[own, agent, same]]), joined([], with: [[agent, same, own]]), joined([own, agent], with: [[agent]])] {
+            XCTAssertEqual(all.sessions["s"]?.lastModel, "own")
+        }
+        XCTAssertEqual(joined([], with: [[own, agent, same]]).sessions["s"]?.tokens.total, 7)
+        XCTAssertEqual(UsagePart.byDay([same, own]).values.first?.map(\.isSubagent), [false], "the session used it too")
+        for part in [own, agent] { XCTAssertEqual(try JSONDecoder().decode(UsagePart.self, from: JSONEncoder().encode(part)), part) }
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: JSONEncoder().encode(own)) as? [Any])?.count, 12, "as before")
+    }
+
     func test_lastModelUsesTheLatestQuarterAcrossMacs() {
         let early = part(hour, "s", tokens: 1, model: "early")
         let later = part(hour + 900, "s", tokens: 2, model: "later")

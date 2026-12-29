@@ -52,8 +52,29 @@ final class SessionCatalogTests: XCTestCase {
         try transcript("p", "c2", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
         try desktopRecord(account: "a", id: "3", cli: "c3", last: 3_000_000, host: "macmini")
         try transcript("ssh-c3", "c3", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
+        // After a new conversation in the same session, and once the app no longer has the session.
+        try transcript("ssh-c3", "c4", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
+        try transcript("p", "gone", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#], mtime: .distantPast)
+        try transcript("ssh-gone", "gone", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: catalog().all().map { ($0.sessionID, $0.host) }),
-                       ["c1": "macmini", "c2": nil, "c3": "macmini"], "the app's copy of the transcript is not the session")
+                       ["c1": "macmini", "c2": nil, "c3": "macmini", "c4": "macmini", "gone": nil], "the app's copy of the transcript is not the session")
+    }
+
+    func test_subagentsAreNoSessions() throws {
+        let agent = #"{"type":"user","isSidechain":true,"agentId":"a1","sessionId":"s1","cwd":"/work/a","message":{"content":"Fetch"}}"#
+        try transcript("p", "s1", lines: [#"{"type":"user","cwd":"/work/a","message":{"content":"Hi"}}"#])
+        try transcript("p", "agent-a1", lines: [agent])
+        try transcript("p/s1/subagents", "agent-a2", lines: [agent])
+        func rollout(_ folder: String, _ id: String, _ more: String) throws {
+            try write(#"{"type":"session_meta","payload":{"id":"\#(id)"\#(more)}}"# + "\n", codex.appendingPathComponent("\(folder)/rollout-\(id).jsonl"))
+        }
+        try rollout("sessions/2026", "Main", #","source":"vscode","thread_source":"user""#)
+        try rollout("sessions/2026", "fork", #","source":"vscode","forked_from_id":"Main""#)
+        try rollout("sessions/2026", "guard", #","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review","parent_thread_id":"Main""#)
+        try rollout("sessions/2026", "review", #","source":{"subagent":"review"}"#)
+        try rollout("archived_sessions", "spawned", #","source":{"subagent":{"thread_spawn":{"parent_thread_id":"guard","depth":2}}}"#)
+        XCTAssertEqual(Set(catalog().all().map(\.id)), ["claudeCode:s1", "codex:Main", "codex:fork"])
+        XCTAssertEqual(CodexRollouts(home: codex).parents(), ["guard": "main", "spawned": "guard"])
     }
 
     func test_desktopRecordsDeduplicateAcrossAccounts() throws {

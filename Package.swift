@@ -105,7 +105,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "CrossBarCLI",
-            dependencies: ["CrossBarAccounts", "CrossBarLink", "CrossBarServer", "CrossBarSeats", "CrossBarUsage"]
+            dependencies: ["CrossBarAccounts", "CrossBarLink", "CrossBarServer", "CrossBarSeats", "CrossBarSessions", "CrossBarUsage"]
         ),
         .testTarget(
             name: "CrossBarUsageTests",
