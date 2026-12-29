@@ -6,7 +6,7 @@
 
 <p align="center">English · <a href="README.ko.md">한국어</a></p>
 
-CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigravity, and other AI tools. It shows how much of each account's usage limit you have used. It also shows what your usage would cost at list prices and which models it went to. Finally, it lists the sessions you ran. Everything is read from your own Mac; nothing is uploaded.
+CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigravity, and other AI tools. It shows how much of each account's usage limit you have used, what your usage would cost at list prices, which models it went to, and the sessions you ran. It also changes the account that Claude Desktop, Claude CLI, Codex or Antigravity uses. If you like, it brings all your Macs together and shows your limits on your phone. Your history is read on your own Mac and never uploaded to a service; Macs and devices you connect get what they show directly, over Tailscale.
 
 <table>
   <tr>
@@ -17,11 +17,11 @@ CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigra
   <tr>
     <td valign="top"><b>Usage</b>: today's, yesterday's and the last 30 days' cost, and the session and weekly limits of every account</td>
     <td valign="top"><b>Models</b>: cost or tokens per model, day by day or hour by hour</td>
-    <td valign="top"><b>Sessions</b>: recent sessions with their cost, tokens and model, by project or by tool</td>
+    <td valign="top"><b>Sessions</b>: recent sessions with their cost, tokens and model, by project, provider or device</td>
   </tr>
 </table>
 
-The screenshots are from before the fourth tab, **Accounts**, which shows the account each app uses and lists every account.
+The screenshots are from version 0.2.0. Since then there is a fourth tab, [**Accounts**](#accounts-tab), and some details look different.
 
 ## Why CrossBar
 
@@ -46,6 +46,9 @@ Then it adds what a glance at the menu bar was still missing:
 - **Prices that follow the published rates.** Every request is priced with long-context tiers, 1-hour cache writes and priority tiers. The rules tokscale-core leaves out are added on top: Claude fast mode, Codex Ultrafast and GPT-5.5 Fast, free Codex auto-review, and DeepSeek's half price outside peak hours. Usage without a known price is left out of the cost, never guessed.
 - **Many tools, one view.** Local history from Claude Code, Codex, Antigravity, Copilot, OpenCode and Grok is counted together. Usage limits are also shown for Amp, Grok Build (formerly Cursor), Devin, Muse Code, Ollama, OpenRouter and Z.ai.
 - **One Claude session list across accounts.** While CrossBar runs, it keeps the Claude desktop app's session lists the same in every account. It backs up the folder first, moves deleted sessions to a trash folder, and holds large deletions until you confirm them.
+- **Change accounts without signing in again.** The Accounts tab changes the account an app uses, one app at a time, once you have signed in to that account there. See [Changing the account an app uses](#changing-the-account-an-app-uses).
+- **All your Macs in one place.** Connect your Macs to add up their costs, list their sessions and change their accounts from any of them. See [Other Macs](#other-macs).
+- **Your limits on your phone.** The [web dashboard](#web-dashboard) shows your limits, how fast you use them up, and your tokens and costs. It is off until you turn it on.
 - **Local and private.** History is read on your Mac, credentials stay on it too, and [Privacy Mode](#privacy) covers account names while your screen is shared or recorded.
 
 ## Quick start
@@ -105,24 +108,30 @@ The first build downloads tokscale-core and the Swift, Rust and npm packages, an
 - **Cost card**: Today, Yesterday and 30 Days, shown as Cost, Cost/MTok or Tokens.
 - **Usage-limit cards**: one per provider, with the session and weekly limits of each account and when they reset. The tick on a bar is where you would be at an even pace; **Settings → Display** turns it on.
 - **Limit resets**: when Claude, ChatGPT or Z.ai has granted your account a reset, the card lists it with its expiry, and you can use it from there.
-- **Menu bar**: every account checked under **Settings → Display → Menu Bar Icons** shows its session and weekly limits beside the provider's mark. When a provider has more than one account, the mark carries the first letter of the account's name.
+- **Menu bar**: every account checked under **Settings → Display → Menu Bar Icons** shows its session and weekly limits beside the provider's mark. When a provider has more than one account, the mark carries the first letter of the account's name, or the first two when names start alike. **Merge Same Provider** puts a provider's accounts under one mark instead.
 
-When a provider has more than one account, a laptop before an account's name shows that this Mac is signed in to it. While Claude Desktop and Claude CLI are on different accounts, a window stands for Claude Desktop and a terminal for Claude CLI instead. Point at a symbol to see the app's name. To move an app to another account, see [Changing the account an app uses](#changing-the-account-an-app-uses).
+Once you have more than one account of Claude, ChatGPT or Antigravity, a laptop before an account's name shows that this Mac is signed in to it. While Claude Desktop and Claude CLI are on different accounts, a window stands for Claude Desktop and a terminal for Claude CLI instead. Point at a symbol to see the app's name. To move an app to another account, see [Changing the account an app uses](#changing-the-account-an-app-uses).
 
 ### Models tab
 
-- Choose the metric and the range (7 days, 30 days, 90 days or All time).
+- Choose the metric and the range (Last 24h, 7 days, 30 days, 90 days or All time).
 - See the total with its daily average (click a total of tokens or requests for every digit), a daily stacked-bar chart, and the model list.
-- Click a model to hide or show it. Click a day to see it hour by hour; the back chevron or Esc returns to the days.
+- Click a model to hide or show it. Click a day to see it hour by hour. The arrows beside the date go to the day before or after, and **Back** or Esc returns to the days.
 
 ### Sessions tab
 
-- Recent sessions with an indicator on the ones still running. **Show** picks what each one lists: cost, tokens and latest model.
+- Recent sessions with an indicator on the ones still running. **Show** picks what each one lists: cost, tokens (off at first) and latest model.
 - **Group** groups them by project or by provider, and by device when [other Macs](#other-macs) are connected. Drag the grips to choose which comes first.
 - A session the Claude app runs over SSH is listed under the Mac or server it runs on.
 - Subagents are not listed. What they use counts as their session's.
 - Right-click a session to copy its resume command or show its project in Finder.
-- The Claude session list sync is always on. The footer speaks up only while it copies sessions or needs a decision.
+- The Claude session list sync is always on. The footer speaks up only while it copies sessions, needs a decision or has stopped.
+
+### Accounts tab
+
+- See which account each app on this Mac uses, and click it to choose another. How that works, and what to avoid, is in [Changing the account an app uses](#changing-the-account-an-app-uses).
+- [Other Macs](#other-macs) you connected have a card of their own.
+- **All Accounts** lists every account in CrossBar, and **Add New Account** adds one.
 
 ### Settings
 
@@ -202,7 +211,7 @@ The **Accounts** tab does it. Return opens the tab, and pressed again goes back 
 - **Sign In to** before an account's name means the app was never signed in to it on this Mac, or, with **Sign-in expired** below, that its saved sign-in has ended. For Claude Code and Codex your browser opens, and the app keeps its account until you have signed in there; if the browser signs in to another account than the one you chose, nothing changes. Both are refused while a session of theirs is running. The Claude app and Antigravity open on their own sign-in screen instead: CrossBar keeps the sign-in the app has now and signs the app out on this Mac only. **Cancel** under the app leaves it, or puts it back, as it was.
 - **Don't use the apps' own Log Out**, and don't run `codex login` or `/login` yourself to change accounts. They can end the current sign-in on the server, and CrossBar's saved copy stops working with it. Use **Sign In to** in the menu instead.
 - **Show unused apps** shows the apps you haven't used lately, or aren't signed in to. An app that is signed in to an account you haven't added shows its email address, or `Account` and the start of its key when the sign-in names none.
-- **All Accounts** below lists the accounts in CrossBar. Drag one to reorder, right-click to rename, or open it to choose its metrics, sign in again or remove it. **Add New Account** adds one.
+- **All Accounts** below lists the accounts in CrossBar. Drag one to reorder, right-click to rename, or open it to choose its metrics, replace its API key or remove it. When its sign-in has a problem, **Sign In Again…** is there too. **Add New Account** adds one.
 
 In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossbar accounts use claudeCode claude@1a2b3c4d` changes one app. How it works:
 
@@ -234,7 +243,7 @@ agentsmeter, a page for the browser of your phone or any other device, shows eve
 - Tokens adds up all of these Macs over the last 24 hours, 7 days or 30 days. Press a day to see its hours.
 - A limit's history can also show the tokens and cost behind it, and the cost of 1%. That needs a provider with a single account, because local history doesn't say which account was used.
 
-**Record Limit History** under **Settings → Advanced** keeps the readings of your limits without the page. The page needs them, so it always records. They are saved in `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`.
+**Record Limit History** under **Settings → Advanced** keeps the readings of your limits without the page. It is always on while the web dashboard or other Macs use the readings. They are saved in `~/Library/Application Support/io.github.leesj-dev.crossbar/Server/`.
 
 ## Other Macs
 
@@ -268,13 +277,13 @@ crossbar accounts [--json]
 crossbar accounts use <app> <account> [--yes]
 ```
 
-- `crossbar` prints the usage limits the app last fetched, as JSON. Each account carries an `accountKey`, which is the same on every Mac.
+- `crossbar` prints the usage limits the app last fetched, as JSON. Each account carries an `accountKey`, which is the same on every Mac, except for accounts whose sign-in doesn't name them, such as those added with an API key.
 - `crossbar refresh` asks the running app to refresh now, as its Refresh button would (Antigravity through `agy` included), waits until each account has a new reading (45 seconds at most by default), then prints them as `crossbar` does. The command reads no sign-in and calls no provider itself. Repeated requests while one runs wait for it instead of starting more reads.
 - `provider` is an account id (`codex@1a2b3c4d`) or a provider kind (`claude`, `antigravity`) for every account of that kind; omit it for every account.
 - Exit codes: 0 printed, 2 bad arguments or unknown provider, 4 nothing fetched yet, 5 the app is not running, 6 an account got no new reading before the timeout or its refresh failed. With 5 and 6 the last reading is still printed.
-- `crossbar usage` reads your local history and prints a summary, or a full report with `--json`. It prices with the rates the app last fetched, never uses the network and does not read the Keychain.
+- `crossbar usage` reads your local history and prints a summary, or a full report with `--json`. It prices with the rates the app last fetched, never uses the network and does not read the Keychain. It counts this Mac only and, unlike the app, includes Codex's automatic reviews.
 - `crossbar accounts` asks the running app which account each app on this Mac is signed in to and which accounts it can change to. It also lists every account in CrossBar with its id and key. `--json` prints the same as `crossbar.accounts.v1`.
-- `crossbar accounts use <app> <account>` changes one app: `claudeApp`, `claudeCode`, `codex` or `antigravity`. The account is an id or a key. An open app is quit and reopened. When that would end Code sessions running in the Claude app, the command stops and says how many, and `--yes` goes ahead.
+- `crossbar accounts use <app> <account>` changes one app: `claudeApp`, `claudeCode`, `codex` or `antigravity`. The account is an id or a key. An open app is quit and reopened, except Claude Code, whose account can't change while its sessions run. When that would end Code sessions running in the Claude app, the command stops and says how many, and `--yes` goes ahead.
 - Both need the app. Exit code 5 means it is not running or did not answer (`crossbar accounts` then prints the last state it saved), 6 that a change has not finished yet, and 7 that a change was refused or failed, with the reason on standard error.
 
 ## Privacy
@@ -283,7 +292,7 @@ crossbar accounts use <app> <account> [--yes]
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
 - The web dashboard is off by default. When it is on, your device reads the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address that is an account's name.
-- Connecting Macs is off by default. A connected Mac sends the hub its name, the limits, names and plans of its accounts, which accounts its apps use, its tokens and costs by session id, model and quarter of an hour, and the titles and project folders of its recent sessions, encrypted, over Tailscale. It sends nothing else of a conversation; a session without a title is listed by the start of its first message. The hub keeps the usage and the sessions while the Mac is connected, and passes them on to the others with the names of the Macs and accounts and which accounts the apps use. Sign-ins stay on their Mac.
+- Connecting Macs is off by default. A connected Mac sends the hub its name, the limits, names and plans of its accounts, which accounts its apps use, its tokens and costs by session id, model and quarter of an hour, and, for its recent sessions, the title, the project folder, when it was last used, whether it is running and the SSH host it runs on, encrypted, over Tailscale. It sends nothing else of a conversation; a session without a title is listed by the start of its first message. The hub keeps the usage and the sessions while the Mac is connected, and passes them on to the others with the names of the Macs and accounts and which accounts the apps use. Sign-ins stay on their Mac.
 - An account's name can be an email address. When you sign in without typing a name, the account is named after the address you signed in with, if the provider reports one, and connected devices and Macs receive that name. To keep the address off them, rename the account: right-click it under **All Accounts**.
 - Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. So do the sign-ins CrossBar keeps to change the account in Claude Code, Codex and Antigravity. The Claude app's are private files, still encrypted with the app's own key.
 - Privacy Mode works while your screen is shared or recorded: the menu bar then shows only the app icon, and the panel blurs account names. Limits and costs in the panel stay visible. Still screenshots, such as ⌘⇧3 and ⌘⇧4, can't be detected, so they show everything.
