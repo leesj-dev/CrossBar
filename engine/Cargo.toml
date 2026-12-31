@@ -9,7 +9,7 @@ description = "CrossBar's local history reader"
 
 [dependencies]
 # Shared collection and pricing; pins tokscale-core.
-usage-core = { path = "../../usage-core" }
+usage-core = { git = "https://github.com/leesj-dev/usage-core", rev = "242fbf143acdc7891ab8ca744414f9441370a8af" }
 chrono = "0.4"
 chrono-tz = "0.10"
 clap = { version = "4", features = ["derive"] }
