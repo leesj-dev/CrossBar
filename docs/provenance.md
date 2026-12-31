@@ -44,7 +44,7 @@ OpenUsage is not merged. Its commits up to 0fe6620f (2026-12-28) were looked thr
 | https://github.com/leesj-dev/Chronicles (MIT) | 3ffe199 | `src/web/app.js` (unpriced-records tooltip wording) | `Sources/CrossBarKit/Views/Models/ModelsTabView.swift` |
 | https://github.com/leesj-dev/Chronicles (MIT) | 3ffe199 | `src/adapters/base.py` (`day`) | `Sources/CrossBarSessions/Timestamp.swift` |
 | https://github.com/leesj-dev/Chronicles (MIT) | 3ffe199 | `src/adapters/jsonl.py` (`open_log`: plain and zstd-compressed logs, line by line) | `Sources/CrossBarSessions/LineReader.swift` |
-| https://github.com/leesj-dev/Chronicles (MIT) | working tree, 2026-11-24 | `engine/src/{copilot,events,report,rules}.rs`, kept byte-identical in both repositories | `engine/src/` |
+| https://github.com/leesj-dev/Chronicles (MIT) | working tree, 2026-11-24 | `engine/src/{copilot,events,report,rules}.rs`; since moved to the `usage-core` crate that both repositories depend on | the `usage-core` crate |
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `app/Identity.swift` | `Sources/CrossBarSessions/ClaudeLog.swift` (11ef92e) |
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `sync/src/scan.js` | `Sources/CrossBarSessions/SessionScanner.swift` (5ea2aa8, 43061ba) |
 | https://github.com/5eanxlee/claude-desktop-accounts (MIT) | 3ca8895 | `sync/src/plan.js` | `Sources/CrossBarSessions/SyncPlanner.swift` (b1e6115, e078d36) |
