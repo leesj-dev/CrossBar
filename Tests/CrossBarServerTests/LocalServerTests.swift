@@ -183,7 +183,8 @@ final class LocalServerTests: XCTestCase {
             let answer = server.send("PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: $HOST\(origin)", "{}")
             XCTAssertEqual(Client.refusal(answer), "403 forbidden_origin", origin)
         }
-        let sameSite = "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: $HOST\r\nOrigin: http://$HOST\r\nSec-Fetch-Site: same-site"
+        let sameSite = "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com"
+            + "\r\nHost: $HOST\r\nOrigin: http://$HOST\r\nSec-Fetch-Site: same-site"
         XCTAssertEqual(Client.refusal(server.send(sameSite, "{}")), "403 forbidden_origin")
 
         // The refusal arrives although nobody reads the body, also when that comes late.
@@ -253,7 +254,8 @@ final class LocalServerTests: XCTestCase {
             "GET / HTTP/9.9\r\nHost: \(host)\r\n\r\n",
             "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(host)\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}",
             "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(host)\r\nContent-Length: -1\r\n\r\n",
-            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(host)\r\nOrigin: http://\(host)\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com"
+                + "\r\nHost: \(host)\r\nOrigin: http://\(host)\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
             "GET / HTTP/1.1\r\nHost: \(host)\r\nCookie: \(String(repeating: "a", count: 100_000))\r\n\r\n",
             "GET / HTTP/1.1\r\nHost: \(host)\r\n" + String(repeating: "X-More: 1\r\n", count: 200) + "\r\n"
         ] {
@@ -293,7 +295,8 @@ final class LocalServerTests: XCTestCase {
         let start = ContinuousClock.now
         let slowBody = try Client(server.port)
         slowBody.write(
-            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(server.host)\r\nOrigin: http://\(server.host)\r\nContent-Length: 9\r\n\r\n{")
+            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com"
+                + "\r\nHost: \(server.host)\r\nOrigin: http://\(server.host)\r\nContent-Length: 9\r\n\r\n{")
         let slowHeads = try (0..<31).map { _ in try Client(server.port) }
         slowHeads[0].write("GET / HTTP/1.1\r\n")
         // All places are taken now.
