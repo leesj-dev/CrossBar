@@ -96,8 +96,11 @@ public struct LinkMacs: Codable, Equatable, Sendable {
     public var macs: [LinkMac]
     public var changes: [LinkChange]
     public var move: LinkHubMove?
+    /// Whether the hub serves the web dashboard. A hub that doesn't say may.
+    public var page: Bool?
 
-    public init(macs: [LinkMac] = [], changes: [LinkChange] = [], move: LinkHubMove? = nil) {
+    public init(macs: [LinkMac] = [], changes: [LinkChange] = [], move: LinkHubMove? = nil, page: Bool? = nil) {
+        self.page = page
         self.macs = macs
         self.changes = changes
         self.move = move

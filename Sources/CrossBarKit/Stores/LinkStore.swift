@@ -86,8 +86,12 @@ final class LinkStore {
         didSet { if forwards != oldValue { defaults.set(forwards, forKey: Self.forwardsKey) } }
     }
 
+    /// A Mac that is connected to a hub has no web dashboard of its own, because the hub's shows all the Macs. The
+    /// choice is kept for when it isn't connected any more.
+    var servesOwnPage: Bool { servesPhone && mainMac == nil && readingID == nil }
+
     /// Whether phones or other Macs can connect to this one.
-    var isServing: Bool { servesPhone || servesMacs || forwards }
+    var isServing: Bool { servesOwnPage || servesMacs || forwards }
 
     private(set) var problem: LinkServer.Problem?
     private(set) var historySince: Date?
@@ -107,6 +111,9 @@ final class LinkStore {
     /// The Mac this one is connected to.
     private(set) var mainMacName: String?
     private(set) var mainMacStatus: MainMacLink.Status?
+    /// The address of the hub, which is also that of its web dashboard, and whether that is on, once the hub has said.
+    private(set) var hubOrigin: String?
+    private(set) var hubServesPage: Bool?
     private(set) var isConnecting = false
     /// Why the last link didn't connect this Mac.
     private(set) var connectFailure: String?
@@ -294,7 +301,7 @@ final class LinkStore {
             (devices, historySince) = ([], nil)
             return
         }
-        server?.run(hello(phone: servesPhone, macs: servesMacs || forwards, forwards: forwards))
+        server?.run(hello(phone: servesOwnPage, macs: servesMacs || forwards, forwards: forwards))
     }
 
     func hello(phone: Bool, macs: Bool, forwards: Bool) -> LinkHello {
@@ -641,6 +648,7 @@ final class LinkStore {
             // The others are connected to one Mac.
             servesMacs = false
             follow(main)
+            apply()
         } catch let error as MainMacError {
             connectFailure = error.message
         } catch {
@@ -687,6 +695,7 @@ final class LinkStore {
         show(LinkMacs())
         forgetKnown()
         otherMacsFile?.remove()
+        apply()
         guard let old else { return }
         Task {
             if cancelling { await old.giveUp("The Mac disconnected.") }
@@ -696,6 +705,7 @@ final class LinkStore {
 
     func leaveMainMac() {
         mainMac = nil
+        (hubOrigin, hubServesPage) = (nil, nil)
         (mainMacName, mainMacStatus, isAddingMac, invitationFromHub) = (nil, nil, false, nil)
     }
 
@@ -716,6 +726,7 @@ final class LinkStore {
         }
         mainMac = link
         mainMacName = main.name
+        hubOrigin = main.origin
         link.didChange = { [weak self] in self?.mainMacChanged() }
         link.onWantsState = { [weak self] in self?.onReady() }
         link.onRequest = { [weak self] in self?.onRequest($0) }
@@ -779,6 +790,8 @@ final class LinkStore {
     // MARK: Changes on other Macs
 
     func show(_ macs: LinkMacs) {
+        // A new link knows nothing yet, which says nothing about the dashboard.
+        if let page = macs.page, mainMac != nil { hubServesPage = page }
         if invitationFromHub != nil, let new = macs.macs.first(where: { mac in !otherMacs.contains { $0.id == mac.id } }) {
             (isAddingMac, invitationFromHub, addedMac) = (false, nil, new.name)
         }

@@ -145,7 +145,7 @@ extension ServerState {
             let lastSeenAt = other.isOnline(now: now) ? nil : other.lastSeenAt
             macs.append(Self.seen(id, other.name.name, lastSeenAt: lastSeenAt, other.report.seats, other.report.accounts))
         }
-        return LinkMacs(macs: macs, changes: requests.asked(by: mac).map(\.shown), move: hubPhase.shown)
+        return LinkMacs(macs: macs, changes: requests.asked(by: mac).map(\.shown), move: hubPhase.shown, page: servesPhones)
     }
 
     /// A Mac as the others see it.

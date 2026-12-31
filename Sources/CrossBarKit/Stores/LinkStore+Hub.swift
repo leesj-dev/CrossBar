@@ -89,7 +89,7 @@ extension LinkStore {
             while !Task.isCancelled {
                 do {
                     if server.ready == nil {
-                        server.run(hello(phone: servesPhone, macs: false, forwards: false))
+                        server.run(hello(phone: servesOwnPage, macs: false, forwards: false))
                         try await wait(takeOverTiming.ready) { server.ready != nil }
                     }
                     try Task.checkCancellation()
@@ -127,8 +127,8 @@ extension LinkStore {
         let startedAt = Int(Date().timeIntervalSince1970)
         var page = try await hub.archive(after: "", since: nil)
         try Task.checkCancellation()
-        let originalPhone = servesPhone
-        let phone = originalPhone || page.servesPhone
+        // The dashboard moves with the hub, and stays off if it was.
+        let phone = page.servesPhone
         let origin = try await runAsHub(phone: phone)
         try Task.checkCancellation()
         guard let server else { throw MainMacError("CrossBar couldn't start the hub on that Mac.") }
@@ -143,7 +143,7 @@ extension LinkStore {
             page = try await hub.archive(after: next, since: nil)
         }
         try Task.checkCancellation()
-        takeover.phone = servesPhone == originalPhone ? phone : servesPhone
+        takeover.phone = phone
         takeover.phase = .offering(since: startedAt, phone: phone)
         try await handOver(from: hub, origin: origin, token: token)
         try Task.checkCancellation()

@@ -241,6 +241,7 @@ agentsmeter, a page for the browser of your phone or any other device, shows eve
 
 - Tailscale says who is asking, and CrossBar lets in the devices of your own account. Turn on **Others Can View** to also show the page to other Tailscale users who can reach this Mac, such as people you share it with. They see limits, account names, plans, tokens and costs, and can't change accounts. A [tagged device](https://tailscale.com/kb/1068/tags) has no user, so it never gets in. The same goes for the Mac itself: don't tag the Mac CrossBar runs on, or your own devices are no longer recognized as yours.
 - CrossBar can't tell Tailscale from other programs on this Mac. Anyone with an account on it, or any program running on it, can connect directly, claim to be you, see the dashboard and change accounts. Don't turn the dashboard on where you share the Mac with people you don't trust; **Settings → Devices** says so when the Mac has other users.
+- With [other Macs](#other-macs) connected, the dashboard is the hub's, which shows all of them. Turn it on there. The other Macs show the hub's address and have no page of their own until they disconnect.
 - The page works while CrossBar is open and the Mac is awake. It goes away when you turn it off or quit CrossBar.
 - Changing an account follows the rules of [the Accounts tab](#changing-the-account-an-app-uses). When an app has to quit and reopen, the page asks first. Signing in happens only on the Mac.
 - How fast you are using a limit up is worked out from the costs of this Mac and the [Macs connected to it](#other-macs). It is too low while you also work on a Mac that isn't connected.
@@ -265,7 +266,7 @@ Connect your Macs to see on each of them, and on the web dashboard, which accoun
 - The Accounts tab then has a card for every Mac. A Mac that is off or asleep shows as it was, with when it was last seen, and can't be changed.
 - An account can be used on a Mac only after signing in to it there. Sign-ins never leave the Mac they are on.
 - The Macs see each other while CrossBar is open on the hub. Everything on a Mac itself works without it.
-- The web dashboard shows the accounts of all the Macs, with the newest limits any of them has read.
+- The hub's web dashboard shows the accounts of all the Macs, with the newest limits any of them has read.
 - The Cost card and the Models tab add up the tokens and costs of all the Macs. Choose **All Devices**, **This Mac** or another one in their menu. A Mac that is off counts with what it last reported, and history that was copied from one Mac to another counts once.
 - The Sessions tab lists the recent sessions of all the Macs, and older ones as you scroll. Those of a Mac that is off are there as far as they were listed before. A session of another Mac can be seen but not opened from here.
 

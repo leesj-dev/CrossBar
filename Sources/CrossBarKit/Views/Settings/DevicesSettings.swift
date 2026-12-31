@@ -18,33 +18,52 @@ struct DevicesSettings: View {
 
     // MARK: Phone page
 
+    private func title(_ info: String) -> some View {
+        HStack(spacing: 8) {
+            SettingsIcon("globe")
+            SettingsTitle("Web Dashboard", info: info)
+                .fontWeight(.medium)
+        }
+    }
+
     @ViewBuilder
-    private var phonePage: some View {
+    private var ownPage: some View {
         @Bindable var link = link
+        Toggle(isOn: $link.servesPhone) { title("Over Tailscale, devices on your account see limits and change accounts.") }
+        if link.servesPhone {
+            if link.problem == nil { LinkAddressRow(use: .phones, link: link, openURL: openURL) }
+            Toggle(isOn: $link.guestsMayView) {
+                SettingsTitle(
+                    "Others Can View",
+                    info: "Other Tailscale users who can reach this Mac see limits, account names, plans, tokens and costs. They can't change accounts.")
+            }
+        }
+    }
+
+    /// The dashboard of a connected Mac is the hub's, which shows all the Macs.
+    @ViewBuilder
+    private func hubPage(_ hub: String) -> some View {
+        title("It shows all your Macs. Turn it on or off on \(hub), the hub.")
+        if link.hubServesPage == false {
+            Text("Turn on Web Dashboard on \(hub).").foregroundStyle(.secondary)
+        } else if let origin = link.hubOrigin {
+            PageAddressRow(origin: origin, showsOpen: true, openURL: openURL)
+        }
+    }
+
+    private var phonePage: some View {
         Section {
-            Toggle(isOn: $link.servesPhone) {
-                HStack(spacing: 8) {
-                    SettingsIcon("globe")
-                    SettingsTitle("Web Dashboard", info: "Over Tailscale, devices on your account see limits and change accounts.")
-                        .fontWeight(.medium)
-                }
-            }
-            if link.servesPhone {
-                if link.problem == nil { LinkAddressRow(use: .phones, link: link, openURL: openURL) }
-                Toggle(isOn: $link.guestsMayView) {
-                    SettingsTitle(
-                        "Others Can View",
-                        info: "Other Tailscale users who can reach this Mac see limits, account names, plans, tokens and costs. They can't change accounts.")
-                }
-            }
+            if let hub = link.mainMacName { hubPage(hub) } else { ownPage }
         } footer: {
             SectionNotes {
-                if link.isMacShared {
-                    SettingsNote("Other users of this Mac can open the web dashboard as you and change accounts.")
-                }
-                if link.servesPhone { ServerProblemNote(link: link) }
-                if link.servesPhone, !container.launchAtLogin.isEnabled {
-                    SettingsNote("Works only while CrossBar is open. Turn on Launch at Login.", isInfo: true)
+                if link.mainMacName == nil {
+                    if link.isMacShared {
+                        SettingsNote("Other users of this Mac can open the web dashboard as you and change accounts.")
+                    }
+                    if link.servesPhone { ServerProblemNote(link: link) }
+                    if link.servesPhone, !container.launchAtLogin.isEnabled {
+                        SettingsNote("Works only while CrossBar is open. Turn on Launch at Login.", isInfo: true)
+                    }
                 }
             }
         }
@@ -109,8 +128,6 @@ struct LinkAddressRow: View {
     let link: LinkStore
     let openURL: (URL) -> Void
 
-    @Environment(\.concealsAccountNames) private var concealsNames
-
     var body: some View {
         switch link.address {
         case .notInstalled:
@@ -143,21 +160,7 @@ struct LinkAddressRow: View {
                 "Tailscale couldn't publish the web dashboard.",
                 "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
         case .working(let origin):
-            LabeledContent {
-                if use == .phones, let page = URL(string: origin) {
-                    Button("Open") { openURL(page) }
-                }
-                Button("Copy") { Pasteboard.copy(origin) }
-            } label: {
-                if concealsNames {
-                    HiddenMark()
-                } else {
-                    Text(origin)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                }
-            }
+            PageAddressRow(origin: origin, showsOpen: use == .phones, openURL: openURL)
         }
     }
 
@@ -177,6 +180,33 @@ struct LinkAddressRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(text).fixedSize(horizontal: false, vertical: true)
             Button(button, action: action)
+        }
+    }
+}
+
+/// An address in Tailscale, to copy or to open.
+struct PageAddressRow: View {
+    let origin: String
+    let showsOpen: Bool
+    let openURL: (URL) -> Void
+
+    @Environment(\.concealsAccountNames) private var concealsNames
+
+    var body: some View {
+        LabeledContent {
+            if showsOpen, let page = URL(string: origin) {
+                Button("Open") { openURL(page) }
+            }
+            Button("Copy") { Pasteboard.copy(origin) }
+        } label: {
+            if concealsNames {
+                HiddenMark()
+            } else {
+                Text(origin)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
         }
     }
 }

@@ -246,6 +246,7 @@ final class MacsTests: XCTestCase {
         let noPage = try TestServer(phones: false)
         try connectDirectly(noPage, guest.token)
         XCTAssertEqual(guest.updates(noPage).status, 200)
+        XCTAssertEqual(noPage.state.macsNews(for: mini, now: noPage.now).page, false, "the others learn it")
         for path in ["/", "/api/v1/apps"] {
             XCTAssertEqual(noPage.get(path, TestServer.owner).status, 404)
         }

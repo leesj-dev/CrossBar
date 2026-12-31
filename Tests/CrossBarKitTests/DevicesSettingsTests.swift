@@ -1,4 +1,5 @@
 import AppKit
+import CrossBarMessages
 import CrossBarServer
 import SwiftUI
 import XCTest
@@ -80,6 +81,39 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let own = make()
         try await waitFor("This Mac", in: own)
         XCTAssertFalse(accessibleTexts(in: own.host).contains(warning))
+    }
+
+    func testAConnectedMacShowsTheDashboardOfTheHub() async throws {
+        let main = FakeMainMac()
+        let tab = make(main: main, isMacShared: true)
+        tab.link.servesPhone = true
+        try await waitFor("https://test-mac.example.ts.net:8443", in: tab)
+        tab.link.typedLink = "https://mac-mini.example.ts.net:8443/#7K3M-Q9TD"
+        await tab.link.connect()
+        try await waitFor("https://mac-mini.example.ts.net:8443", in: tab)
+        XCTAssertFalse(tab.link.servesOwnPage, "its own page shows only this Mac")
+        XCTAssertFalse(tab.link.isServing)
+        let texts = accessibleTexts(in: tab.host)
+        for gone in ["https://test-mac.example.ts.net:8443", "Others Can View",
+                     "Other users of this Mac can open the web dashboard as you and change accounts."] {
+            XCTAssertFalse(texts.contains(gone), gone)
+        }
+        try press("Open", in: tab)
+        XCTAssertEqual(opened, [URL(string: "https://mac-mini.example.ts.net:8443")!])
+        tab.link.disconnect()
+        try await waitFor("https://test-mac.example.ts.net:8443", in: tab)
+        XCTAssertTrue(tab.link.servesOwnPage, "the choice was kept")
+    }
+
+    func testAConnectedMacSaysWhenTheHubHasNoDashboard() async throws {
+        let main = FakeMainMac()
+        let tab = make(main: main)
+        tab.link.typedLink = "https://mac-mini.example.ts.net:8443/#7K3M-Q9TD"
+        await tab.link.connect()
+        try await waitUntil { tab.link.mainMacStatus == .connected }
+        tab.link.show(LinkMacs(page: false))
+        try await waitFor("Turn on Web Dashboard on Mac mini.", in: tab)
+        XCTAssertNil(accessibleButton("Open", in: tab.host))
     }
 
     func testOthersCanLookOnceLet() async throws {
