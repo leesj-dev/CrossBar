@@ -99,8 +99,8 @@ final class LinkServerTests: XCTestCase {
         test.server.send(.pairCancel)
         test.server.send(.followed)
         try await test.server.stopTakingOver()
-        test.server.send(.pairStart(.mac))
-        XCTAssertEqual(stub.sent, [.pairCancel, .followed, .pairStart(.mac)])
+        test.server.send(.pairStart)
+        XCTAssertEqual(stub.sent, [.pairCancel, .followed, .pairStart])
 
         test.server.stop()
         try await waitUntil { test.server.ready == nil }

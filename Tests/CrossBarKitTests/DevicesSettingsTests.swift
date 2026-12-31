@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import CrossBarServer
 import SwiftUI
 import XCTest
@@ -19,14 +18,14 @@ final class DevicesSettingsTests: QuietWindowTestCase {
 
     private func make(
         tailscale: String = FakeTailscale.running, app: URL? = nil, conceals: Bool = false, main: FakeMainMac? = nil,
-        tab: SettingsTab = .devices
+        tab: SettingsTab = .devices, isMacShared: Bool = false
     ) -> Tab {
         readsAccessibility()
         opened = []
         let servers = FakeServers()
         servers.tailscale.set(status: tailscale)
         let defaults = isolatedDefaults()
-        let link = servers.store(defaults, tailscaleApp: app, transport: main)
+        let link = servers.store(defaults, tailscaleApp: app, transport: main, isMacShared: isMacShared)
         let container = AppContainer.forTesting(
             accounts: AccountStore.forTesting(defaults: defaults), defaults: defaults, link: link)
         container.popover.screen = .settings
@@ -67,7 +66,6 @@ final class DevicesSettingsTests: QuietWindowTestCase {
             try await waitFor(message, in: tab)
             if let button { try press(button, in: tab) }
             XCTAssertEqual(opened, [url].compactMap { $0 })
-            XCTAssertNil(accessibleButton("Add Device…", in: tab.host))
         }
         let noApp = make(tailscale: "{}")
         noApp.link.servesPhone = true
@@ -75,40 +73,24 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         XCTAssertNil(accessibleButton("Open Tailscale", in: noApp.host))
     }
 
-    func testAddingAPhone() async throws {
-        let tab = make()
-        tab.link.servesPhone = true
-        try await waitFor("https://test-mac.example.ts.net:8443", in: tab)
-        try press("Add Device…", in: tab)
-        try await waitFor("Can change accounts", in: tab)
-        try press("Create Code", in: tab)
-        try await waitUntil { tab.servers.current?.last("pair_start")?["can_change"] as? Bool == false }
-
-        tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"expires_at":4000000000}"#)
-        try await waitFor("7K3M-Q9TD", in: tab)
-        XCTAssertTrue(accessibleTexts(in: tab.host).contains("QR Code"))
-        tab.servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
-        tab.servers.current?.say(#"{"type":"devices","devices":[{"id":"a","name":"iPhone","can_change":false,"created_at":2,"last_seen_at":2},{"id":"b","name":"iPad","can_change":false,"created_at":1,"last_seen_at":1}]}"#)
-        try await waitFor("iPhone connected.", in: tab)
-        XCTAssertFalse(accessibleTexts(in: tab.host).contains("7K3M-Q9TD"))
-        XCTAssertNotNil(accessibleButton("Add Device…", in: tab.host))
+    func testASharedMacSaysWhoElseCanOpenTheDashboard() async throws {
+        let warning = "Other users of this Mac can open the web dashboard as you and change accounts."
+        let shared = make(isMacShared: true)
+        try await waitFor(warning, in: shared)
+        let own = make()
+        try await waitFor("This Mac", in: own)
+        XCTAssertFalse(accessibleTexts(in: own.host).contains(warning))
     }
 
-    func testTheDevicesShowOnlyWhileTheDashboardIsOn() async throws {
+    func testOthersCanLookOnceLet() async throws {
         let tab = make()
         tab.link.servesPhone = true
-        tab.link.recordsHistory = true
         try await waitFor("https://test-mac.example.ts.net:8443", in: tab)
-        let devices = #"{"type":"devices","devices":[{"id":"a","name":"iPhone","can_change":false,"created_at":2,"last_seen_at":2}]}"#
-        tab.servers.current?.say(devices)
-        try await waitFor("iPhone", in: tab)
+        try await waitFor("Others Can View", in: tab)
+        XCTAssertNotNil(accessibleButton("Open", in: tab.host))
+        XCTAssertFalse(tab.link.guestsMayView)
         tab.link.servesPhone = false
-        // The server starts over without the page, and still knows them.
-        try await waitUntil { tab.servers.current?.last("hello")?["phone"] as? Bool == false && tab.link.phones.isEmpty }
-        tab.servers.current?.say(devices)
-        try await waitUntil { !tab.link.phones.isEmpty }
-        try await waitUntil { !self.accessibleTexts(in: tab.host).contains("iPhone") }
-        XCTAssertNil(accessibleButton("Add Device…", in: tab.host))
+        try await waitUntil { !self.accessibleTexts(in: tab.host).contains("Others Can View") }
     }
 
     func testTheHistoryIsOnAndLockedWhileTheDashboardUsesIt() async throws {
@@ -130,14 +112,14 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let tab = make()
         try await waitFor("This Mac", in: tab)
         try press("Add Mac…", in: tab)
-        try await waitUntil { tab.servers.current?.last("pair_start")?["mac"] as? Bool == true }
+        try await waitUntil { tab.servers.current?.last("pair_start") != nil }
         XCTAssertTrue(tab.link.servesMacs, "the first Mac that adds another one is the hub")
         XCTAssertNotNil(accessibleButton("Connect", in: tab.host))
 
-        tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":4000000000}"#)
+        tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","expires_at":4000000000}"#)
         try await waitFor("https://test-mac.example.ts.net:8443/#7K3M-Q9TD", in: tab)
         tab.servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
-        tab.servers.current?.say(#"{"type":"devices","devices":[{"id":"a","name":"MacBook Pro","can_change":false,"mac":"m2","created_at":2,"last_seen_at":2}]}"#)
+        tab.servers.current?.say(#"{"type":"devices","devices":[{"id":"a","name":"MacBook Pro","mac":"m2","created_at":2,"last_seen_at":2}]}"#)
         try await waitFor("This Mac · Hub", in: tab)
         try await waitFor("MacBook Pro connected.", in: tab)
         XCTAssertFalse(accessibleTexts(in: tab.host).contains { $0.contains("7K3M") })
@@ -189,10 +171,10 @@ final class DevicesSettingsTests: QuietWindowTestCase {
         let tab = make(conceals: true)
         tab.link.servesPhone = true
         try await waitUntil { if case .working = tab.link.address { true } else { false } }
-        tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"expires_at":4000000000}"#)
-        try await waitUntil { self.accessibleTexts(in: tab.host).filter { $0 == "Hidden by Privacy Mode" }.count >= 2 }
+        tab.servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","expires_at":4000000000}"#)
+        try await waitUntil { self.accessibleTexts(in: tab.host).filter { $0 == "Hidden by Privacy Mode" }.count >= 1 }
         let texts = accessibleTexts(in: tab.host)
-        XCTAssertFalse(texts.contains { $0.contains("7K3M") || $0.contains("ts.net") || $0 == "QR Code" }, "\(texts)")
+        XCTAssertFalse(texts.contains { $0.contains("7K3M") || $0.contains("ts.net") }, "\(texts)")
     }
 
     func testWhyTheServerDoesNotRunShowsUnderTheSwitchThatIsOn() async throws {
@@ -218,23 +200,7 @@ final class DevicesSettingsTests: QuietWindowTestCase {
 
     func testSentencesWithTimes() {
         let now = Date(timeIntervalSince1970: 1_798_340_400)
-        func used(_ seconds: Int) -> String {
-            DevicesSettings.lastUsed(
-                LinkDevice(id: "a", name: "iPhone", canChange: false, createdAt: 0, lastSeenAt: 1_798_340_400 - seconds), now: now)
-        }
-        XCTAssertEqual(used(20), "Last used just now")
-        XCTAssertEqual(used(300), "Last used 5 minutes ago")
-        XCTAssertEqual(used(3 * 86_400), "Last used 3 days ago")
-        XCTAssertEqual(PairingCodeView.remaining(until: now.addingTimeInterval(581), now: now), "Expires in 9:41")
-        XCTAssertEqual(PairingCodeView.remaining(until: now, now: now.addingTimeInterval(3)), "Expires in 0:00")
-    }
-
-    func testTheQRCodeHoldsTheLink() throws {
-        let link = "https://test-mac.example.ts.net:8443/#7K3M-Q9TD"
-        let image = CIImage(cgImage: try XCTUnwrap(QRCode.image(link)))
-        let padded = image.composited(over: CIImage(color: .white).cropped(to: image.extent.insetBy(dx: -60, dy: -60)))
-        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-        let found = detector?.features(in: padded).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
-        XCTAssertEqual(found, [link])
+        XCTAssertEqual(InvitationRows.remaining(until: now.addingTimeInterval(581), now: now), "Expires in 9:41")
+        XCTAssertEqual(InvitationRows.remaining(until: now, now: now.addingTimeInterval(3)), "Expires in 0:00")
     }
 }

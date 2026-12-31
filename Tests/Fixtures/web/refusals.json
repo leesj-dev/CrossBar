@@ -27,12 +27,12 @@
     },
     "status" : 500
   },
-  "no_code" : {
+  "not_allowed" : {
     "body" : {
-      "code" : "no_code",
-      "error" : "This code no longer works. Create a new one on your Mac."
+      "code" : "not_allowed",
+      "error" : "Open this page from a device signed in to the same Tailscale account as the Mac."
     },
-    "status" : 410
+    "status" : 403
   },
   "not_found" : {
     "body" : {
@@ -40,13 +40,6 @@
       "error" : "This isn't there any more."
     },
     "status" : 404
-  },
-  "not_paired" : {
-    "body" : {
-      "code" : "not_paired",
-      "error" : "This device isn't connected."
-    },
-    "status" : 401
   },
   "not_ready" : {
     "body" : {
@@ -80,13 +73,6 @@
     "body" : {
       "code" : "view_only",
       "error" : "This device can only view."
-    },
-    "status" : 403
-  },
-  "wrong_code" : {
-    "body" : {
-      "code" : "wrong_code",
-      "error" : "That code isn't right. Check it on your Mac."
     },
     "status" : 403
   }

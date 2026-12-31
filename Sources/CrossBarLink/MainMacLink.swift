@@ -236,7 +236,7 @@ public final class MainMacLink {
         case .change(let id, let wish):
             Task { await ask(id, wish) }
             return
-        case .hello, .publish, .pairStart, .pairCancel, .deviceRole, .deviceRemove, .started, .rename,
+        case .hello, .publish, .guestViews, .pairStart, .pairCancel, .deviceRemove, .started, .rename,
              .moveHub, .followed: return
         }
         deliver()

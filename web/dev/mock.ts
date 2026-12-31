@@ -1,6 +1,6 @@
-// A made-up CrossBar for working on the page: `npm run dev:mock`. With PAIR=1
-// the page starts unpaired; its code is 7K3M-Q9TD and gives a phone that can
-// only view. How a change ends depends on the account, see `OUTCOMES`.
+// A made-up CrossBar for working on the page: `npm run dev:mock`. With
+// VIEW_ONLY=1 the page can't change accounts. How a change ends depends on the
+// account, see `OUTCOMES`.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
@@ -24,7 +24,6 @@ const DAY = 24 * HOUR;
 const FIVE_HOURS = 18_000;
 const WEEK = 604_800;
 const MAC = "5f0c0b52-3c1e-4a0e-9d57-0d5c1c1f2a10";
-const CODE = "7K3MQ9TD";
 
 const CLAUDE_WORK = "claude:0123456789abcdef";
 const CLAUDE_PERSONAL = "claude:fedcba9876543210";
@@ -412,8 +411,7 @@ async function body<T>(request: IncomingMessage): Promise<T> {
 }
 
 export function mock(): Plugin {
-  let paired = process.env.PAIR !== "1";
-  let canChange = paired;
+  const canChange = process.env.VIEW_ONLY !== "1";
   let refreshes = 0;
   let refreshEnds = 0;
   const changes = new Map<string, Change>();
@@ -427,16 +425,6 @@ export function mock(): Plugin {
     const url = new URL(request.url!, "http://localhost");
     const path = url.pathname.replace("/api/v1/", "");
     const timezone = url.searchParams.get("timezone") ?? "UTC";
-    if (path === "pair") {
-      const { code } = await body<{ code: string }>(request);
-      if (code.toUpperCase().replace(/[^0-9A-Z]/g, "") !== CODE) {
-        const error = "That code isn't right. Check it on your Mac.";
-        return [403, { code: "wrong_code", error }];
-      }
-      paired = true;
-      return [200, { can_change: canChange }];
-    }
-    if (!paired) return [401, { code: "not_paired", error: "This phone isn't connected." }];
     if (path === "limits") return [200, limits()];
     if (path === "limits/refresh") {
       if (Date.now() >= refreshEnds) {
@@ -462,7 +450,7 @@ export function mock(): Plugin {
 
     const id = /^changes\/([0-9a-f-]{36})$/.exec(path)?.[1];
     if (id && request.method === "PUT") {
-      if (!canChange) return [403, { code: "view_only", error: "This phone can only view." }];
+      if (!canChange) return [403, { code: "view_only", error: "This device can only view." }];
       const known = changes.get(id);
       if (known) return [200, known];
       const wanted = await body<ChangeRequest>(request);

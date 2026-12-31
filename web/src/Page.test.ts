@@ -354,63 +354,27 @@ describe("tokens", () => {
   });
 });
 
-describe("pairing", () => {
-  const refuse = () => new Refusal(401, "not_paired", "Not connected.");
-  const unpaired = {
+describe("another account", () => {
+  const refuse = () => new Refusal(403, "not_allowed", "Not allowed.");
+  const denied = {
     "GET limits": refuse,
     "POST limits/refresh": refuse,
     "GET apps": refuse,
     "GET limits/burn-rate": refuse,
   };
 
-  it("takes the code out of the address and sends it only after Connect", async () => {
-    window.history.replaceState(null, "", "/?tab=accounts#7K3M-Q9TD");
-    const server = fakeServer(unpaired);
+  it("says how to open the page and shows it once that works", async () => {
+    fakeServer(denied);
     render(Page);
-    const field = (await screen.findByRole("textbox", { name: "Code" })) as HTMLInputElement;
-    expect(field.value).toBe("7K3M-Q9TD");
-    expect(window.location.href).toMatch(/\/\?tab=accounts$/);
-    expect(server.count("POST pair")).toBe(0);
-    expect(screen.queryByRole("region", { name: "Test Mac" })).toBeNull();
-    // There is nothing to choose or to refresh yet.
+    expect((await screen.findByRole("alert")).textContent).toContain("same Tailscale account");
+    // There is nothing to choose or to refresh.
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh all" })).toBeNull();
 
-    const paired = fakeServer({ "POST pair": () => ({ can_change: false }) });
-    await fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    expect(await card()).toBeTruthy();
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(paired.requests[0]!.body).toEqual({ code: "7K3M-Q9TD" });
-
-    // Removed on the Mac: the used code isn't filled in again.
-    fakeServer(unpaired);
-    await fireEvent.click(screen.getByRole("button", { name: "Refresh all" }));
-    const again = (await screen.findByRole("textbox", { name: "Code" })) as HTMLInputElement;
-    expect(again.value).toBe("");
-  });
-
-  it("shows the server's sentence for a wrong code", async () => {
-    const error = "That code isn't right. Check it on your Mac.";
-    fakeServer({ ...unpaired, "POST pair": () => new Refusal(403, "wrong_code", error) });
-    render(Page);
-    const field = await screen.findByRole("textbox", { name: "Code" });
-    expect(screen.getByRole("button", { name: "Connect" })).toHaveProperty("disabled", true);
-    await fireEvent.input(field, { target: { value: "AAAA-AAAA" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(error);
-  });
-
-  it("explains the Home Screen only in Safari on iOS", async () => {
-    const hint = /Want agentsmeter on your Home Screen/;
-    fakeServer(unpaired);
-    const { unmount } = render(Page);
-    await screen.findByRole("textbox", { name: "Code" });
-    expect(screen.queryByText(hint)).toBeNull();
-    unmount();
-    Object.assign(navigator, { standalone: false });
-    render(Page);
-    expect(await screen.findByText(hint)).toBeTruthy();
-    delete (navigator as { standalone?: boolean }).standalone;
+    fakeServer();
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("tab", { name: "Limits" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

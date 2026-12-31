@@ -36,6 +36,9 @@ final class TestServer {
     static let id = "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b01"
     static let now = 1_798_340_401
     static let seoul = "timezone=Asia%2FSeoul"
+    /// The Tailscale login of the Mac's user, and of someone else.
+    static let owner = "me@example.com"
+    static let friend = "friend@example.com"
 
     static let limits = """
     {"type":"limits","accounts":[
@@ -67,10 +70,14 @@ final class TestServer {
         state = ServerState(
             database: try .inMemory(), macID: Self.mac.uppercased(), name: LinkOwnName(name: "Test Mac", namedAt: 0), port: Self.port,
             servesPhones: phones, servesMacs: macs)
-        guard !empty else { return }
+        // An empty one too knows who the Mac's user is, so that a page can ask it.
+        guard !empty else {
+            tell(#"{"type":"publish","origin":null,"owner":"\#(Self.owner)"}"#)
+            return
+        }
         tell(Self.limits)
         tell(Self.seats)
-        tell(#"{"type":"publish","origin":"https://\#(Self.remote)"}"#)
+        tell(#"{"type":"publish","origin":"https://\#(Self.remote)","owner":"\#(Self.owner)"}"#)
     }
 
     /// A message from the app, as the pipe of `crossbar-server` has it.
@@ -98,31 +105,23 @@ final class TestServer {
         Got(reply: state.respond(RequestHead(method: method, target: target, headers: Headers(headers)), body: Data(body.utf8), now: now))
     }
 
-    func get(_ target: String, _ cookie: String) -> Got { send("GET", target, [("host", Self.local), ("cookie", cookie)]) }
+    /// What a browser of this user asks for, or of nobody Tailscale knows when `login` is empty.
+    func get(_ target: String, _ login: String) -> Got { send("GET", target, [("host", Self.local)] + Self.from(login)) }
 
-    func write(_ method: String, _ target: String, _ cookie: String, _ body: String) -> Got {
-        send(method, target, [("host", Self.local), ("origin", "http://\(Self.local)"), ("cookie", cookie)], body)
+    func write(_ method: String, _ target: String, _ login: String, _ body: String) -> Got {
+        send(method, target, [("host", Self.local), ("origin", "http://\(Self.local)")] + Self.from(login), body)
     }
 
-    /// Makes a code for a phone.
-    func code(canChange: Bool) -> String {
-        _ = sent()
-        tell(#"{"type":"pair_start","can_change":\#(canChange)}"#)
-        return sent()[0]["code"].text
+    private static func from(_ login: String) -> [(String, String)] { login.isEmpty ? [] : [("tailscale-user-login", login)] }
+
+    /// Lets others look and returns the login of one of them.
+    func guest() -> String {
+        tell(#"{"type":"guest_views","allowed":true}"#)
+        return Self.friend
     }
 
-    func enter(_ code: String, _ cookie: String = "") -> Got { write("POST", "/api/v1/pair", cookie, #"{"code":"\#(code)"}"#) }
-
-    /// Pairs a phone and returns its cookie.
-    func pair(canChange: Bool, file: StaticString = #filePath, line: UInt = #line) -> String {
-        let got = enter(code(canChange: canChange))
-        XCTAssertEqual(got.status, 200, file: file, line: line)
-        XCTAssertEqual(got.body, json(#"{"can_change":\#(canChange)}"#), file: file, line: line)
-        return String(got.header("set-cookie").prefix { $0 != ";" })
-    }
-
-    func wish(_ id: String, _ cookie: String, _ app: String, _ account: String) -> Got {
-        write("PUT", "/api/v1/changes/\(id)", cookie, #"{"mac":"\#(Self.mac)","app":"\#(app)","account_id":"\#(account)"}"#)
+    func wish(_ id: String, _ login: String, _ app: String, _ account: String) -> Got {
+        write("PUT", "/api/v1/changes/\(id)", login, #"{"mac":"\#(Self.mac)","app":"\#(app)","account_id":"\#(account)"}"#)
     }
 }
 

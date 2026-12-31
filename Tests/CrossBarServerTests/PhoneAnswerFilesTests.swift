@@ -68,9 +68,8 @@ final class PhoneAnswerFilesTests: XCTestCase {
 
     func testWhatThePageShows() throws {
         let server = try server()
-        try assertAnswer(server.enter(server.code(canChange: true)), "pair")
-        let cookie = server.pair(canChange: true)
-        func get(_ path: String) -> TestServer.Got { server.get("/api/v1/\(path)", cookie) }
+        let login = TestServer.owner
+        func get(_ path: String) -> TestServer.Got { server.get("/api/v1/\(path)", login) }
         try assertAnswer(get("limits?\(TestServer.seoul)"), "limits")
         try assertAnswer(get("limits/history?account_id=\(work)&resource=weekly&\(TestServer.seoul)"), "history")
         let rate = get("limits/burn-rate?\(TestServer.seoul)")
@@ -116,16 +115,16 @@ final class PhoneAnswerFilesTests: XCTestCase {
                 fetchedAt: t("2026-12-\(at)Z"), used: used, limit: 100, resetsAt: t("2026-12-\(resets)T00:00Z"), windowSeconds: 604_800, plan: "Max")
             try database.store(account: work, resource: "weekly", mac: TestServer.mac, sample, onConflict: .keep)
         }
-        let cookie = server.pair(canChange: false)
-        try assertAnswer(server.get("/api/v1/usage?\(TestServer.seoul)&period=7d", cookie), "usage")
-        let history = server.get("/api/v1/limits/history?account_id=\(work)&resource=weekly&\(TestServer.seoul)&usage=true", cookie)
+        let login = server.guest()
+        try assertAnswer(server.get("/api/v1/usage?\(TestServer.seoul)&period=7d", login), "usage")
+        let history = server.get("/api/v1/limits/history?account_id=\(work)&resource=weekly&\(TestServer.seoul)&usage=true", login)
         XCTAssertEqual(history.body["usage"].text, "included")
         try assertAnswer(history, "history-usage")
     }
 
     func testHowAChangeGoes() throws {
         let server = try server()
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         var changes: [String: NSObject] = [:]
         func note(_ expected: String, _ got: TestServer.Got) {
             XCTAssertEqual(got.body["state"].text, expected)
@@ -133,10 +132,10 @@ final class PhoneAnswerFilesTests: XCTestCase {
         }
         func change(_ digit: Int, _ said: [String]) -> TestServer.Got {
             let id = String(TestServer.id.dropLast()) + "\(digit)"
-            let asked = server.wish(id, cookie, "claudeApp", personal)
+            let asked = server.wish(id, login, "claudeApp", personal)
             XCTAssertEqual(asked.status, 202)
             for message in said { server.tell(message.replacingOccurrences(of: "$ID", with: id)) }
-            return said.isEmpty ? asked : server.get("/api/v1/changes/\(id)", cookie)
+            return said.isEmpty ? asked : server.get("/api/v1/changes/\(id)", login)
         }
         let started = #"{"type":"started","id":"$ID"}"#
         func result(_ rest: String) -> [String] { [started, #"{"type":"result","id":"$ID",\#(rest)}"#] }
@@ -149,18 +148,18 @@ final class PhoneAnswerFilesTests: XCTestCase {
         """)))
         note("waiting", change(4, []))
         server.now += 60
-        note("expired", server.get("/api/v1/changes/\(TestServer.id.dropLast())4", cookie))
+        note("expired", server.get("/api/v1/changes/\(TestServer.id.dropLast())4", login))
         note("running", change(5, [started]))
         server.now += 200
-        note("unknown", server.get("/api/v1/changes/\(TestServer.id.dropLast())5", cookie))
+        note("unknown", server.get("/api/v1/changes/\(TestServer.id.dropLast())5", login))
         try Fixture.assertSame(changes as NSDictionary, "web/changes.json")
     }
 
     /// By code, each as the answer to a request that a phone can send.
     func testWhyAPhoneGetsNothing() throws {
         let server = try server()
-        let viewer = server.pair(canChange: false)
-        let cookie = server.pair(canChange: true)
+        let viewer = server.guest()
+        let login = TestServer.owner
         var refusals: [String: NSObject] = [:]
         func note(_ got: TestServer.Got, line: UInt = #line) {
             XCTAssertGreaterThanOrEqual(got.status, 400, line: line)
@@ -170,11 +169,11 @@ final class PhoneAnswerFilesTests: XCTestCase {
         }
         func wish(_ digit: Int, _ app: String, _ account: String, on mac: String = TestServer.mac) -> TestServer.Got {
             let body = #"{"mac":"\#(mac)","app":"\#(app)","account_id":"\#(account)"}"#
-            return server.write("PUT", "/api/v1/changes/\(TestServer.id.dropLast())\(digit)", cookie, body)
+            return server.write("PUT", "/api/v1/changes/\(TestServer.id.dropLast())\(digit)", login, body)
         }
         note(server.get("/api/v1/limits?\(TestServer.seoul)", ""))
-        note(server.get("/api/v1/limits", cookie))
-        note(server.get("/api/v1/weather", cookie))
+        note(server.get("/api/v1/limits", login))
+        note(server.get("/api/v1/weather", login))
         note(server.wish(TestServer.id, viewer, "claudeApp", personal))
         note(wish(1, "claudeCode", personal))
         note(wish(1, "claudeApp", "claude:z", on: "nobody"))
@@ -183,13 +182,9 @@ final class PhoneAnswerFilesTests: XCTestCase {
         note(wish(1, "claudeApp", work))
         note(wish(2, "claudeApp", work))
         let starting = try TestServer(empty: true)
-        note(starting.wish(TestServer.id, starting.pair(canChange: true), "codex", "codex:a"))
-        let code = server.code(canChange: false)
-        note(server.enter(code == "0000-0000" ? "1111-1111" : "0000-0000"))
-        XCTAssertEqual(server.enter(code).status, 200)
-        note(server.enter(code))
+        note(starting.wish(TestServer.id, TestServer.owner, "codex", "codex:a"))
         try server.state.database.connection.script("DROP TABLE sample")
-        note(server.get("/api/v1/limits?\(TestServer.seoul)", cookie))
+        note(server.get("/api/v1/limits?\(TestServer.seoul)", login))
         try Fixture.assertSame(refusals as NSDictionary, "web/refusals.json")
     }
 }

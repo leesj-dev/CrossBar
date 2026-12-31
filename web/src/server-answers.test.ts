@@ -6,7 +6,6 @@ import changes from "../../Tests/Fixtures/web/changes.json";
 import historyUsage from "../../Tests/Fixtures/web/history-usage.json";
 import history from "../../Tests/Fixtures/web/history.json";
 import limits from "../../Tests/Fixtures/web/limits.json";
-import pair from "../../Tests/Fixtures/web/pair.json";
 import refusals from "../../Tests/Fixtures/web/refusals.json";
 import usage from "../../Tests/Fixtures/web/usage.json";
 import { fakeServer, Refusal } from "./fake-server.js";
@@ -21,8 +20,7 @@ afterEach(() => {
 it("shows the phone answers from PhoneAnswerFilesTests", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-27T03:00:01Z"));
-  window.history.replaceState(null, "", "/#7K3M-Q9TD");
-  const { status, body } = refusals.not_paired;
+  const { status, body } = refusals.not_allowed;
   const refuse = () => new Refusal(status, body.code, body.error);
   fakeServer({
     "GET limits": refuse,
@@ -31,9 +29,8 @@ it("shows the phone answers from PhoneAnswerFilesTests", async () => {
     "GET apps": refuse,
   });
   render(Page);
-  const connect = await screen.findByRole("button", { name: "Connect" });
+  const retry = await screen.findByRole("button", { name: "Retry" });
   const server = fakeServer({
-    "POST pair": () => pair,
     "GET limits": () => limits,
     "POST limits/refresh": () => limits,
     "GET limits/burn-rate": () => rates,
@@ -42,7 +39,7 @@ it("shows the phone answers from PhoneAnswerFilesTests", async () => {
     "PUT changes": () => changes.waiting,
     "GET changes": () => changes.needs_confirmation,
   });
-  await fireEvent.click(connect);
+  await fireEvent.click(retry);
   const claude = within(await screen.findByRole("region", { name: "Claude limits" }));
   expect(claude.getByText("42%")).toBeTruthy();
   const burn = await claude.findByRole("group", { name: "Burn rate" });

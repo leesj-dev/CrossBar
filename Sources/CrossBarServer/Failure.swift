@@ -18,7 +18,7 @@ struct Failure: LocalizedError, Equatable {
     static let unknownPath = Failure(404, MacCode.unknownPath, "There is nothing at this address.")
     static let methodNotAllowed = Failure(405, MacCode.methodNotAllowed, "This can't be done at this address.")
     static let forbiddenOrigin = Failure(403, MacCode.forbiddenOrigin, "This request came from another page.")
-    static let notPaired = Failure(401, MacCode.notPaired, "This device isn't connected.")
+    static let notAllowed = Failure(403, "not_allowed", "Open this page from a device signed in to the same Tailscale account as the Mac.")
     static let notConnected = Failure(401, MacCode.notPaired, "This Mac isn't connected.")
     static let viewOnly = Failure(403, "view_only", "This device can only view.")
     static let tooLarge = Failure(413, MacCode.tooLarge, "This request is too large.")

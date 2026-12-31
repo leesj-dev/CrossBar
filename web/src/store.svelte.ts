@@ -81,7 +81,7 @@ export class PageStore {
   /** Why the last change didn't happen. */
   changeError: { mac: string; app: string; message: string } | null = $state.raw(null);
 
-  needsPairing = $state(false);
+  denied = $state(false);
   /** The server no longer knows a path this page uses. */
   outdated = $state(false);
 
@@ -137,7 +137,7 @@ export class PageStore {
 
   /** The error's text, unless the page as a whole says what is wrong. */
   #detail(error: ApiError | null): string | null {
-    if (!error || error.status === 401) return null;
+    if (!error || error.code === "not_allowed") return null;
     return error.code === NO_ANSWER || error.code === "unknown_path" ? null : error.message;
   }
 
@@ -145,8 +145,8 @@ export class PageStore {
     try {
       return await request;
     } catch (error) {
-      const { status, code } = error as ApiError;
-      if (status === 401) this.needsPairing = true;
+      const { code } = error as ApiError;
+      if (code === "not_allowed") this.denied = true;
       if (code === "unknown_path") this.outdated = true;
       throw error;
     }
@@ -159,6 +159,7 @@ export class PageStore {
       const limits = await this.#answer(request);
       if (at < this.#shownLimits) return;
       this.#shownLimits = at;
+      this.denied = false;
       this.limits = limits;
       if (at > this.#failedLimits) this.#limitsError = null;
     } catch (error) {
@@ -172,12 +173,12 @@ export class PageStore {
   #followRefresh(): void {
     clearTimeout(this.#pollTimer);
     if (this.#paused || this.#posting) return;
-    if (this.limits?.refreshing && !this.needsPairing && Date.now() < this.#pollUntil) {
+    if (this.limits?.refreshing && !this.denied && Date.now() < this.#pollUntil) {
       this.refreshing = true;
       this.#pollTimer = setTimeout(() => void this.loadLimits(), REFRESH_POLL_MS);
     } else if (this.refreshing) {
       this.refreshing = false;
-      if (this.needsPairing) return;
+      if (this.denied) return;
       void this.loadBurnRates();
       void this.loadApps();
     }
@@ -301,13 +302,6 @@ export class PageStore {
     await Promise.all([this.loadLimits(), this.loadApps(), this.loadBurnRates(), this.refresh()]);
   }
 
-  /** Throws the server's error if the code doesn't work. */
-  async pair(code: string): Promise<void> {
-    await this.#answer(api.pair(code));
-    this.needsPairing = false;
-    void this.open();
-  }
-
   /** The page was hidden: nothing runs until it is back. */
   pause(): void {
     this.#paused = true;
@@ -318,7 +312,7 @@ export class PageStore {
   /** The page or its window is in front again. */
   async resume(): Promise<void> {
     this.#paused = false;
-    if (this.needsPairing) return;
+    if (this.denied) return;
     this.#changeLostSince = null;
     this.#followChange(0);
     if (Date.now() - this.#lastLoadedAt < RETURN_REFRESH_MS && !this.unreachable) {
@@ -358,8 +352,8 @@ export class PageStore {
         await send();
       }
     } catch (error) {
-      const { status, code, message } = error as ApiError;
-      if (code !== NO_ANSWER) return this.#end(status === 401 ? null : message);
+      const { code, message } = error as ApiError;
+      if (code !== NO_ANSWER) return this.#end(code === "not_allowed" ? null : message);
       // It may have arrived all the same, so ask how it went.
       this.#changeId = id;
       this.#followChange(0);
@@ -391,7 +385,7 @@ export class PageStore {
       // Not found: the server started again and knows nothing of it.
       if (status === 404 || Date.now() - this.#changeLostSince > CHANGE_LOST_MS) {
         await this.#end(m.change_unknown());
-      } else if (status === 401) {
+      } else if ((error as ApiError).code === "not_allowed") {
         await this.#end(null);
       } else {
         this.#followChange(CHANGE_POLL_MS);
@@ -429,7 +423,7 @@ export class PageStore {
     this.#changeLostSince = null;
     const { mac, app } = this.changing!;
     if (problem !== null) this.changeError = { mac, app, message: problem };
-    if (!this.needsPairing) await this.loadApps();
+    if (!this.denied) await this.loadApps();
     this.changing = null;
   }
 }

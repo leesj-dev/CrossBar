@@ -1,10 +1,10 @@
 import CrossBarMessages
 import Foundation
 
-/// The code that works now. It is kept in memory only.
+/// The code that connects one more Mac, while there is one. It is kept in memory only.
 struct PairingCodes {
     enum Try: Equatable {
-        case right(LinkGuest)
+        case right
         /// The number of wrong tries so far.
         case wrong(Int)
         /// This wrong try was the last one.
@@ -14,7 +14,6 @@ struct PairingCodes {
 
     private struct Code {
         var hash: Data
-        var guest: LinkGuest
         var expiresAt: Int
         var wrongTries = 0
     }
@@ -29,10 +28,10 @@ struct PairingCodes {
     var isActive: Bool { active != nil }
 
     /// Makes a code in place of the one before.
-    mutating func start(_ guest: LinkGuest, now: Int) -> (text: String, expiresAt: Int) {
+    mutating func start(now: Int) -> (text: String, expiresAt: Int) {
         let code = String(String.UnicodeScalarView(Secret.random(8).map { Self.alphabet[Int($0 & 31)] }))
         let expiresAt = now + Self.validFor
-        active = Code(hash: Secret.hash(code), guest: guest, expiresAt: expiresAt)
+        active = Code(hash: Secret.hash(code), expiresAt: expiresAt)
         return ("\(code.prefix(4))-\(code.suffix(4))", expiresAt)
     }
 
@@ -49,13 +48,12 @@ struct PairingCodes {
         return true
     }
 
-    /// Checks what someone typed. A right code ends, so it works once. One for a Mac is wrong on a phone and the
-    /// other way round. Call `expire` first.
-    mutating func check(_ typed: String, isMac: Bool) -> Try {
+    /// Checks what someone typed. A right code ends, so it works once. Call `expire` first.
+    mutating func check(_ typed: String) -> Try {
         guard var code = active else { return .noCode }
-        if Secret.hash(Self.normalized(typed)) == code.hash, isMac == (code.guest == .mac) {
+        if Secret.hash(Self.normalized(typed)) == code.hash {
             active = nil
-            return .right(code.guest)
+            return .right
         }
         code.wrongTries += 1
         if code.wrongTries < Self.tries {
@@ -81,22 +79,15 @@ struct PairingCodes {
         }
         return String(result)
     }
-
-    /// What to call a phone, from its browser's description of itself.
-    static func deviceName(_ userAgent: String) -> String {
-        let names = [("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Macintosh", "Mac")]
-        return names.first { userAgent.contains($0.0) }?.1 ?? "Browser"
-    }
 }
 
 extension ServerState {
-    /// Uses up the code if it is right and made for this kind of device. Throws `wrongCode` or `noCode`.
-    func enterCode(_ typed: String, isMac: Bool, now: Int) throws -> LinkGuest {
+    /// Uses up the code if it is right. Throws `wrongCode` or `noCode`.
+    func enterCode(_ typed: String, now: Int) throws {
         expireCode(now: now)
-        switch codes.check(typed, isMac: isMac) {
-        case .right(let guest):
+        switch codes.check(typed) {
+        case .right:
             events.append(.pairing(.ended(.used)))
-            return guest
         case .wrong(let tries):
             log("wrong code, try \(tries)")
             throw Failure.wrongCode

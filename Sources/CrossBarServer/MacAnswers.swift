@@ -27,7 +27,7 @@ extension ServerState {
         guard let macName = Self.macName(typed.mac.name), Secret.isUUID(id) else { throw Failure.badRequest }
         guard id != macID else { throw Failure.sameMac }
         guard hubPhase.destination == nil else { throw Failure.macsOff }
-        guard case .mac = try enterCode(typed.code, isMac: true, now: now) else { throw Failure.internalError }
+        try enterCode(typed.code, now: now)
         let token = Secret.token()
         let device = Device(id: Secret.uuid(), name: macName, namedAt: typed.named_at ?? 0, mac: id, createdAt: now, lastSeenAt: now)
         try database.add(device, tokenHash: Secret.hash(token))

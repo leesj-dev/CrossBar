@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plays CrossBar for crossbar-server, with invented accounts and 28 days of invented readings.
 
-Prints the address of the phone page on this Mac and a pairing code; a new code follows when one has ended.
+Prints the address of the server, for `API=<address> npm run dev` in web/, whose proxy stands in for Tailscale.
 Refreshing raises the numbers after 3 seconds. Changing Codex works after 2 seconds, the Claude app asks first
 because of 2 sessions, and Claude Code fails. Uses a temporary folder and touches no real account. Stop it with
 Control-C; no process and no folder are left.
@@ -263,18 +263,14 @@ class App:
             print('Making 28 days of readings…', flush=True)
             self.send_history()
             self.port = message['port']
-            print(f"\nOpen http://127.0.0.1:{self.port}", flush=True)
+            owner = 'dev@localhost' if self.can_change else 'someone@example.com'
+            self.tell('publish', origin=None, owner=owner)
+            self.tell('guest_views', allowed=not self.can_change)
+            print(f"\nIn web/: API=http://127.0.0.1:{self.port} npm run dev", flush=True)
             if self.has_second_mac:
-                self.tell('pair_start', mac=True)
-            else:
-                self.tell('pair_start', can_change=self.can_change)
-        elif kind == 'pairing' and message.get('mac'):
-            threading.Thread(target=self.connect_second_mac, args=(message['code'],), daemon=True).start()
+                self.tell('pair_start')
         elif kind == 'pairing' and 'code' in message:
-            print(f"Code: {message['code']}", flush=True)
-        elif kind == 'pairing':
-            print(f"The code ended: {message['ended']}. A new one:", flush=True)
-            self.tell('pair_start', can_change=self.can_change)
+            threading.Thread(target=self.connect_second_mac, args=(message['code'],), daemon=True).start()
         elif kind == 'devices':
             print(f"Devices: {', '.join(device['name'] for device in message['devices']) or 'none'}", flush=True)
         elif kind == 'request':
@@ -320,7 +316,7 @@ def find_server():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--server', help='the crossbar-server to start')
-    parser.add_argument('--view-only', action='store_true', help='pair phones that can only view')
+    parser.add_argument('--view-only', action='store_true', help='let the page only view')
     parser.add_argument('--second-mac', action='store_true', help='connect an invented Mac mini')
     options = parser.parse_args()
     # Ends like Control-C, so that the folder is deleted.

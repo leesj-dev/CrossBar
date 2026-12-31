@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import CrossBarServer
 
-/// The checks that every request passes, and pairing.
+/// The checks that every request passes.
 final class RespondTests: XCTestCase {
     func testOnlyKnownHostsAreAnswered() throws {
         let server = try TestServer()
@@ -27,11 +27,12 @@ final class RespondTests: XCTestCase {
     func testThePortOfHttpsCanBeLeftOut() throws {
         for origin in ["https://a.ts.net", "https://a.ts.net:443"] {
             let server = try TestServer()
-            server.tell(#"{"type":"publish","origin":"\#(origin)"}"#)
+            server.tell(#"{"type":"publish","origin":"\#(origin)","owner":"\#(TestServer.owner)"}"#)
             for host in ["a.ts.net", "a.ts.net:443"] {
                 XCTAssertEqual(server.send("GET", "/", [("host", host)]).status, 200)
                 for from in ["https://a.ts.net", "https://a.ts.net:443"] {
-                    let got = server.send("POST", "/api/v1/pair", [("host", host), ("origin", from)], "{}")
+                    let headers = [("host", host), ("origin", from), ("tailscale-user-login", TestServer.owner)]
+                    let got = server.send("PUT", "/api/v1/changes/x", headers, "{}")
                     XCTAssertEqual(got.refusal, "400 bad_request")
                 }
             }
@@ -51,7 +52,7 @@ final class RespondTests: XCTestCase {
             XCTAssertEqual(refusal("GET", path), "404 unknown_path", path)
         }
         for (method, path) in [
-            ("POST", "/"), ("OPTIONS", "/"), ("OPTIONS", "/api/v1/limits"), ("GET", "/api/v1/pair"),
+            ("POST", "/"), ("OPTIONS", "/"), ("OPTIONS", "/api/v1/limits"),
             ("HEAD", "/api/v1/limits/refresh"), ("POST", "/api/v1/changes/a"), ("DELETE", "/api/v1/apps"), ("get", "/")
         ] {
             XCTAssertEqual(refusal(method, path), "405 method_not_allowed", "\(method) \(path)")
@@ -62,184 +63,99 @@ final class RespondTests: XCTestCase {
 
     func testOnlyThePageItselfCanWrite() throws {
         let server = try TestServer()
-        func pair(_ headers: [(String, String)]) -> String { server.send("POST", "/api/v1/pair", headers, #"{"code":"x"}"#).refusal }
+        func put(_ headers: [(String, String)]) -> String {
+            server.send("PUT", "/api/v1/changes/x", headers + [("tailscale-user-login", TestServer.owner)], "{}").refusal
+        }
         let forbidden = "403 forbidden_origin"
         for origin in [
             "https://evil.example", "null", "", "http://127.0.0.1:1", "https://127.0.0.1:49210", "http://localhost:49210",
             "http://127.0.0.1:49210/", "https://test-mac.example.ts.net:8443"
         ] {
-            XCTAssertEqual(pair([("host", TestServer.local), ("origin", origin)]), forbidden, origin)
+            XCTAssertEqual(put([("host", TestServer.local), ("origin", origin)]), forbidden, origin)
         }
         for origin in [
             "https://test-mac.example.ts.net", "https://test-mac.example.ts.net:10443", "http://test-mac.example.ts.net:8443",
             "http://127.0.0.1:49210"
         ] {
-            XCTAssertEqual(pair([("host", TestServer.remote), ("origin", origin)]), forbidden, origin)
+            XCTAssertEqual(put([("host", TestServer.remote), ("origin", origin)]), forbidden, origin)
         }
-        XCTAssertEqual(pair([("host", TestServer.local)]), forbidden)
+        XCTAssertEqual(put([("host", TestServer.local)]), forbidden)
         let two = [("host", TestServer.local), ("origin", "http://127.0.0.1:49210"), ("origin", "https://evil.example")]
-        XCTAssertEqual(pair(two), forbidden)
+        XCTAssertEqual(put(two), forbidden)
         for (host, origin) in [
             (TestServer.local, "http://127.0.0.1:49210"), ("localhost:49210", "http://localhost:49210"),
             (TestServer.remote, "https://test-mac.example.ts.net:8443")
         ] {
-            XCTAssertEqual(pair([("host", host), ("origin", origin)]), "410 no_code")
+            XCTAssertEqual(put([("host", host), ("origin", origin)]), "400 bad_request")
         }
     }
 
     func testOtherSitesCannotReadTheApi() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: true)
         for (site, status) in [("same-origin", 200), ("same-site", 403), ("cross-site", 403), ("none", 403)] {
-            let headers = [("host", TestServer.local), ("cookie", cookie), ("sec-fetch-site", site)]
+            let headers = [("host", TestServer.local), ("tailscale-user-login", TestServer.owner), ("sec-fetch-site", site)]
             XCTAssertEqual(server.send("GET", "/api/v1/apps", headers).status, status, site)
             XCTAssertEqual(server.send("GET", "/", headers).status, 200, "a link to the page works")
         }
     }
 
-    func testTheApiNeedsAPairedPhone() throws {
+    func testTheApiNeedsTheLoginOfTheMacsUser() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: true)
         let paths = [
             "/api/v1/limits", "/api/v1/limits/history", "/api/v1/limits/burn-rate", "/api/v1/usage", "/api/v1/apps",
             "/api/v1/changes/x"
         ]
-        let token = String(cookie.dropFirst("crossbar=".count))
-        XCTAssertTrue(cookie.hasPrefix("crossbar="))
-        XCTAssertEqual(token.utf8.count, 64)
         for path in paths {
-            for cookie in [
-                "", "crossbar=", "crossbar=0000", "__Host-crossbar=\(token)", "xcrossbar=\(token)", "crossbar=\(token.uppercased())"
-            ] {
-                XCTAssertEqual(server.get(path, cookie).refusal, "401 not_paired", "\(path) \(cookie)")
+            for login in ["", TestServer.friend, "me@example.co", "xme@example.com"] {
+                XCTAssertEqual(server.get(path, login).refusal, "403 not_allowed", "\(path) \(login)")
             }
         }
-        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh", "", "").status, 401)
-        XCTAssertEqual(server.write("PUT", "/api/v1/changes/x", "", "").status, 401)
-        XCTAssertEqual(server.get("/api/v1/apps", "a=b; \(cookie); c").status, 200)
-        // The cookie of a loopback address is not one that the browser would only send over HTTPS.
-        for (name, status) in [("crossbar", 401), ("__Host-crossbar", 200)] {
-            let headers = [("host", TestServer.remote), ("cookie", "\(name)=\(token)")]
-            XCTAssertEqual(server.send("GET", "/api/v1/apps", headers).status, status, name)
+        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh", "", "").refusal, "403 not_allowed")
+        XCTAssertEqual(server.write("PUT", "/api/v1/changes/x", "", "").refusal, "403 not_allowed")
+        for login in [TestServer.owner, "Me@Example.com"] {
+            XCTAssertEqual(server.get("/api/v1/apps", login).body["can_change"], true as NSNumber, login)
         }
+        let remote = [("host", TestServer.remote), ("tailscale-user-login", TestServer.owner)]
+        XCTAssertEqual(server.send("GET", "/api/v1/apps", remote).status, 200)
+        // Whoever passed the request on could read two of them differently.
+        let two = remote + [("tailscale-user-login", TestServer.friend)]
+        XCTAssertEqual(server.send("GET", "/api/v1/apps", two).refusal, "403 not_allowed")
+        server.tell(#"{"type":"publish","origin":"https://\#(TestServer.remote)"}"#)
+        XCTAssertEqual(server.get("/api/v1/apps", TestServer.owner).refusal, "403 not_allowed", "the Mac has no user")
     }
 
-    func testPairingSetsTheCookieOfTheAddress() throws {
+    func testOthersOnlyLookAndOnlyWhileLet() throws {
         let server = try TestServer()
-        for (host, origin, start, end) in [
-            (TestServer.local, "http://127.0.0.1:49210", "crossbar=", "; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict"),
-            (TestServer.remote, "https://test-mac.example.ts.net:8443", "__Host-crossbar=",
-             "; Path=/; Max-Age=34560000; HttpOnly; Secure; SameSite=Strict")
-        ] {
-            let code = server.code(canChange: false)
-            let headers = [("host", host), ("origin", origin), ("user-agent", "Mozilla/5.0 (iPhone; CPU)")]
-            let cookie = server.send("POST", "/api/v1/pair", headers, #"{"code":"\#(code)"}"#).header("set-cookie")
-            XCTAssertTrue(cookie.hasPrefix(start) && cookie.hasSuffix(end), cookie)
-            let token = cookie.dropFirst(start.count).dropLast(end.count)
-            XCTAssertTrue(token.utf8.count == 64 && token.allSatisfy { "0123456789abcdef".contains($0) }, cookie)
-        }
-        let device = try XCTUnwrap(server.state.database.devices().last)
-        XCTAssertEqual(device.name, "iPhone")
-        XCTAssertFalse(device.canChange)
-        XCTAssertEqual(device.createdAt, TestServer.now)
-        let sent = server.sent()
-        XCTAssertEqual(sent.first, json(#"{"type":"pairing","ended":"used"}"#))
-        XCTAssertEqual((sent.dropFirst().first?["devices"] as? [Any])?.count, 2)
-    }
-
-    func testACodeEndsWhenItWasUsedExpiredOrGuessed() throws {
-        let server = try TestServer()
-        XCTAssertEqual(server.enter("7K3M-Q9TD").refusal, "410 no_code")
-        var code = server.code(canChange: false)
-        XCTAssertEqual(server.enter(code.lowercased().replacingOccurrences(of: "-", with: " ")).status, 200)
-        XCTAssertEqual(server.enter(code).refusal, "410 no_code")
-
-        code = server.code(canChange: false)
-        for _ in 0..<4 {
-            let got = server.enter("7K3M-Q9TD-1")
-            XCTAssertEqual(got.refusal, "403 wrong_code")
-            XCTAssertEqual(got.body["error"].text, "That code isn't right. Check it on your Mac.")
-        }
-        let got = server.enter("wrong")
-        XCTAssertEqual(got.refusal, "410 no_code")
-        XCTAssertEqual(got.body["error"].text, "This code no longer works. Create a new one on your Mac.")
-        XCTAssertEqual(server.sent(), [json(#"{"type":"pairing","ended":"locked"}"#)])
-        XCTAssertEqual(server.enter(code).refusal, "410 no_code")
-
-        code = server.code(canChange: false)
-        server.now += 600
-        XCTAssertEqual(server.enter(code).refusal, "410 no_code")
-        XCTAssertEqual(server.sent(), [json(#"{"type":"pairing","ended":"expired"}"#)])
-
-        code = server.code(canChange: false)
-        server.tell(#"{"type":"pair_cancel"}"#)
-        XCTAssertEqual(server.sent(), [json(#"{"type":"pairing","ended":"cancelled"}"#)])
-        XCTAssertEqual(server.enter(code).refusal, "410 no_code")
-
-        _ = server.code(canChange: false)
-        for body in ["", "{}", "[]", #"{"code":1}"#] {
-            XCTAssertEqual(server.write("POST", "/api/v1/pair", "", body).refusal, "400 bad_request", body)
-        }
-        XCTAssertTrue(server.state.codes.isActive, "a body without a code is no try")
-    }
-
-    func testPairingAgainReplacesThePhone() throws {
-        let server = try TestServer()
-        let first = server.pair(canChange: false)
-        var code = server.code(canChange: true)
-        XCTAssertEqual(server.enter(code, first).body, json(#"{"can_change":true}"#))
-        XCTAssertEqual(try server.state.database.devices().count, 1)
-        XCTAssertEqual(server.get("/api/v1/apps", first).status, 401)
-        code = server.code(canChange: true)
-        _ = server.enter(code)
-        XCTAssertEqual(try server.state.database.devices().count, 2)
-    }
-
-    func testRolesAndRemovalWorkAtOnce() throws {
-        let server = try TestServer()
-        let cookie = server.pair(canChange: false)
-        let id = try XCTUnwrap(server.state.database.devices().last).id
+        let friend = server.guest()
         _ = server.sent()
-        func wish() -> TestServer.Got { server.wish(TestServer.id, cookie, "codex", "codex:99aabbccddeeff00") }
-        XCTAssertEqual(wish().refusal, "403 view_only")
-        XCTAssertEqual(server.write("PUT", "/api/v1/changes/x", cookie, "").refusal, "403 view_only")
-        XCTAssertEqual(server.get("/api/v1/changes/x", cookie).refusal, "404 not_found")
-        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh?\(TestServer.seoul)", cookie, "").status, 202)
-        XCTAssertEqual(server.get("/api/v1/apps", cookie).body["can_change"], false as NSNumber)
-        _ = server.sent()
+        XCTAssertEqual(server.wish(TestServer.id, friend, "codex", "codex:99aabbccddeeff00").refusal, "403 view_only")
+        XCTAssertEqual(server.write("PUT", "/api/v1/changes/x", friend, "").refusal, "403 view_only")
+        XCTAssertEqual(server.get("/api/v1/changes/x", friend).refusal, "404 not_found")
+        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh?\(TestServer.seoul)", friend, "").status, 202)
+        XCTAssertEqual(server.get("/api/v1/apps", friend).body["can_change"], false as NSNumber)
+        XCTAssertEqual(server.get("/api/v1/apps", "").refusal, "403 not_allowed", "a tagged device, or the internet")
+        XCTAssertEqual(server.wish(TestServer.id, TestServer.owner, "codex", "codex:99aabbccddeeff00").status, 202)
 
-        server.tell(#"{"type":"device_role","id":"\#(id)","can_change":true}"#)
-        XCTAssertEqual(server.sent().first?["devices"][0]["can_change"], true as NSNumber)
-        XCTAssertEqual(server.get("/api/v1/apps", cookie).body["can_change"], true as NSNumber)
-        XCTAssertEqual(wish().status, 202)
-        _ = server.sent()
-
-        server.tell(#"{"type":"device_remove","id":"\#(id)"}"#)
-        XCTAssertEqual(server.sent(), [json(#"{"type":"devices","devices":[]}"#)])
-        XCTAssertEqual(server.get("/api/v1/apps", cookie).refusal, "401 not_paired")
+        server.tell(#"{"type":"guest_views","allowed":false}"#)
+        XCTAssertEqual(server.get("/api/v1/apps", friend).refusal, "403 not_allowed")
     }
 
-    func testAPhoneInUseIsNotedEveryTenMinutes() throws {
+    func testBrowsersPairedByAnEarlierVersionAreForgotten() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: false)
-        _ = server.sent()
-        server.now += 599
-        _ = server.get("/api/v1/apps", cookie)
-        XCTAssertTrue(server.sent().isEmpty)
-        server.now += 1
-        _ = server.get("/api/v1/apps", cookie)
-        XCTAssertEqual(server.sent().first?["devices"][0]["last_seen_at"], (TestServer.now + 600) as NSNumber)
+        try server.state.database.connection.run(
+            "INSERT INTO device(id, name, token_hash, role, created_at, last_seen_at) VALUES ('p', 'iPhone', x'01', 'view', 1, 1)")
+        try server.state.database.removePairedBrowsers()
+        XCTAssertEqual(try server.state.database.devices(), [])
     }
 
     func testEveryAnswerHasTheSecurityHeaders() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: true)
         let answers = [
             server.get("/", ""),
             server.get("/nothing", ""),
             server.send("GET", "/", [("host", "evil.example")]),
             server.get("/api/v1/apps", ""),
-            server.get("/api/v1/apps", cookie),
+            server.get("/api/v1/apps", TestServer.owner),
             TestServer.Got(reply: ServerState.refused(.tooLarge))
         ]
         for got in answers {
@@ -287,8 +203,7 @@ final class RespondTests: XCTestCase {
         server.tell(#"{"type":"publish","origin":"https://k.ts.net"}"#)
         XCTAssertEqual(server.send("GET", "/", [("host", "k.ts.net")]).status, 200)
         XCTAssertEqual(server.send("GET", "/", [("host", "\u{212A}.ts.net")]).status, 403)
-        let cookie = server.pair(canChange: false)
-        XCTAssertEqual(server.get("/api/v1/apps", "a=b\u{37E} \(cookie)").status, 401)
+        XCTAssertEqual(server.get("/api/v1/apps", "\(TestServer.owner)\u{37E}").status, 403)
     }
 
     func testBodiesAreCheckedBeforeTheyAreRead() throws {
@@ -297,10 +212,11 @@ final class RespondTests: XCTestCase {
             RequestHead(method: method, target: path, headers: Headers(headers))
         }
         let page = [("host", TestServer.local), ("origin", "http://\(TestServer.local)")]
+        let owner = page + [("tailscale-user-login", TestServer.owner)]
         XCTAssertEqual(
-            try server.state.bodyLimit(head("POST", "/api/v1/pair", page)), BodyLimit(longest: 4096, within: .seconds(10)))
+            try server.state.bodyLimit(head("PUT", "/api/v1/changes/x", owner)), BodyLimit(longest: 4096, within: .seconds(10)))
         XCTAssertThrowsError(try server.state.bodyLimit(head("PUT", "/api/v1/changes/x", page))) {
-            XCTAssertEqual($0 as? Failure, .notPaired)
+            XCTAssertEqual($0 as? Failure, .notAllowed)
         }
         XCTAssertEqual(
             try server.state.bodyLimit(head("POST", "/api/v1/mac/pair", [("host", TestServer.local)])),

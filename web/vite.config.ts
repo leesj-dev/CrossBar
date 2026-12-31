@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         configure(proxy) {
           proxy.on("proxyReq", (request) => {
+            // Stands in for Tailscale; script/fake_app.py takes this login for the Mac's user.
+            request.setHeader("tailscale-user-login", "dev@localhost");
             if (request.hasHeader("origin")) request.setHeader("origin", new URL(api).origin);
           });
         },

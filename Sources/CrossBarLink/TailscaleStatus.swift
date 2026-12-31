@@ -3,19 +3,28 @@ import Foundation
 /// What `tailscale status --json --peers=false` says about this Mac. Every field can be missing, and none of it is
 /// logged, because it names the user's devices.
 struct TailscaleStatus: Decodable, Equatable {
-    struct Device: Decodable, Equatable { var DNSName: String? }
+    struct Device: Decodable, Equatable {
+        var DNSName: String?
+        var UserID: Int?
+    }
+    struct Profile: Decodable, Equatable { var LoginName: String? }
     struct Tailnet: Decodable, Equatable { var MagicDNSEnabled: Bool? }
 
     var BackendState: String?
     var `Self`: Device?
     var CertDomains: [String]?
     var CurrentTailnet: Tailnet?
+    /// By user id.
+    var User: [String: Profile]?
 
     /// This Mac's name, without the dot at its end.
     var host: String? {
         guard let name = `Self`?.DNSName, !name.isEmpty else { return nil }
         return name.hasSuffix(".") ? String(name.dropLast()) : name
     }
+
+    /// The login of this Mac's user, which Tailscale puts on the requests from their devices.
+    var login: String? { `Self`?.UserID.flatMap { User?[String($0)]?.LoginName } }
 
     /// Nil when a page can be published. Nothing is published before HTTPS is on: the command would print a link
     /// and wait.

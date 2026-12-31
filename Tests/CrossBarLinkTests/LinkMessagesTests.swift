@@ -83,16 +83,15 @@ final class LinkMessagesTests: XCTestCase {
         try assertWritten(
             .costs(["claude": [LinkCost(start: 1_798_339_800, dollars: 0.4125), LinkCost(start: 1_798_340_400, dollars: 1.02)], "codex": []]),
             #"{"type":"costs","costs":{"claude":[[1798339800,0.4125],[1798340400,1.02]],"codex":[]}}"#)
-        try assertWritten(.publish(origin: "https://test-mac.example.ts.net:8443"),
-                          #"{"type":"publish","origin":"https://test-mac.example.ts.net:8443"}"#)
-        try assertWritten(.publish(origin: nil), #"{"type":"publish","origin":null}"#)
-        try assertWritten(.pairStart(.phone(canChange: false)), #"{"type":"pair_start","can_change":false}"#)
-        try assertWritten(.pairStart(.mac), #"{"type":"pair_start","mac":true}"#)
+        try assertWritten(.publish(origin: "https://test-mac.example.ts.net:8443", owner: "me@example.com"),
+                          #"{"type":"publish","origin":"https://test-mac.example.ts.net:8443","owner":"me@example.com"}"#)
+        try assertWritten(.publish(origin: nil, owner: nil), #"{"type":"publish","origin":null}"#)
+        try assertWritten(.guestViews(true), #"{"type":"guest_views","allowed":true}"#)
+        try assertWritten(.pairStart, #"{"type":"pair_start"}"#)
         try assertWritten(
             .change(id: id, LinkWish(mac: "m", app: .codex, account: work, confirmedSessions: 2)),
             #"{"type":"change","id":"\#(id)","mac":"m","app":"codex","account_id":"claude:0123456789abcdef","confirmed_sessions":2}"#)
         try assertWritten(.pairCancel, #"{"type":"pair_cancel"}"#)
-        try assertWritten(.deviceRole(id: "d", canChange: true), #"{"type":"device_role","id":"d","can_change":true}"#)
         try assertWritten(.deviceRemove(id: "d"), #"{"type":"device_remove","id":"d"}"#)
         try assertWritten(.started(id: id), #"{"type":"started","id":"\#(id)"}"#)
         try assertWritten(.result(id: id, .done), #"{"type":"result","id":"\#(id)","status":"done"}"#)
@@ -114,11 +113,11 @@ final class LinkMessagesTests: XCTestCase {
                        .ready(LinkReady(version: "0.1.0", port: 49_210, historySince: 1_797_033_600)))
         try assertRead(#"{"type":"ready","protocol":1,"version":"0.1.0","later":[1]}"#, .ready(LinkReady(version: "0.1.0")))
         try assertRead(
-            #"{"type":"devices","devices":[{"id":"0b6f8a3e-5a0e-4a53-8f0b-0f6f2c0f7f11","name":"iPhone","can_change":true,"created_at":1798340000,"last_seen_at":1798340400}]}"#,
-            .devices([LinkDevice(id: "0b6f8a3e-5a0e-4a53-8f0b-0f6f2c0f7f11", name: "iPhone", canChange: true,
+            #"{"type":"devices","devices":[{"id":"0b6f8a3e-5a0e-4a53-8f0b-0f6f2c0f7f11","name":"Mac mini","mac":"m","created_at":1798340000,"last_seen_at":1798340400}]}"#,
+            .devices([LinkDevice(id: "0b6f8a3e-5a0e-4a53-8f0b-0f6f2c0f7f11", name: "Mac mini", mac: "m",
                                  createdAt: 1_798_340_000, lastSeenAt: 1_798_340_400)]))
-        try assertRead(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"expires_at":1798341000}"#,
-                       .pairing(.code("7K3M-Q9TD", for: .phone(canChange: false), expiresAt: 1_798_341_000)))
+        try assertRead(#"{"type":"pairing","code":"7K3M-Q9TD","expires_at":1798341000}"#,
+                       .pairing(.code("7K3M-Q9TD", expiresAt: 1_798_341_000)))
         for (word, end) in [("used", LinkPairing.End.used), ("expired", .expired), ("locked", .locked), ("cancelled", .cancelled)] {
             try assertRead(#"{"type":"pairing","ended":"\#(word)"}"#, .pairing(.ended(end)))
         }
@@ -133,11 +132,9 @@ final class LinkMessagesTests: XCTestCase {
     }
 
     func testWhatTheServerSaysOfOtherMacs() throws {
-        try assertRead(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":1798341000}"#,
-                       .pairing(.code("7K3M-Q9TD", for: .mac, expiresAt: 1_798_341_000)))
         try assertRead(
-            #"{"type":"devices","devices":[{"id":"d","name":"Mac mini","can_change":false,"mac":"m","created_at":1,"last_seen_at":2}]}"#,
-            .devices([LinkDevice(id: "d", name: "Mac mini", canChange: false, mac: "m", createdAt: 1, lastSeenAt: 2)]))
+            #"{"type":"devices","devices":[{"id":"d","name":"Mac mini","mac":"m","created_at":1,"last_seen_at":2}]}"#,
+            .devices([LinkDevice(id: "d", name: "Mac mini", mac: "m", createdAt: 1, lastSeenAt: 2)]))
         let seat = #"{"app":"codex","presence":"inUse","current":["codex:a"],"ready":["codex:a"],"effect":"restartsApp"}"#
         let codex = AccountKey(rawValue: "codex:a")
         try assertRead(
@@ -209,9 +206,9 @@ final class LinkMessagesTests: XCTestCase {
             .seats([], busy: nil),
             .costs(["claude": [LinkCost(start: 1, dollars: 0.5)], "codex": []]),
             .usage(LinkUsage(days: [20_814: [usage]], allDays: [20_813, 20_814])),
-            .publish(origin: "https://a.example.ts.net:8443"), .publish(origin: nil),
-            .pairStart(.phone(canChange: true)), .pairStart(.phone(canChange: false)), .pairStart(.mac), .pairCancel,
-            .deviceRole(id: "d", canChange: true), .deviceRemove(id: "d"), .started(id: id),
+            .publish(origin: "https://a.example.ts.net:8443", owner: "me@example.com"), .publish(origin: nil, owner: nil),
+            .guestViews(true), .guestViews(false), .pairStart, .pairCancel,
+            .deviceRemove(id: "d"), .started(id: id),
             .result(id: id, .done), .result(id: id, .failed("f")),
             .result(id: id, .needsConfirmation(sessions: 2, title: "T", message: "M", confirm: "C")),
             .change(id: id, wish), .change(id: id, LinkWish(mac: "m", app: .claudeApp, account: work)),
@@ -228,10 +225,8 @@ final class LinkMessagesTests: XCTestCase {
         let codex = AccountKey(rawValue: "codex:a")
         let events: [LinkEvent] = [
             .ready(LinkReady(version: "1", port: 2, historySince: 3)), .ready(LinkReady(version: "1")),
-            .devices([LinkDevice(id: "d", name: "n", canChange: true, mac: "m", createdAt: 1, lastSeenAt: 2)]), .devices([]),
-            .pairing(.code("7K3M-Q9TD", for: .phone(canChange: true), expiresAt: 1)),
-            .pairing(.code("7K3M-Q9TD", for: .phone(canChange: false), expiresAt: 1)),
-            .pairing(.code("7K3M-Q9TD", for: .mac, expiresAt: 1)),
+            .devices([LinkDevice(id: "d", name: "n", mac: "m", createdAt: 1, lastSeenAt: 2)]), .devices([]),
+            .pairing(.code("7K3M-Q9TD", expiresAt: 1)),
             .pairing(.ended(.used)), .pairing(.ended(.expired)), .pairing(.ended(.locked)), .pairing(.ended(.cancelled)),
             .request(LinkRequest(id: id, kind: .refresh, expiresAt: 1)),
             .request(LinkRequest(id: id, kind: change, expiresAt: 1)),

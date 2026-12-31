@@ -46,8 +46,7 @@ extension LinkHello: Codable {
 
 extension LinkMessage: Encodable {
     private enum CodingKeys: String, CodingKey {
-        case type, accounts, apps, busy, costs, origin, id, name, mac, count
-        case canChange = "can_change"
+        case type, accounts, apps, busy, costs, origin, owner, allowed, id, name, mac, count
         case namedAt = "named_at"
     }
 
@@ -67,12 +66,12 @@ extension LinkMessage: Encodable {
             case "usage": message = .usage(try LinkUsage(from: decoder))
             case "sessions": message = .sessions(try LinkSessions(from: decoder))
             case "sessions_wanted": message = .sessionsWanted(try line.decode(Int.self, forKey: .count))
-            case "publish": message = .publish(origin: try line.decodeIfPresent(String.self, forKey: .origin))
-            case "pair_start":
-                let isForMac = try line.decodeIfPresent(Bool.self, forKey: .mac) ?? false
-                message = .pairStart(isForMac ? .mac : .phone(canChange: try line.decodeIfPresent(Bool.self, forKey: .canChange) ?? false))
+            case "publish":
+                message = .publish(
+                    origin: try line.decodeIfPresent(String.self, forKey: .origin), owner: try line.decodeIfPresent(String.self, forKey: .owner))
+            case "guest_views": message = .guestViews(try line.decode(Bool.self, forKey: .allowed))
+            case "pair_start": message = .pairStart
             case "pair_cancel": message = .pairCancel
-            case "device_role": message = .deviceRole(id: try id(), canChange: try line.decode(Bool.self, forKey: .canChange))
             case "device_remove": message = .deviceRemove(id: try id())
             case "started": message = .started(id: try id())
             case "result": message = .result(id: try id(), try LinkResult(from: decoder))
@@ -118,22 +117,18 @@ extension LinkMessage: Encodable {
         case .sessionsWanted(let count):
             try line.encode("sessions_wanted", forKey: .type)
             try line.encode(count, forKey: .count)
-        case .publish(let origin):
+        case .publish(let origin, let owner):
             try line.encode("publish", forKey: .type)
             // The only field that is null rather than missing.
             try line.encode(origin, forKey: .origin)
-        case .pairStart(let guest):
+            try line.encodeIfPresent(owner, forKey: .owner)
+        case .guestViews(let allowed):
+            try line.encode("guest_views", forKey: .type)
+            try line.encode(allowed, forKey: .allowed)
+        case .pairStart:
             try line.encode("pair_start", forKey: .type)
-            switch guest {
-            case .phone(let canChange): try line.encode(canChange, forKey: .canChange)
-            case .mac: try line.encode(true, forKey: .mac)
-            }
         case .pairCancel:
             try line.encode("pair_cancel", forKey: .type)
-        case .deviceRole(let id, let canChange):
-            try line.encode("device_role", forKey: .type)
-            try line.encode(id, forKey: .id)
-            try line.encode(canChange, forKey: .canChange)
         case .deviceRemove(let id):
             try line.encode("device_remove", forKey: .type)
             try line.encode(id, forKey: .id)
@@ -172,7 +167,6 @@ extension LinkMessage: Encodable {
 extension LinkEvent: Encodable {
     private enum CodingKeys: String, CodingKey {
         case type, `protocol`, devices, code, ended, mac, count
-        case canChange = "can_change"
         case expiresAt = "expires_at"
     }
 
@@ -186,11 +180,9 @@ extension LinkEvent: Encodable {
         case .devices(let devices):
             try line.encode("devices", forKey: .type)
             try line.encode(devices, forKey: .devices)
-        case .pairing(.code(let code, let guest, let expiresAt)):
+        case .pairing(.code(let code, let expiresAt)):
             try line.encode("pairing", forKey: .type)
             try line.encode(code, forKey: .code)
-            try line.encode(guest == .phone(canChange: true), forKey: .canChange)
-            if guest == .mac { try line.encode(true, forKey: .mac) }
             try line.encode(expiresAt, forKey: .expiresAt)
         case .pairing(.ended(let end)):
             try line.encode("pairing", forKey: .type)
@@ -238,11 +230,8 @@ extension LinkEvent: Encodable {
                 if let end = try line.decodeIfPresent(LinkPairing.End.self, forKey: .ended) {
                     event = .pairing(.ended(end))
                 } else {
-                    let isForMac = try line.decodeIfPresent(Bool.self, forKey: .mac) ?? false
                     event = .pairing(.code(
-                        try line.decode(String.self, forKey: .code),
-                        for: isForMac ? .mac : .phone(canChange: try line.decode(Bool.self, forKey: .canChange)),
-                        expiresAt: try line.decode(Int.self, forKey: .expiresAt)))
+                        try line.decode(String.self, forKey: .code), expiresAt: try line.decode(Int.self, forKey: .expiresAt)))
                 }
             case "request":
                 let expiresAt = try line.decode(Int.self, forKey: .expiresAt)

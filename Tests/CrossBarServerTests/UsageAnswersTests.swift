@@ -38,7 +38,7 @@ private func used(_ answer: NSObject) -> [String] {
 
 final class UsageAnswersTests: XCTestCase {
     private func ask(_ server: TestServer, _ query: String, zone: String = "UTC") -> NSObject {
-        let got = server.get("/api/v1/usage?timezone=\(zone)&\(query)", server.pair(canChange: false))
+        let got = server.get("/api/v1/usage?timezone=\(zone)&\(query)", server.guest())
         XCTAssertEqual(got.status, 200, query)
         return got.body
     }
@@ -47,19 +47,19 @@ final class UsageAnswersTests: XCTestCase {
 
     func testAPhoneAsksForAPeriodOrADay() throws {
         let server = try TestServer()
-        XCTAssertEqual(server.get("/api/v1/usage?timezone=UTC&period=24h", "").refusal, "401 not_paired")
-        let cookie = server.pair(canChange: false)
+        XCTAssertEqual(server.get("/api/v1/usage?timezone=UTC&period=24h", "").refusal, "403 not_allowed")
+        let login = server.guest()
         for query in ["period=24h", "period=7d", "period=7d&bucket=hour", "period=30d", "day=2026-12-27", "day=1970-01-01", "day=9999-12-31"] {
-            XCTAssertEqual(server.get("/api/v1/usage?timezone=UTC&\(query)", cookie).status, 200, query)
+            XCTAssertEqual(server.get("/api/v1/usage?timezone=UTC&\(query)", login).status, 200, query)
         }
         for query in [
             "timezone=UTC", "timezone=UTC&period=7d&day=2026-12-27", "timezone=UTC&period=1d", "timezone=UTC&period=", "period=7d",
             "timezone=UTC&day=", "timezone=UTC&day=2026-02-29", "timezone=UTC&day=2026-12-27T00:00:00Z", "timezone=UTC&day=27", "day=2026-12-27",
             "timezone=UTC&period=30d&bucket=hour", "timezone=UTC&period=7d&bucket=day", "timezone=UTC&day=2026-12-27&bucket=hour"
         ] {
-            XCTAssertEqual(server.get("/api/v1/usage?\(query)", cookie).refusal, "400 bad_request", query)
+            XCTAssertEqual(server.get("/api/v1/usage?\(query)", login).refusal, "400 bad_request", query)
         }
-        XCTAssertEqual(server.write("POST", "/api/v1/usage?timezone=UTC&period=7d", cookie, "").refusal, "405 method_not_allowed")
+        XCTAssertEqual(server.write("POST", "/api/v1/usage?timezone=UTC&period=7d", login, "").refusal, "405 method_not_allowed")
     }
 
     func testThePeriodsEndWithNow() throws {
@@ -197,7 +197,7 @@ final class HistoryUsageTests: XCTestCase {
 
     private func ask(_ server: TestServer, _ account: String, _ resource: String, _ more: String = "&usage=true") -> NSObject {
         let path = "/api/v1/limits/history?timezone=UTC&account_id=\(account)&resource=\(resource)\(more)"
-        let got = server.get(path, server.pair(canChange: false))
+        let got = server.get(path, server.guest())
         XCTAssertEqual(got.status, 200)
         return got.body
     }

@@ -130,12 +130,6 @@ public struct LinkHello: Equatable, Sendable {
     }
 }
 
-/// What a new code connects.
-public enum LinkGuest: Equatable, Sendable {
-    case phone(canChange: Bool)
-    case mac
-}
-
 /// A change of an app's account on another Mac.
 public struct LinkWish: Equatable, Sendable {
     public var mac: String
@@ -215,10 +209,13 @@ public enum LinkMessage: Equatable, Sendable {
     case sessions(LinkSessions)
     /// How many of each other Mac's sessions to tell here.
     case sessionsWanted(Int)
-    case publish(origin: String?)
-    case pairStart(LinkGuest)
+    /// Where the page is, and the Tailscale login of this Mac's user.
+    case publish(origin: String?, owner: String?)
+    /// Whether other users of Tailscale may look at the page.
+    case guestViews(Bool)
+    /// A code for one more Mac.
+    case pairStart
     case pairCancel
-    case deviceRole(id: String, canChange: Bool)
     case deviceRemove(id: String)
     case started(id: String)
     case result(id: String, LinkResult)
@@ -262,20 +259,18 @@ public struct LinkReady: Codable, Equatable, Sendable {
     }
 }
 
-/// A phone or a Mac that was connected to this Mac.
+/// A Mac that was connected to this one.
 public struct LinkDevice: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String
-    public var canChange: Bool
-    /// The id of a Mac. Nil for a phone.
+    /// The id of the Mac.
     public var mac: String?
     public var createdAt: Int
     public var lastSeenAt: Int
 
-    public init(id: String, name: String, canChange: Bool, mac: String? = nil, createdAt: Int, lastSeenAt: Int) {
+    public init(id: String, name: String, mac: String? = nil, createdAt: Int, lastSeenAt: Int) {
         self.id = id
         self.name = name
-        self.canChange = canChange
         self.mac = mac
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
@@ -283,7 +278,6 @@ public struct LinkDevice: Codable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, mac
-        case canChange = "can_change"
         case createdAt = "created_at"
         case lastSeenAt = "last_seen_at"
     }
@@ -292,7 +286,7 @@ public struct LinkDevice: Codable, Equatable, Identifiable, Sendable {
 public enum LinkPairing: Equatable, Sendable {
     public enum End: String, Codable, Sendable { case used, expired, locked, cancelled }
 
-    case code(String, for: LinkGuest, expiresAt: Int)
+    case code(String, expiresAt: Int)
     case ended(End)
 }
 

@@ -7,6 +7,8 @@ import XCTest
 
 /// The whole server, over real sockets on 127.0.0.1.
 final class LocalServerTests: XCTestCase {
+    private static let owner = "me@example.com"
+
     private static let mac = TestServer.mac
     private static let id = TestServer.id
 
@@ -55,7 +57,7 @@ final class LocalServerTests: XCTestCase {
         let folder = try temporaryFolder().appendingPathComponent("Server")
         let server = try await Running.start(folder, phone: true)
         let open = try Client(server.port)
-        open.write("POST /api/v1/pair HTTP/1.1\r\n")
+        open.write("PUT /api/v1/changes/x HTTP/1.1\r\n")
         try await Task.sleep(for: .milliseconds(50))
         let port = server.port
         await server.server.stop()
@@ -178,15 +180,15 @@ final class LocalServerTests: XCTestCase {
         }
         let otherPort = server.port &+ 1
         for origin in ["", "\r\nOrigin: https://evil.example", "\r\nOrigin: http://127.0.0.1:\(otherPort)"] {
-            let answer = server.send("POST /api/v1/pair HTTP/1.1\r\nHost: $HOST\(origin)", "{}")
+            let answer = server.send("PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: $HOST\(origin)", "{}")
             XCTAssertEqual(Client.refusal(answer), "403 forbidden_origin", origin)
         }
-        let sameSite = "POST /api/v1/pair HTTP/1.1\r\nHost: $HOST\r\nOrigin: http://$HOST\r\nSec-Fetch-Site: same-site"
+        let sameSite = "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: $HOST\r\nOrigin: http://$HOST\r\nSec-Fetch-Site: same-site"
         XCTAssertEqual(Client.refusal(server.send(sameSite, "{}")), "403 forbidden_origin")
 
         // The refusal arrives although nobody reads the body, also when that comes late.
         let late = try Client(server.port)
-        late.write("POST /api/v1/pair HTTP/1.1\r\nHost: \(server.host)\r\nContent-Length: 2\r\n\r\n")
+        late.write("PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(server.host)\r\nContent-Length: 2\r\n\r\n")
         try await Task.sleep(for: .milliseconds(50))
         late.write("{}")
         XCTAssertEqual(Client.refusal(late.readToEnd()), "403 forbidden_origin")
@@ -200,13 +202,12 @@ final class LocalServerTests: XCTestCase {
         XCTAssertEqual(withoutDate(head), withoutDate(parts[0] + "\r\n\r\n"))
 
         func big(_ length: Int) -> String { "{\"code\":\"\(String(repeating: "x", count: length - 11))\"}" }
-        XCTAssertEqual(Client.refusal(server.write("POST /api/v1/pair", "", big(4096))), "410 no_code")
-        XCTAssertEqual(Client.refusal(server.write("POST /api/v1/pair", "", big(4097))), "413 too_large")
+        XCTAssertEqual(Client.refusal(server.write("PUT /api/v1/changes/x", Self.owner, big(4096))), "400 bad_request")
+        XCTAssertEqual(Client.refusal(server.write("PUT /api/v1/changes/x", Self.owner, big(4097))), "413 too_large")
 
-        let cookie = try await server.pair(canChange: false)
         let refresh = "POST /api/v1/limits/refresh?timezone=UTC"
-        XCTAssertEqual(Client.refusal(server.write(refresh, "", "")), "401 not_paired")
-        XCTAssertEqual(Client.status(server.write(refresh, cookie, "")), 202)
+        XCTAssertEqual(Client.refusal(server.write(refresh, "", "")), "403 not_allowed")
+        XCTAssertEqual(Client.status(server.write(refresh, Self.owner, "")), 202)
         let request = await server.events.next("request")
         XCTAssertEqual(request["kind"].text, "refresh")
         await server.server.stop()
@@ -236,11 +237,11 @@ final class LocalServerTests: XCTestCase {
         let server = try await Running.start(try temporaryFolder(), phone: true)
         let client = try Client(server.port)
         client.write(
-            "POST /api/v1/pair HTTP/1.1\r\nHost: \(server.host)\r\nOrigin: http://\(server.host)\r\n"
+            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(server.host)\r\nOrigin: http://\(server.host)\r\n"
                 + "Expect: 100-continue\r\nContent-Length: 13\r\n\r\n")
         XCTAssertEqual(client.readSome(), "HTTP/1.1 100 Continue\r\n\r\n")
         client.write(#"{"code":"no"}"#)
-        XCTAssertEqual(Client.refusal(client.readToEnd()), "410 no_code")
+        XCTAssertEqual(Client.refusal(client.readToEnd()), "400 bad_request")
         await server.server.stop()
     }
 
@@ -250,9 +251,9 @@ final class LocalServerTests: XCTestCase {
         for broken in [
             "nonsense\r\n\r\n",
             "GET / HTTP/9.9\r\nHost: \(host)\r\n\r\n",
-            "POST /api/v1/pair HTTP/1.1\r\nHost: \(host)\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}",
-            "POST /api/v1/pair HTTP/1.1\r\nHost: \(host)\r\nContent-Length: -1\r\n\r\n",
-            "POST /api/v1/pair HTTP/1.1\r\nHost: \(host)\r\nOrigin: http://\(host)\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(host)\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}",
+            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(host)\r\nContent-Length: -1\r\n\r\n",
+            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(host)\r\nOrigin: http://\(host)\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
             "GET / HTTP/1.1\r\nHost: \(host)\r\nCookie: \(String(repeating: "a", count: 100_000))\r\n\r\n",
             "GET / HTTP/1.1\r\nHost: \(host)\r\n" + String(repeating: "X-More: 1\r\n", count: 200) + "\r\n"
         ] {
@@ -265,7 +266,7 @@ final class LocalServerTests: XCTestCase {
         let twice = server.send("GET / HTTP/1.1\r\nHost: $HOST\r\nHost: $HOST")
         XCTAssertEqual(Client.refusal(twice), "403 forbidden_host")
         // Clients that leave early leave nothing behind.
-        let cutOff = "POST /api/v1/pair HTTP/1.1\r\nHost: \(host)\r\nContent-Length: 9\r\n\r\n{"
+        let cutOff = "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(host)\r\nContent-Length: 9\r\n\r\n{"
         for start in ["", "GET / HT", cutOff, "GET / HTTP/1.1\r\n\r\n"] {
             for _ in 0..<20 {
                 let client = try Client(server.port)
@@ -292,7 +293,7 @@ final class LocalServerTests: XCTestCase {
         let start = ContinuousClock.now
         let slowBody = try Client(server.port)
         slowBody.write(
-            "POST /api/v1/pair HTTP/1.1\r\nHost: \(server.host)\r\nOrigin: http://\(server.host)\r\nContent-Length: 9\r\n\r\n{")
+            "PUT /api/v1/changes/x HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nHost: \(server.host)\r\nOrigin: http://\(server.host)\r\nContent-Length: 9\r\n\r\n{")
         let slowHeads = try (0..<31).map { _ in try Client(server.port) }
         slowHeads[0].write("GET / HTTP/1.1\r\n")
         // All places are taken now.
@@ -318,12 +319,12 @@ final class LocalServerTests: XCTestCase {
         let start = ContinuousClock.now
         // Announced, but it never comes.
         let silent = try Client(server.port)
-        silent.write("POST /api/v1/pair HTTP/1.1\r\nHost: evil.example\r\nContent-Length: 100\r\n\r\n")
+        silent.write("PUT /api/v1/changes/x HTTP/1.1\r\nHost: evil.example\r\nContent-Length: 100\r\n\r\n")
         XCTAssertEqual(Client.refusal(silent.readToEnd()), "403 forbidden_host")
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
         // More than is read of it.
         let large = try Client(server.port)
-        large.write("POST /api/v1/pair HTTP/1.1\r\nHost: evil.example\r\nContent-Length: 1000000\r\n\r\n")
+        large.write("PUT /api/v1/changes/x HTTP/1.1\r\nHost: evil.example\r\nContent-Length: 1000000\r\n\r\n")
         large.write(String(repeating: "x", count: 70_000))
         XCTAssertEqual(Client.refusal(large.readToEnd()), "403 forbidden_host")
         await server.server.stop()
@@ -331,10 +332,9 @@ final class LocalServerTests: XCTestCase {
 
     // MARK: With phones and Macs
 
-    func testAChangeFromThePhoneToTheAppAndBack() async throws {
+    func testAChangeFromThePageToTheAppAndBack() async throws {
         let temp = try temporaryFolder()
         let server = try await Running.start(temp, phone: true)
-        let cookie = try await server.pair(canChange: true)
         try server.tell(
             """
             {"type":"limits","accounts":[
@@ -351,7 +351,7 @@ final class LocalServerTests: XCTestCase {
         // The messages before are handled first, but on a busy Mac perhaps after this request.
         var sent = ""
         for _ in 0..<100 {
-            sent = server.write("PUT \(path)", cookie, wish)
+            sent = server.write("PUT \(path)", Self.owner, wish)
             if Client.status(sent) != 503 { break }
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -363,34 +363,29 @@ final class LocalServerTests: XCTestCase {
         try server.tell(#"{"type":"result","id":"\#(Self.id)","status":"failed","message":"Secret message."}"#)
         var change = NSObject()
         for _ in 0..<100 {
-            change = Client.body(server.get(path, cookie))
+            change = Client.body(server.get(path, Self.owner))
             if change["state"].text == "failed" { break }
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(change["message"].text, "Secret message.")
 
-        try server.tell(#"{"type":"pair_start","can_change":false}"#)
-        let pairing = await server.events.next("pairing")
-        XCTAssertEqual(Client.refusal(server.write("POST /api/v1/pair", "", #"{"code":"Secret code"}"#)), "403 wrong_code")
         try server.tell(#"{"type":"device_remove","id":"none"}"#)
         _ = await server.events.next("devices")
         let port = String(server.port)
         await server.server.stop()
 
         let log = server.log.text
-        for expected in ["version \(Running.hello(phone: true).appVersion)", "listening", "paired phone", "wrong code, try 1", "Failed"] {
+        for expected in ["version \(Running.hello(phone: true).appVersion)", "listening", "Failed"] {
             XCTAssertTrue(log.contains(expected), "\(expected) is missing in: \(log)")
         }
-        let token = String(cookie.split(separator: "=").last ?? "")
-        for secret in ["Secret", "0123456789abcdef", "Test Mac", pairing["code"].text, token, port, "127.0.0.1", temp.path] {
+        for secret in ["Secret", "0123456789abcdef", "Test Mac", Self.owner, port, "127.0.0.1", temp.path] {
             XCTAssertFalse(log.contains(secret), "the log has \(secret): \(log)")
         }
     }
 
-    func testPhonesAndHistoryOutliveARestart() async throws {
+    func testHistoryOutlivesARestart() async throws {
         let folder = try temporaryFolder()
         var server = try await Running.start(folder, phone: true)
-        let cookie = try await server.pair(canChange: false)
         try server.tell(
             """
             {"type":"limits","accounts":[
@@ -398,7 +393,7 @@ final class LocalServerTests: XCTestCase {
               "resources":{"weekly":{"kind":"consumption","unit":"percent","used":31,"limit":100}}}]}
             """)
         try server.tell(#"{"type":"pair_cancel"}"#)
-        try server.tell(#"{"type":"device_role","id":"none","can_change":true}"#)
+        try server.tell(#"{"type":"device_remove","id":"none"}"#)
         _ = await server.events.next("devices")
         await server.server.stop()
         for name in ["crossbar.db", "lock"] {
@@ -413,7 +408,7 @@ final class LocalServerTests: XCTestCase {
         await server.server.stop()
 
         server = try await Running.start(folder, phone: true)
-        let limits = server.get("/api/v1/limits?timezone=UTC", cookie)
+        let limits = server.get("/api/v1/limits?timezone=UTC", Self.owner)
         XCTAssertEqual(Client.status(limits), 200)
         XCTAssertEqual(Client.body(limits), json(#"{"refreshing":false,"accounts":[]}"#))
         await server.server.stop()
@@ -657,6 +652,9 @@ private struct Running {
 
     var host: String { "127.0.0.1:\(port)" }
 
+    /// The Tailscale login of the Mac's user.
+    static let owner = "me@example.com"
+
     static var timing: ServerTiming {
         var timing = ServerTiming()
         timing.headersWithin = .seconds(1)
@@ -687,7 +685,18 @@ private struct Running {
         running.port = (ready["port"] as? Int) ?? 0
         XCTAssertEqual(running.port != 0, phone || macs)
         _ = await running.events.next("devices")
+        if phone { try await running.signIn() }
         return running
+    }
+
+    /// Tells the server who the Mac's user is, and waits until it has taken that up.
+    private func signIn() async throws {
+        try tell(#"{"type":"publish","origin":null,"owner":"\#(Self.owner)"}"#)
+        for _ in 0..<100 {
+            if Client.status(get("/api/v1/apps", Self.owner)) == 200 { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("nobody is let in")
     }
 
     func tell(_ message: String) throws {
@@ -710,24 +719,15 @@ private struct Running {
     func send(_ head: String, _ body: String = "") -> String { Self.send(port, head, body) }
     func asMac(_ line: String, _ token: String, _ body: String) -> String { Self.asMac(port, line, token, body) }
 
-    func get(_ path: String, _ cookie: String = "") -> String { send("GET \(path) HTTP/1.1\r\nHost: $HOST\r\nCookie: \(cookie)") }
-
-    func write(_ line: String, _ cookie: String, _ body: String) -> String {
-        send("\(line) HTTP/1.1\r\nHost: $HOST\r\nOrigin: http://$HOST\r\nCookie: \(cookie)", body)
+    func get(_ path: String, _ login: String = "") -> String {
+        send("GET \(path) HTTP/1.1\r\nHost: $HOST\(Self.from(login))")
     }
 
-    /// Pairs a phone and returns its cookie.
-    func pair(canChange: Bool) async throws -> String {
-        try tell(#"{"type":"pair_start","can_change":\#(canChange)}"#)
-        let code = await events.next("pairing")
-        let answer = write("POST /api/v1/pair", "", #"{"code":"\#(code["code"].text)"}"#)
-        XCTAssertEqual(Client.status(answer), 200, answer)
-        let used = await events.next("pairing")
-        XCTAssertEqual(used["ended"].text, "used")
-        _ = await events.next("devices")
-        let cookie = answer.components(separatedBy: "set-cookie: ").dropFirst().first ?? ""
-        return String(cookie.prefix { $0 != ";" })
+    func write(_ line: String, _ login: String, _ body: String) -> String {
+        send("\(line) HTTP/1.1\r\nHost: $HOST\r\nOrigin: http://$HOST\(Self.from(login))", body)
     }
+
+    private static func from(_ login: String) -> String { login.isEmpty ? "" : "\r\nTailscale-User-Login: \(login)" }
 
     /// Connects a second Mac and returns its token and id. The events after `pairing` are left.
     func connectMac() async throws -> (token: String, id: String) {

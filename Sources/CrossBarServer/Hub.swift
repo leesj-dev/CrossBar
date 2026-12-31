@@ -220,7 +220,7 @@ extension ServerState {
         expireCode(now: now)
         // The app shows the code before, which ends now.
         cancelCode()
-        let code = codes.start(.mac, now: now)
+        let code = codes.start(now: now)
         return try .json(200, MacAPI.Invitation(code: code.text, expires_at: code.expiresAt))
     }
 

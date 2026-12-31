@@ -65,10 +65,8 @@ private struct Guest {
 
 private func code(_ server: TestServer) -> String {
     _ = server.sent()
-    server.tell(#"{"type":"pair_start","mac":true}"#)
+    server.tell(#"{"type":"pair_start"}"#)
     let sent = server.sent()
-    XCTAssertEqual(sent[0]["mac"], object(true))
-    XCTAssertEqual(sent[0]["can_change"], object(false))
     return sent[0]["code"].text
 }
 
@@ -117,18 +115,15 @@ private func connectDirectly(_ server: TestServer, _ token: String) throws {
 }
 
 final class MacsTests: XCTestCase {
-    func testACodeForAMacConnectsOnlyAMac() throws {
+    func testACodeConnectsAMac() throws {
         let server = try TestServer()
         let forMac = code(server)
-        XCTAssertEqual(server.enter(forMac).refusal, "403 wrong_code", "a phone")
         let guest = try Guest.connect(server, mini, "Mac mini")
+        XCTAssertEqual(pair(server, forMac, book, "MacBook").refusal, "410 no_code", "it works once")
         let sent = server.sent()
         XCTAssertEqual(sent[0], object(["type": "pairing", "ended": "used"]))
         XCTAssertEqual(sent[1]["devices"][0]["mac"].text, mini)
         XCTAssertFalse(sent.description.contains(guest.token))
-
-        let forPhone = server.code(canChange: true)
-        XCTAssertEqual(pair(server, forPhone, book, "MacBook").refusal, "403 wrong_code")
 
         let own = code(server)
         XCTAssertEqual(pair(server, own, mac.uppercased(), "Same").refusal, "409 same_mac")
@@ -141,19 +136,15 @@ final class MacsTests: XCTestCase {
         XCTAssertEqual(pair(server, own, book, "MacBook").status, 200, "none of these used the code up")
     }
 
-    func testAPhoneAndAMacCannotUseEachOthersToken() throws {
+    func testABrowserAndAMacCannotPassForEachOther() throws {
         let server = try TestServer()
         let guest = try miniMac(server)
-        let cookie = server.pair(canChange: true)
-        let parts = cookie.split(separator: "=")
-        let asCookie = cookie.replacingOccurrences(of: String(parts[1]), with: guest.token)
-        XCTAssertEqual(server.get("/api/v1/apps", asCookie).refusal, "401 not_paired")
-        let phone = Guest(id: mini, token: String(parts[1]))
+        let asBrowser = [("host", TestServer.remote), ("authorization", "Bearer \(guest.token)")]
+        XCTAssertEqual(server.send("GET", "/api/v1/apps", asBrowser).refusal, "403 not_allowed")
         for (method, path) in [("GET", "/updates"), ("PUT", "/state"), ("GET", "/usage"), ("PUT", "/usage"), ("DELETE", "")] {
-            XCTAssertEqual(phone.send(server, method, path, "{}").refusal, "401 not_paired", path)
+            let asOwner = [("host", TestServer.remote), ("tailscale-user-login", TestServer.owner)]
+            XCTAssertEqual(server.send(method, "/api/v1/mac\(path)", asOwner, "{}").refusal, "401 not_paired", path)
         }
-        let got = server.send("GET", "/api/v1/mac/updates", [("host", TestServer.remote)])
-        XCTAssertEqual(got.refusal, "401 not_paired")
     }
 
     func testBrowsersAndUnknownHostsGetNothing() throws {
@@ -245,27 +236,19 @@ final class MacsTests: XCTestCase {
     }
 
     func testEachSideCanBeOff() throws {
-        // A phone that was connected, to be known to servers that can't connect one.
-        let both = try TestServer()
-        let cookie = both.pair(canChange: true)
-        let phoneToken = String(cookie.split(separator: "=")[1])
-        let phone = try XCTUnwrap(both.state.database.device(tokenHash: Secret.hash(phoneToken)))
         let guest = Guest(id: mini, token: "a-token")
 
         let noMacs = try TestServer(macs: false)
         try connectDirectly(noMacs, guest.token)
-        try noMacs.state.database.add(phone, tokenHash: Secret.hash(phoneToken))
         XCTAssertEqual(guest.updates(noMacs).refusal, "403 macs_off")
-        XCTAssertEqual(noMacs.get("/api/v1/apps", cookie).status, 200)
+        XCTAssertEqual(noMacs.get("/api/v1/apps", TestServer.owner).status, 200)
 
-        let noPhones = try TestServer(phones: false)
-        try connectDirectly(noPhones, guest.token)
-        try noPhones.state.database.add(phone, tokenHash: Secret.hash(phoneToken))
-        XCTAssertEqual(guest.updates(noPhones).status, 200)
+        let noPage = try TestServer(phones: false)
+        try connectDirectly(noPage, guest.token)
+        XCTAssertEqual(guest.updates(noPage).status, 200)
         for path in ["/", "/api/v1/apps"] {
-            XCTAssertEqual(noPhones.get(path, cookie).status, 404)
+            XCTAssertEqual(noPage.get(path, TestServer.owner).status, 404)
         }
-        XCTAssertEqual(noPhones.enter("x").status, 404)
     }
 
     func testSessionDemandIsWhatTheMacsThatAreOnWant() throws {
@@ -310,8 +293,8 @@ final class MacsTests: XCTestCase {
         let told = lastMacs(server)
         XCTAssertEqual(count(told["macs"]), 2)
         XCTAssertEqual(told["macs"][0]["id"].text, mini)
-        let cookie = server.pair(canChange: false)
-        let phone = server.get("/api/v1/apps", cookie).body
+        let login = server.guest()
+        let phone = server.get("/api/v1/apps", login).body
         XCTAssertEqual(phone["macs"][0]["id"].text, mac)
         XCTAssertEqual(phone["macs"][1]["name"].text, "Mac mini")
         XCTAssertEqual(phone["macs"][1]["apps"][0]["accounts"][0]["name"].text, "Team")
@@ -342,16 +325,16 @@ final class MacsTests: XCTestCase {
     func testAMacThatStopsAskingIsOff() throws {
         let server = try TestServer()
         let guest = try miniMac(server)
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         server.now += 39
-        XCTAssertEqual(server.wish(changeID, cookie, "codex", team).status, 202, "this Mac")
+        XCTAssertEqual(server.wish(changeID, login, "codex", team).status, 202, "this Mac")
         let id = changeID.replacingOccurrences(of: "4a", with: "5a")
         func wish() -> TestServer.Got {
-            server.write("PUT", "/api/v1/changes/\(id)", cookie, encoded(["mac": mini, "app": "codex", "account_id": team]))
+            server.write("PUT", "/api/v1/changes/\(id)", login, encoded(["mac": mini, "app": "codex", "account_id": team]))
         }
         server.now += 1
         XCTAssertEqual(wish().refusal, "409 offline")
-        let phone = server.get("/api/v1/apps", cookie).body
+        let phone = server.get("/api/v1/apps", login).body
         XCTAssertEqual(phone["macs"][1]["online"], object(false))
         XCTAssertTrue(phone["macs"][1]["last_seen_at"] is String)
         XCTAssertEqual(phone["macs"][1]["apps"][0]["app"].text, "codex", "as it was")
@@ -366,11 +349,11 @@ final class MacsTests: XCTestCase {
         let server = try TestServer()
         let guest = try miniMac(server)
         let other = try Guest.connect(server, book, "MacBook")
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         _ = server.sent()
         let body = encoded(["mac": mini, "app": "codex", "account_id": team, "confirmed_sessions": 2] as [String: Any])
         let path = "/api/v1/changes/\(changeID)"
-        XCTAssertEqual(server.write("PUT", path, cookie, body).status, 202)
+        XCTAssertEqual(server.write("PUT", path, login, body).status, 202)
         let sent = server.sent()
         XCTAssertTrue(sent.allSatisfy { $0["type"].text != "request" }, "this Mac has nothing to do: \(sent)")
         XCTAssertEqual(
@@ -381,7 +364,7 @@ final class MacsTests: XCTestCase {
         XCTAssertEqual(other.progress(server, changeID, start).refusal, "409 too_late", "it isn't its own")
         XCTAssertEqual(guest.progress(server, changeID, start).status, 200)
         XCTAssertEqual(guest.progress(server, changeID, start).refusal, "409 too_late", "once")
-        func state() -> String { server.get(path, cookie).body["state"].text }
+        func state() -> String { server.get(path, login).body["state"].text }
         XCTAssertEqual(state(), "running")
         let done = ["status": "done"]
         other.progress(server, changeID, done)
@@ -429,8 +412,8 @@ final class MacsTests: XCTestCase {
         server.tell(#"{"type":"started","id":"\#(changeID)"}"#)
         server.tell(#"{"type":"result","id":"\#(changeID)","status":"failed","message":"No."}"#)
         XCTAssertEqual(guest.updates(server).body["changes"][0]["message"].text, "No.")
-        let cookie = server.pair(canChange: true)
-        let got = server.wish(changeID, cookie, "claudeApp", personal)
+        let login = TestServer.owner
+        let got = server.wish(changeID, login, "claudeApp", personal)
         XCTAssertEqual(got.refusal, "409 id_reused", "a phone's is another")
 
         // From this Mac's own panel.
@@ -451,9 +434,9 @@ final class MacsTests: XCTestCase {
     func testTheLastReadingOfAnAccountCounts() throws {
         let server = try TestServer()
         let guest = try miniMac(server)
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         func limits() -> [[NSObject]] {
-            let accounts = server.get("/api/v1/limits?timezone=UTC", cookie).body["accounts"] as? [NSObject] ?? []
+            let accounts = server.get("/api/v1/limits?timezone=UTC", login).body["accounts"] as? [NSObject] ?? []
             return accounts.map { [$0["account_label"], $0["resources"]["weekly"]["used"]] }
         }
         let first = limits()
@@ -544,8 +527,8 @@ final class MacsTests: XCTestCase {
         guest.report(server, ["accounts": [account(team, "Team", 2, now)]])
         XCTAssertEqual(server.state.readers(now: now + 40), [mac], "it is off")
 
-        let cookie = server.pair(canChange: true)
-        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh?\(TestServer.seoul)", cookie, "").status, 202)
+        let login = TestServer.owner
+        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh?\(TestServer.seoul)", login, "").status, 202)
         let requests = guest.updates(server).body["requests"]
         XCTAssertEqual(requests[0]["kind"].text, "refresh")
         let id = requests[0]["id"].text

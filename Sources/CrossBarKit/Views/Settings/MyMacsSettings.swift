@@ -239,8 +239,7 @@ struct MyMacsSettings: View {
     }
 
     private var endedText: String? {
-        guard link.endedGuest == .mac else { return nil }
-        return switch link.ended {
+        switch link.ended {
         case .expired: "The link expired."
         case .locked: "A wrong code was entered too many times. Create a new link."
         case .used, .cancelled, nil: nil
@@ -248,13 +247,13 @@ struct MyMacsSettings: View {
     }
 
     private var connectedText: String? {
-        guard link.endedGuest == .mac, link.ended == .used else { return nil }
+        guard link.ended == .used else { return nil }
         return link.connectedMacs.max { $0.createdAt < $1.createdAt }?.name
     }
 }
 
 /// The link that connects one Mac.
-private struct InvitationRows: View {
+struct InvitationRows: View {
     let invitation: LinkStore.MacInvitation
 
     @Environment(\.concealsAccountNames) private var concealsNames
@@ -273,8 +272,13 @@ private struct InvitationRows: View {
             }
             Text("On the other Mac, click Add Mac and paste this link.")
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(PairingCodeView.remaining(until: invitation.expiresAt, now: context.date)).monospacedDigit()
+                Text(Self.remaining(until: invitation.expiresAt, now: context.date)).monospacedDigit()
             }
         }
+    }
+
+    static func remaining(until end: Date, now: Date) -> String {
+        let seconds = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
+        return "Expires in \(seconds / 60):\(String(format: "%02d", seconds % 60))"
     }
 }

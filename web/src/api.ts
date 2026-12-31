@@ -219,7 +219,6 @@ function query(values: object): string {
 }
 
 export const api = {
-  pair: (code: string) => request<{ can_change: boolean }>("POST", "pair", { code }),
   limits: (timezone: string) => request<Limits>("GET", `limits?${query({ timezone })}`),
   refresh: (timezone: string) => request<Limits>("POST", `limits/refresh?${query({ timezone })}`),
   history: (values: HistoryQuery) =>

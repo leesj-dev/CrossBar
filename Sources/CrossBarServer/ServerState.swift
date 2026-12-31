@@ -22,6 +22,10 @@ final class ServerState {
     let page: PageFiles
     /// The host of the address that Tailscale publishes, and its port unless that is 443.
     var published: String?
+    /// The Tailscale login of this Mac's user, lowercase.
+    var owner: String?
+    /// Whether other users of Tailscale may look at the page.
+    var guestsMayView = false
     var report = ReportedMac()
     /// When the last `limits` arrived.
     var updatedAt: Int?
@@ -59,6 +63,8 @@ final class ServerState {
     /// Once, before anything else.
     func greet(_ hello: LinkHello, now: Int) throws {
         events.append(.ready(LinkReady(version: hello.appVersion, port: port, historySince: try database.historySince())))
+        // Earlier versions paired browsers, which go by their Tailscale login now.
+        try database.removePairedBrowsers()
         try findMoved(forwards: hello.forwards, now: now)
         try sendDevices()
         try knowMacs()
@@ -107,18 +113,18 @@ final class ServerState {
             try database.store(.sessions, StoredShared(sessions), mac: macID)
         case .sessionsWanted(let count):
             report.sessionsWanted = count
-        case .publish(let origin):
+        case .publish(let origin, let owner):
             published = origin.flatMap(Self.publishedHost)
+            self.owner = owner?.lowercased()
             log("the phone page is \(published == nil ? "not published" : "published")")
-        case .pairStart(let guest):
-            let code = codes.start(guest, now: now)
-            events.append(.pairing(.code(code.text, for: guest, expiresAt: code.expiresAt)))
+        case .guestViews(let allowed):
+            guestsMayView = allowed
+        case .pairStart:
+            let code = codes.start(now: now)
+            events.append(.pairing(.code(code.text, expiresAt: code.expiresAt)))
         case .pairCancel:
             expireCode(now: now)
             cancelCode()
-        case .deviceRole(let id, let canChange):
-            try database.setRole(id, canChange: canChange)
-            try sendDevices()
         case .deviceRemove(let id):
             try remove(id)
         case .change(let id, let wish):
@@ -137,7 +143,7 @@ final class ServerState {
         }
     }
 
-    /// Disconnects a phone or a Mac for good.
+    /// Disconnects a Mac for good.
     func remove(_ id: String) throws {
         if try database.removeDevice(id) {
             if let mac = others.first(where: { $0.value.device == id })?.key { departed.insert(mac) }

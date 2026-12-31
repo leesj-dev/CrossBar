@@ -19,7 +19,7 @@ Sources/CrossBarUsage/     Reads the engine's report and turns it into costs, mo
 Sources/CrossBarSessions/  Claude desktop session list sync and the session catalog
 Sources/CrossBarSeats/     Which account each app on this Mac is signed in to, and changing it
 Sources/CrossBarLink/      Runs the server in the app, talks to it or to another Mac's, and publishes it with Tailscale
-Sources/CrossBarServer/    The server: the limit history, the phone's API and the API of other Macs (SwiftNIO, SQLite)
+Sources/CrossBarServer/    The server: the limit history, the page's API and the API of other Macs (SwiftNIO, SQLite)
 Sources/CrossBarMessages/  What the app, the server and the servers of other Macs say to each other
 Sources/CrossBarLinkLines/ JSON lines for crossbar-server and tests
 Sources/CrossBarSystem/    File, process and encoding helpers
@@ -112,10 +112,11 @@ To run just the Swift tests, use `script/test_quiet.sh`, or `script/test_quiet.s
 `LocalServer` in `CrossBarServer` keeps the history of the limits and answers the phone. It is an actor in the app's own process with a thread of its own. It reads no sign-in and calls no provider, and `CrossBarServer` never depends on `CrossBarSeats`: the app sends it what to show and carries out what a phone asks for. It runs only while **Record Limit History** is on in **Settings → Advanced** or **Web Dashboard** in **Settings → Devices**, or while this Mac is the hub, or was it until some Macs that were off have followed; all are off by default.
 
 - The app and the server exchange the values in `CrossBarMessages`. They are JSON only between Macs, and between a test program and `crossbar-server`, which reads and writes one object per line using `CrossBarLinkLines`.
+- The page has no sign-in of its own. `tailscale serve` adds `Tailscale-User-Login` and replaces one the client sent, and the server lets in the login the app published as the owner, and others to look when `guest_views` allows it. A request without the header, as from a tagged device, gets nothing but the page's files. Programs on the Mac reach the port directly and can send any header. The server can't check who is on the other end: macOS 27 shows an app only its own user's sockets, so Tailscale's (run by root) look like another user's. Pairing codes are only for connecting Macs.
 - Requests come from other devices, and a trap in the server would end the whole app. Arithmetic on numbers from outside therefore reports its overflow or stays within bounds, and nothing from outside is force-unwrapped or used as an index unchecked.
 - `LinkServer` starts and stops the server, and tries again after longer and longer waits when it can't start. A newer database, unreadable data and missing page files are final.
 - `LinkBridge` turns the stores into messages. It collects changes for 200 ms and sends whole states, and everything again once a server is ready. Never send it `SeatStore.addresses`, or a text that still has an address in it.
-- A phone's change goes through `SeatStore.changeForPhone`. It never quits an app, or ends more sessions, than the phone has confirmed.
+- A page's change goes through `SeatStore.changeForPhone`. It never quits an app, or ends more sessions, than the phone has confirmed.
 - The server listens on `127.0.0.1` only. `PhonePublisher` runs `tailscale serve` in the foreground on a free port from 8443 to 8452, so the address disappears with the app, and never touches another service's entry. A shell holds the command, and it is ended only by closing the shell's input.
 - Another Mac's app connects to the server of the hub (`MainMac` in the code), which never connects to it. `MainMacLink` takes the same messages as `LinkServer`, so `LinkBridge` doesn't know which one it feeds. It reports with `PUT /api/v1/mac/state` and waits for news with `GET /api/v1/mac/updates`, which answers as soon as something is new, or after 25 seconds. A Mac that hasn't asked for 40 seconds counts as off.
 - Usage travels in parts (`UsagePart`): what one session used with one model in a quarter of an hour, with no title, path or text. Each app sends the UTC days that changed, the server keeps them by Mac and day and passes them on unread, and `UsageReport.adding` adds them up in each app. Of a part that several Macs have, the one with the most tokens counts. A connected Mac keeps the others' usage in `OtherMacsUsage.json`, for when it can't reach the hub.
@@ -125,7 +126,7 @@ To run just the Swift tests, use `script/test_quiet.sh`, or `script/test_quiet.s
 - `ServerFolders.live()` and `Tailscale.live()` stop a test that calls them. `AppContainer` gets a `LinkStore` that does nothing unless it is given another; tests use `FakeServers`.
 - The development build has its own history, in `~/Library/Application Support/io.github.leesj-dev.crossbar.dev/Server/`.
 
-To work on the page, `(cd web && npm run dev:mock)` serves it with invented answers. `python3 -I script/fake_app.py` plays the app for `crossbar-server` (build it with `swift build --product crossbar-server`) and prints a local address and a code. With `--second-mac` an invented Mac mini is connected as well, and Return turns it off and on.
+To work on the page, `(cd web && npm run dev:mock)` serves it with invented answers. `python3 -I script/fake_app.py` plays the app for `crossbar-server` (build it with `swift build --product crossbar-server`) and prints the command that points `npm run dev` at it. With `--second-mac` an invented Mac mini is connected as well, and Return turns it off and on.
 
 `THIRD_PARTY_NOTICES.md` lists the Rust code linked into `crossbar-engine`, with the license texts, and the app carries the file in `Contents/Resources`. Update it when `engine/Cargo.lock` or the toolchain changes. This lists what is linked for one target (run it for `x86_64-apple-darwin` too):
 

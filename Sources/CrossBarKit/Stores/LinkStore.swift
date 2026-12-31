@@ -17,14 +17,14 @@ final class LinkStore {
     private static let unfinishedTakeoverKey = "crossbar.link.unfinishedTakeover"
     nonisolated static let macsKey = "crossbar.link.macs"
     nonisolated static let portKey = "crossbar.link.servePort"
+    nonisolated static let guestsKey = "crossbar.link.guests"
     nonisolated static let forwardsKey = "crossbar.link.forwards"
     nonisolated static let nameKey = "crossbar.link.macName"
     nonisolated static let namedAtKey = "crossbar.link.macNamedAt"
 
-    /// A code that a phone or a Mac can be connected with now.
+    /// A code that one more Mac can be connected with now.
     struct PairingCode: Equatable {
         let code: String
-        let guest: LinkGuest
         let expiresAt: Date
     }
 
@@ -47,11 +47,19 @@ final class LinkStore {
         didSet {
             guard servesPhone != oldValue else { return }
             defaults.set(servesPhone, forKey: Self.phoneKey)
-            isAddingPhone = false
             if !isAdopting {
                 if takeover.phone != nil { takeover.phone = servesPhone }
                 apply()
             }
+        }
+    }
+
+    /// Whether other users of Tailscale may look at the web dashboard.
+    var guestsMayView: Bool {
+        didSet {
+            guard guestsMayView != oldValue else { return }
+            defaults.set(guestsMayView, forKey: Self.guestsKey)
+            server?.send(.guestViews(guestsMayView))
         }
     }
 
@@ -67,7 +75,7 @@ final class LinkStore {
             guard servesMacs != (oldValue != .off) else { return }
             defaults.set(servesMacs, forKey: Self.macsKey)
             guard !isAdopting else { return }
-            cancelCode(for: .mac)
+            cancelAnyCode()
             if servesMacs { forwards = false }
             apply()
         }
@@ -85,15 +93,10 @@ final class LinkStore {
     private(set) var historySince: Date?
     private(set) var devices: [LinkDevice] = []
     private(set) var address = PhoneAddress.connecting
-    /// Kept here rather than in the view, because the panel closes while the user types it on the phone.
+    /// Kept here rather than in the view, because the panel closes while the user copies the link.
     private(set) var code: PairingCode?
     /// Why there is no code any more, until the user has seen it.
     private(set) var ended: LinkPairing.End?
-    private(set) var endedGuest: LinkGuest?
-    /// Whether Settings shows what Add Phone opens.
-    var isAddingPhone = false {
-        didSet { if isAddingPhone, !oldValue { ended = nil } }
-    }
 
     /// The Macs beside this one, as they last reported.
     private(set) var otherMacs: [LinkMac] = []
@@ -183,19 +186,23 @@ final class LinkStore {
     @ObservationIgnored private var macID: UUID?
     @ObservationIgnored private var publishedPort: Int?
     @ObservationIgnored private var publishedOrigin: String?
+    @ObservationIgnored private var publishedOwner: String?
     @ObservationIgnored var waitingToFollow: MainMac?
     @ObservationIgnored private var readingMainMac: Task<Void, Never>?
     private(set) var readingID: String?
     /// Whether the Keychain refused the token the last time.
     private(set) var cannotReadMainMac = false
+    /// Whether other people have an account on this Mac.
+    let isMacShared: Bool
     @ObservationIgnored private var wakes: Task<Void, Never>?
 
     init(
         defaults: UserDefaults, server: LinkServer? = nil, publisher: PhonePublisher? = nil, dataFolder: URL? = nil,
         tailscaleApp: @escaping () -> URL? = { nil }, storage: MainMacStorage? = nil, otherMacsFile: OtherMacsFile? = nil,
         transport: (any MacTransport)? = nil,
-        changeEnds: Duration = .seconds(MacTiming.changeAnswer), computerName: String = MacName.current
+        changeEnds: Duration = .seconds(MacTiming.changeAnswer), computerName: String = MacName.current, isMacShared: Bool = false
     ) {
+        self.isMacShared = isMacShared
         self.defaults = defaults
         self.server = server
         self.publisher = publisher
@@ -208,6 +215,7 @@ final class LinkStore {
         self.computerName = computerName
         recordsHistory = defaults.bool(forKey: Self.historyKey)
         servesPhone = defaults.bool(forKey: Self.phoneKey)
+        guestsMayView = defaults.bool(forKey: Self.guestsKey)
         hub = defaults.bool(forKey: Self.macsKey) ? .serving : .off
         forwards = defaults.bool(forKey: Self.forwardsKey)
         chosenName = defaults.string(forKey: Self.nameKey).map { LinkOwnName(name: $0, namedAt: defaults.integer(forKey: Self.namedAtKey)) }
@@ -231,7 +239,7 @@ final class LinkStore {
             publisher: PhonePublisher(tailscale: .live(apps: apps)) { AppLog.notice(.link, $0) },
             dataFolder: folders.dataFolder, tailscaleApp: { apps().first }, storage: .keychain(defaults),
             otherMacsFile: OtherMacsFile(url: folders.dataFolder.deletingLastPathComponent().appendingPathComponent("OtherMacsUsage.json")),
-            transport: MacURLSession())
+            transport: MacURLSession(), isMacShared: OtherUsers.exist())
     }
 
     // MARK: Running
@@ -330,13 +338,14 @@ final class LinkStore {
         guard ready.port != publishedPort else { return }
         publishedPort = ready.port
         // A new server knows no address yet.
-        publishedOrigin = nil
+        (publishedOrigin, publishedOwner) = (nil, nil)
         if let port = ready.port { publisher?.publish(port: port) }
     }
 
     func receive(_ event: LinkEvent) {
         switch event {
         case .ready:
+            server?.send(.guestViews(guestsMayView))
             if takeover.keepsCopy { takeover.ready = true }
             if mainMac == nil { wantSessions(LinkSession.first) }
             // The server may have been greeted with an earlier name.
@@ -347,9 +356,9 @@ final class LinkStore {
             // A Mac that is removed learns it from the server, which therefore runs until CrossBar is opened again.
             if takeover.phase == .idle, connectedMacs.isEmpty, forwards || (wasHubBefore && !isAddingMac) { stopServingMacs() }
             wasHubBefore = false
-        case .pairing(.code(let text, let guest, let expiresAt)):
+        case .pairing(.code(let text, let expiresAt)):
             ended = nil
-            code = PairingCode(code: text, guest: guest, expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt)))
+            code = PairingCode(code: text, expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt)))
         case .pairing(.ended(let end)):
             codeEnded(end)
         case .request(let request):
@@ -397,12 +406,10 @@ final class LinkStore {
 
     private func codeEnded(_ end: LinkPairing.End) {
         // Another Mac showed that code.
-        guard let guest = code?.guest else { return }
-        endedGuest = guest
+        guard code != nil else { return }
         code = nil
         ended = end == .cancelled ? nil : end
-        if end == .used { isAddingPhone = false }
-        if guest == .mac, end != .cancelled {
+        if end != .cancelled {
             isAddingMac = false
             if hub == .inviting { servesMacs = end == .used }
         }
@@ -415,9 +422,10 @@ final class LinkStore {
         address = publisher.address
         var origin: String?
         if case .working(let url) = address { origin = url }
-        guard origin != publishedOrigin else { return }
-        publishedOrigin = origin
-        server?.send(.publish(origin: origin))
+        let owner = origin == nil ? nil : publisher.owner
+        guard origin != publishedOrigin || owner != publishedOwner else { return }
+        (publishedOrigin, publishedOwner) = (origin, owner)
+        server?.send(.publish(origin: origin, owner: owner))
         makeInvitation()
     }
 
@@ -426,35 +434,26 @@ final class LinkStore {
     func tryAddressAgain() { publisher?.tryAgain() }
     func useAnotherAddress() { publisher?.useAnotherPort() }
 
-    // MARK: Phones and Macs
+    // MARK: Macs
 
     var onlineMacs: Set<String> { Set(otherMacs.filter(\.isOnline).map(\.id)) }
-    var phones: [LinkDevice] { devices.filter { $0.mac == nil } }
     var connectedMacs: [LinkDevice] { devices.filter { $0.mac != nil } }
 
     /// Only one code works at a time, so a new one takes the place of the last.
-    func createCode(for guest: LinkGuest) {
-        if guest == .mac { isAddingPhone = false }
-        server?.send(.pairStart(guest))
-    }
+    func createCode() { server?.send(.pairStart) }
 
-    func cancelCode() {
-        isAddingPhone = false
-        server?.send(.pairCancel)
-    }
+    func cancelCode() { server?.send(.pairCancel) }
 
-    private func cancelCode(for guest: LinkGuest) {
-        if code?.guest == guest { cancelCode() }
+    private func cancelAnyCode() {
+        if code != nil { cancelCode() }
     }
 
     /// The user has read how the last code ended.
     func dismissEnded() { ended = nil }
 
-    func setCanChange(_ canChange: Bool, _ device: LinkDevice) { server?.send(.deviceRole(id: device.id, canChange: canChange)) }
-
     func remove(_ device: LinkDevice) { server?.send(.deviceRemove(id: device.id)) }
 
-    /// What the QR code holds, and what connects a Mac. The page takes the code from the part after `#`, which never reaches a server.
+    /// What connects a Mac. The code is after `#`, which never reaches a server.
     var pairingLink: String? {
         guard case .working(let origin) = address, let code else { return nil }
         return "\(origin)/#\(code.code)"
@@ -508,7 +507,7 @@ final class LinkStore {
 
     var macInvitation: MacInvitation? {
         if let invitationFromHub { return invitationFromHub }
-        guard let code, code.guest == .mac, let pairingLink else { return nil }
+        guard let code, let pairingLink else { return nil }
         return MacInvitation(link: pairingLink, expiresAt: code.expiresAt)
     }
 
@@ -542,8 +541,8 @@ final class LinkStore {
 
     /// Once this Mac has an address.
     private func makeInvitation() {
-        guard isAddingMac, mainMac == nil, code?.guest != .mac, case .working = address else { return }
-        createCode(for: .mac)
+        guard isAddingMac, mainMac == nil, code == nil, case .working = address else { return }
+        createCode()
     }
 
     func cancelAddingMac() {
@@ -553,7 +552,7 @@ final class LinkStore {
             if invitationFromHub != nil { Task { await mainMac.cancelInvitation() } }
             invitationFromHub = nil
         } else {
-            cancelCode(for: .mac)
+            cancelAnyCode()
             if hub == .inviting { servesMacs = false }
         }
     }

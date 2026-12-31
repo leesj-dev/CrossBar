@@ -147,7 +147,7 @@ describe("limits", () => {
     expect(store.unreachable).toBe(false);
   });
 
-  it("tells no answer, an updated server and an unpaired phone apart", async () => {
+  it("tells no answer, an updated server and another account apart", async () => {
     fakeServer({ "GET limits": unreachable });
     await store.loadLimits();
     expect(store).toMatchObject({ unreachable: true, limitsError: null });
@@ -156,9 +156,9 @@ describe("limits", () => {
     await store.loadLimits();
     expect(store).toMatchObject({ unreachable: false, outdated: true, limitsError: null });
 
-    fakeServer({ "GET limits": () => new Refusal(401, "not_paired", "Not connected.") });
+    fakeServer({ "GET limits": () => new Refusal(403, "not_allowed", "Not allowed.") });
     await store.loadLimits();
-    expect(store).toMatchObject({ needsPairing: true, limitsError: null });
+    expect(store).toMatchObject({ denied: true, limitsError: null });
   });
 });
 
@@ -430,9 +430,9 @@ describe("changing an account", () => {
     expect(store.changing).toBeNull();
   });
 
-  it("asks for a code when the phone was removed meanwhile", async () => {
-    fakeServer({ "PUT changes": () => new Refusal(401, "not_paired", "Not connected.") });
+  it("says so when others were shut out meanwhile", async () => {
+    fakeServer({ "PUT changes": () => new Refusal(403, "not_allowed", "Not allowed.") });
     await store.change(REQUEST);
-    expect(store).toMatchObject({ needsPairing: true, changing: null, changeError: null });
+    expect(store).toMatchObject({ denied: true, changing: null, changeError: null });
   });
 });

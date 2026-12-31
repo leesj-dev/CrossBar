@@ -6,7 +6,7 @@
 
 <p align="center">English · <a href="README.ko.md">한국어</a></p>
 
-CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigravity, and other AI tools. It shows how much of each account's usage limit you have used, what your usage would cost at list prices, which models it went to, and the sessions you ran. It also changes the account that Claude Desktop, Claude CLI, Codex or Antigravity uses. If you like, it brings all your Macs together and shows your limits on your phone. Your history is read on your own Mac and never uploaded to a service; Macs and devices you connect get what they show directly, over Tailscale.
+CrossBar is a macOS menu bar app for people who code with Claude, Codex, Antigravity, and other AI tools. It shows how much of each account's usage limit you have used, what your usage would cost at list prices, which models it went to, and the sessions you ran. It also changes the account that Claude Desktop, Claude CLI, Codex or Antigravity uses. If you like, it brings all your Macs together and shows your limits on your phone. Your history is read on your own Mac and never uploaded to a service; Macs you connect, and devices that open the web dashboard, get what they show directly, over Tailscale.
 
 <table>
   <tr>
@@ -234,15 +234,14 @@ In a terminal, `crossbar accounts` lists the apps and the accounts, and `crossba
 
 ## Web dashboard
 
-agentsmeter, a page for the browser of your phone or any other device, shows every account's limits, how they went over the last weeks and how fast you are using them up, and the tokens and cost by model and tool. A device you allow to can also change the account an app on this Mac uses. The page is off until you turn it on, and it needs [Tailscale](https://tailscale.com) on this Mac and on the device, with MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
+agentsmeter, a page for the browser of your phone or any other device, shows every account's limits, how they went over the last weeks and how fast you are using them up, and the tokens and cost by model and tool. Devices signed in to your Tailscale account can also change the account an app on this Mac uses. The page is off until you turn it on, and it needs [Tailscale](https://tailscale.com) on this Mac and on the device, with MagicDNS and HTTPS Certificates turned on in Tailscale's DNS settings.
 
 1. Turn on **Settings → Devices → Web Dashboard**. Once Tailscale has published it, the page's address shows there.
-2. Click **Add Device…**, choose whether the device can change accounts, and click **Create Code**.
-3. Scan the QR code with your phone, or open the address in a browser and enter the code, and press Connect. To keep the page on the Home Screen, add it there first and enter the code in it, because Safari and the Home Screen don't share the sign-in.
+2. Open that address on your phone or any other device signed in to the same Tailscale account, or click **Open** to see it on this Mac. There is no code to enter.
 
-- Only devices that reach this Mac through Tailscale can open the address, and only devices connected with a code get to see your limits. A code works once, for 10 minutes, and ends after five wrong tries.
+- Tailscale says who is asking, and CrossBar lets in the devices of your own account. Turn on **Others Can View** to also show the page to other Tailscale users who can reach this Mac, such as people you share it with. They see limits, account names, plans, tokens and costs, and can't change accounts. A [tagged device](https://tailscale.com/kb/1068/tags) has no user, so it never gets in. The same goes for the Mac itself: don't tag the Mac CrossBar runs on, or your own devices are no longer recognized as yours.
+- CrossBar can't tell Tailscale from other programs on this Mac. Anyone with an account on it, or any program running on it, can connect directly, claim to be you, see the dashboard and change accounts. Don't turn the dashboard on where you share the Mac with people you don't trust; **Settings → Devices** says so when the Mac has other users.
 - The page works while CrossBar is open and the Mac is awake. It goes away when you turn it off or quit CrossBar.
-- The connected devices are listed under the page's address while the dashboard is on. The menu beside one changes whether it can change accounts, or removes it.
 - Changing an account follows the rules of [the Accounts tab](#changing-the-account-an-app-uses). When an app has to quit and reopen, the page asks first. Signing in happens only on the Mac.
 - How fast you are using a limit up is worked out from the costs of this Mac and the [Macs connected to it](#other-macs). It is too low while you also work on a Mac that isn't connected.
 - Tokens adds up all of these Macs over the last 24 hours, 7 days or 30 days. Press a day to see its hours.
@@ -260,7 +259,7 @@ Connect your Macs to see on each of them, and on the web dashboard, which accoun
 **My Macs** is the same on every Mac. Each of them can add another Mac, and the menu beside a Mac has the rest:
 
 - **Rename…** changes what a Mac is called on all of them.
-- **Use as Hub…** makes another Mac the hub. Choose the one that is on the most. The limit history is copied to it, and the other Macs connect to it by themselves, also one that is off now and opens CrossBar within 30 days. The Mac that was the hub has to be on for that. If you use the web dashboard it moves too: its address changes, and your devices have to connect again. When something goes wrong before the new hub has everything, the hub stays where it was.
+- **Use as Hub…** makes another Mac the hub. Choose the one that is on the most. The limit history is copied to it, and the other Macs connect to it by themselves, also one that is off now and opens CrossBar within 30 days. The Mac that was the hub has to be on for that. If you use the web dashboard it moves too: its address changes, so your devices have to open the new one. When something goes wrong before the new hub has everything, the hub stays where it was.
 - **Remove…**, on the hub, and **Disconnect…**, on another Mac, end the connection.
 
 - The Accounts tab then has a card for every Mac. A Mac that is off or asleep shows as it was, with when it was last seen, and can't be changed.
@@ -296,9 +295,9 @@ crossbar accounts use <app> <account> [--yes]
 - Your coding tools' history is read on your Mac and never uploaded.
 - The price fetch downloads public price lists and sends nothing about you.
 - The update check downloads the appcast from GitHub. Sparkle's system profile is not sent.
-- The web dashboard is off by default. When it is on, your device reads the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address that is an account's name.
+- The web dashboard is off by default. When it is on, your devices, and with **Others Can View** those of other Tailscale users, read the limits, account names and plans straight from this Mac, encrypted, over Tailscale. Sign-ins and email addresses are not part of it, except an address that is an account's name.
 - Connecting Macs is off by default. A connected Mac sends the hub its name, the limits, names and plans of its accounts, which accounts its apps use, its tokens and costs by session id, model and quarter of an hour, and, for its recent sessions, the title, the project folder, when it was last used, whether it is running and the SSH host it runs on, encrypted, over Tailscale. It sends nothing else of a conversation; a session without a title is listed by the start of its first message. The hub keeps the usage and the sessions while the Mac is connected, and passes them on to the others with the names of the Macs and accounts and which accounts the apps use. Sign-ins stay on their Mac.
-- An account's name can be an email address. When you sign in without typing a name, the account is named after the address you signed in with, if the provider reports one, and connected devices and Macs receive that name. To keep the address off them, rename the account: right-click it under **All Accounts**.
+- An account's name can be an email address. When you sign in without typing a name, the account is named after the address you signed in with, if the provider reports one, and connected Macs and everyone who can see the web dashboard receive that name. To keep the address off them, rename the account: right-click it under **All Accounts**.
 - Account credentials stay in the macOS Keychain, or with the Antigravity CLI for Antigravity accounts. So do the sign-ins CrossBar keeps to change the account in Claude Code, Codex and Antigravity. The Claude app's are private files, still encrypted with the app's own key.
 - Privacy Mode works while your screen is shared or recorded: the menu bar then shows only the app icon, and the panel blurs account names. Limits and costs in the panel stay visible. Still screenshots, such as ⌘⇧3 and ⌘⇧4, can't be detected, so they show everything.
 

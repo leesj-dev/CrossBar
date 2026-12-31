@@ -27,7 +27,7 @@ extension Route {
         case .mac(.pair), .mac(.updates), .mac(.request), .mac(.change), .mac(.leave), .mac(.name), .mac(.invite),
              .mac(.cancelInvitation), .mac(.hub), .mac(.archive), .mac(.handOver), .mac(.giveUp):
             BodyLimit(longest: longestBody, within: arriveWithin, timeout: .requestTimeout)
-        case .file, .pair, .limits, .refresh, .history, .burnRate, .usage, .apps, .readChange, .requestChange:
+        case .file, .limits, .refresh, .history, .burnRate, .usage, .apps, .readChange, .requestChange:
             BodyLimit(longest: longestBody, within: arriveWithin)
         }
     }
@@ -51,7 +51,7 @@ extension ServerState {
     /// Notes that the Mac that sent this request for news waits, which is what makes it online. Nothing if it is refused.
     func noteWaiting(_ head: RequestHead, now: Int) {
         do {
-            if let mac = try check(head).from?.device.mac { isWaiting(mac: mac, now: now) }
+            if let mac = try check(head).mac?.mac { isWaiting(mac: mac, now: now) }
         } catch {
             _ = failure(of: error)
         }
@@ -61,7 +61,7 @@ extension ServerState {
     func respond(_ head: RequestHead, body: Data, now: Int) -> Reply {
         let reply: Reply
         do {
-            // Checked again after the body: the phone may have been removed since.
+            // Checked again after the body: a Mac may have been removed, or guests shut out, since.
             reply = try answer(check(head), head, body: body, now: now)
         } catch {
             reply = failure(of: error).reply

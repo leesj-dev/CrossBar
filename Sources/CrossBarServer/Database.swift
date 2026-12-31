@@ -21,21 +21,20 @@ struct Sample: Equatable {
 
 enum OnConflict { case update, keep }
 
-/// A phone or a Mac that was connected, with what only the server knows.
+/// A Mac that was connected, with what only the server knows.
 struct Device: Equatable {
     var id: String
     var name: String
     /// When a user chose the name. 0 for the one a device has by itself.
     var namedAt = 0
-    var canChange = false
-    /// The id of a Mac. Nil for a phone.
+    /// The id of the Mac.
     var mac: String?
     var createdAt: Int
     var lastSeenAt: Int
     var came = true
 
     var shown: LinkDevice {
-        LinkDevice(id: id, name: name, canChange: canChange, mac: mac, createdAt: createdAt, lastSeenAt: lastSeenAt)
+        LinkDevice(id: id, name: name, mac: mac, createdAt: createdAt, lastSeenAt: lastSeenAt)
     }
 }
 
@@ -223,7 +222,7 @@ final class Database {
 
     private static func device(_ row: SQLiteRow) throws -> Device {
         Device(
-            id: try row.text(0), name: try row.text(1), namedAt: try row.int(6), canChange: try row.text(2) == "change",
+            id: try row.text(0), name: try row.text(1), namedAt: try row.int(6),
             mac: try row.textOrNil(3), createdAt: try row.int(4), lastSeenAt: try row.int(5), came: try row.int(7) != 0)
     }
 
@@ -235,25 +234,22 @@ final class Database {
         try connection.first("SELECT \(Self.deviceColumns) FROM device WHERE token_hash = ?1", [tokenHash], Self.device)
     }
 
-    /// Stores a phone in place of `replaced`, or a Mac in place of its earlier entry.
-    func add(_ device: Device, tokenHash: Data, replacing replaced: String? = nil) throws {
+    /// Stores a Mac in place of its earlier entry.
+    func add(_ device: Device, tokenHash: Data) throws {
         try connection.transaction {
-            if let replaced { try connection.run("DELETE FROM device WHERE id = ?1", [replaced]) }
             try connection.run("DELETE FROM device WHERE mac = ?1", [device.mac])
             try connection.run("""
             INSERT INTO device(id, name, token_hash, role, mac, created_at, last_seen_at, named_at, came)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
             """, [
-                device.id, device.name, tokenHash, device.mac == nil ? Self.role(device.canChange) : "mac", device.mac,
+                device.id, device.name, tokenHash, "mac", device.mac,
                 device.createdAt, device.lastSeenAt, device.namedAt, device.came ? 1 : 0
             ])
         }
     }
 
-    private static func role(_ canChange: Bool) -> String { canChange ? "change" : "view" }
-
-    func setRole(_ id: String, canChange: Bool) throws {
-        try connection.run("UPDATE device SET role = ?2 WHERE id = ?1 AND mac IS NULL", [id, Self.role(canChange)])
+    func removePairedBrowsers() throws {
+        try connection.run("DELETE FROM device WHERE mac IS NULL")
     }
 
     func renameDevice(_ id: String, _ name: String, namedAt: Int) throws {

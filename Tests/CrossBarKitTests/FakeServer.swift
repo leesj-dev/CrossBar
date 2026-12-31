@@ -120,8 +120,8 @@ final class FakeTailscale: TailscaleCommands {
     }
 
     static let running = """
-    {"BackendState":"Running","Self":{"DNSName":"test-mac.example.ts.net."},"CertDomains":["test-mac.example.ts.net"],
-     "CurrentTailnet":{"MagicDNSEnabled":true}}
+    {"BackendState":"Running","Self":{"DNSName":"test-mac.example.ts.net.","UserID":1},"CertDomains":["test-mac.example.ts.net"],
+     "CurrentTailnet":{"MagicDNSEnabled":true},"User":{"1":{"LoginName":"me@example.com"}}}
     """
 
     func set(status: String) { state.withLock { $0.status = status } }
@@ -165,7 +165,7 @@ final class FakeServers: Sendable {
     @MainActor
     func store(
         _ defaults: UserDefaults, tailscaleApp: URL? = nil, storage: MainMacStorage? = nil, otherMacsFile: OtherMacsFile? = nil,
-        transport: (any MacTransport)? = nil, changeEnds: Duration = .seconds(220)
+        transport: (any MacTransport)? = nil, changeEnds: Duration = .seconds(220), isMacShared: Bool = false
     ) -> LinkStore {
         let server = LinkServer(make: { [started, failure] in
             let server = FakeServer(failure: failure.withLock { $0 })
@@ -174,7 +174,8 @@ final class FakeServers: Sendable {
         })
         return LinkStore(
             defaults: defaults, server: server, publisher: PhonePublisher(commands: tailscale), tailscaleApp: { tailscaleApp },
-            storage: storage, otherMacsFile: otherMacsFile, transport: transport, changeEnds: changeEnds)
+            storage: storage, otherMacsFile: otherMacsFile, transport: transport, changeEnds: changeEnds,
+            isMacShared: isMacShared)
     }
 }
 

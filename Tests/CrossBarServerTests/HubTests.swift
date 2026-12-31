@@ -64,7 +64,7 @@ private func send(_ server: any Served, _ token: String, _ method: String, _ pat
 /// Connects a Mac to the server and returns its token.
 private func connect(_ server: any Served, _ id: String, _ name: String) -> String {
     _ = server.sent()
-    server.tell(#"{"type":"pair_start","mac":true}"#)
+    server.tell(#"{"type":"pair_start"}"#)
     let code = server.sent()[0]["code"].text
     let body = encoded(["protocol": 1, "code": code, "mac": ["id": id, "name": name]] as [String: Any])
     return server.send("POST", "/api/v1/mac/pair", [("host", server.state.published ?? "")], body).body["token"].text
@@ -438,7 +438,7 @@ final class HubTests: XCTestCase {
 
     func testMacBodiesFromAnEarlierClient() throws {
         let server = try TestServer()
-        server.tell(#"{"type":"pair_start","mac":true}"#)
+        server.tell(#"{"type":"pair_start"}"#)
         let code = try XCTUnwrap(server.sent().first { $0["type"].text == "pairing" })["code"].text
         let pair = #"{"protocol":1,"code":"\#(code)","mac":{"id":"\#(book)","name":"Book"},"named_at":7}"#
         let paired = server.send("POST", "/api/v1/mac/pair", [("host", TestServer.remote)], pair).body
@@ -467,7 +467,7 @@ final class HubTests: XCTestCase {
 
     func testAnyMacCanInviteAnother() throws {
         let (server, bookToken, _) = try hub()
-        server.tell(#"{"type":"pair_start","can_change":true}"#)
+        server.tell(#"{"type":"pair_start"}"#)
         _ = server.sent()
         var got = send(server, bookToken, "POST", "/invite").body
         XCTAssertEqual(got["expires_at"], object(now + 600))

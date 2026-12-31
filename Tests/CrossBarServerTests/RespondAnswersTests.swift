@@ -7,9 +7,9 @@ import XCTest
 final class RespondAnswersTests: XCTestCase {
     func testLimitsLookAsAgreed() throws {
         let server = try TestServer(empty: true)
-        let cookie = server.pair(canChange: false)
+        let login = server.guest()
         let path = "/api/v1/limits?\(TestServer.seoul)"
-        XCTAssertEqual(server.get(path, cookie).body, json(#"{"refreshing":false,"accounts":[]}"#))
+        XCTAssertEqual(server.get(path, login).body, json(#"{"refreshing":false,"accounts":[]}"#))
 
         for (time, used) in [(t("2026-12-27T00:00:00+09:00"), 25), (TestServer.now - 1, 31)] {
             server.tell(TestServer.limits
@@ -22,7 +22,7 @@ final class RespondAnswersTests: XCTestCase {
         }
         let session = resource(42, 58, "0.42", "2026-12-27T07:00:00.000Z", 18000)
         let weekly = resource(31, 69, "0.31", "2026-12-30T00:00:00.000Z", 604800, #","today_delta":6"#)
-        XCTAssertEqual(server.get(path, cookie).body, json(#"""
+        XCTAssertEqual(server.get(path, login).body, json(#"""
         {"refreshing":false,"updated_at":"2026-12-27T03:00:01Z","accounts":[
           {"account_id":"claude:0123456789abcdef","provider_kind":"claude","provider_name":"Claude","display_name":"Work","plan":"Max",
            "fetched_at":"2026-12-27T03:00:00Z","stale":false,
@@ -33,14 +33,14 @@ final class RespondAnswersTests: XCTestCase {
            "resources":{"balance":{"kind":"balance","unit":"usd","available":12.5}},"titles":{"balance":"Balance"}}]}
         """#))
         server.now = 1_798_341_000
-        XCTAssertEqual(server.get(path, cookie).body["accounts"][0]["stale"], false as NSNumber)
+        XCTAssertEqual(server.get(path, login).body["accounts"][0]["stale"], false as NSNumber)
         server.now += 1
-        XCTAssertEqual(server.get(path, cookie).body["accounts"][0]["stale"], true as NSNumber)
+        XCTAssertEqual(server.get(path, login).body["accounts"][0]["stale"], true as NSNumber)
     }
 
     func testQueriesNeedAKnownZoneAndNamesOfSomeLength() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: false)
+        let login = server.guest()
         let long = String(repeating: "a", count: 201)
         for path in [
             "/api/v1/limits",
@@ -55,42 +55,41 @@ final class RespondAnswersTests: XCTestCase {
             "/api/v1/limits/history?timezone=UTC&account_id=a&resource=",
             "/api/v1/limits/history?timezone=UTC&account_id=\(long)&resource=weekly"
         ] {
-            XCTAssertEqual(server.get(path, cookie).refusal, "400 bad_request", path)
+            XCTAssertEqual(server.get(path, login).refusal, "400 bad_request", path)
         }
-        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh", cookie, "").refusal, "400 bad_request")
+        XCTAssertEqual(server.write("POST", "/api/v1/limits/refresh", login, "").refusal, "400 bad_request")
         XCTAssertFalse(server.sent().contains { $0["type"].text == "request" })
         for zone in ["UTC", "Etc%2FGMT%2B9", "America/Argentina/Buenos_Aires"] {
-            XCTAssertEqual(server.get("/api/v1/limits?a=b&timezone=\(zone)", cookie).status, 200, zone)
+            XCTAssertEqual(server.get("/api/v1/limits?a=b&timezone=\(zone)", login).status, 200, zone)
         }
         XCTAssertEqual(RequestHead(method: "GET", target: "/?a=1+2%2b%C3%A9", headers: Headers()).parameter("a"), "1 2+é")
     }
 
     func testHistoryAndBurnRateAnswer() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: false)
+        let login = server.guest()
         func path(_ account: String) -> String {
             "/api/v1/limits/history?account_id=\(account)&resource=weekly&\(TestServer.seoul)&since=1"
         }
-        let got = server.get(path("claude%3A0123456789abcdef"), cookie).body
+        let got = server.get(path("claude%3A0123456789abcdef"), login).body
         XCTAssertEqual(got["window_seconds"], 604800 as NSNumber)
         XCTAssertEqual(got["usage"].text, "unsupported")
         XCTAssertEqual((got["slots"] as? [Any])?.count, 56)
         XCTAssertEqual(got["windows"], json(#"""
         [{"start":"2026-12-23T09:00:00+09:00","resets_at":"2026-12-30T09:00:00+09:00","read_at":"2026-12-27T12:00:00+09:00","percent":31.0,"current":true}]
         """#))
-        XCTAssertEqual(server.get(path("nobody"), cookie).body, json(#"{"window_seconds":0,"usage":"unsupported","slots":[],"windows":[]}"#))
-        let rates = server.get("/api/v1/limits/burn-rate?\(TestServer.seoul)", cookie)
+        XCTAssertEqual(server.get(path("nobody"), login).body, json(#"{"window_seconds":0,"usage":"unsupported","slots":[],"windows":[]}"#))
+        let rates = server.get("/api/v1/limits/burn-rate?\(TestServer.seoul)", login)
         XCTAssertEqual(rates.status, 200)
         XCTAssertEqual(rates.body, json(#"{"providers":[]}"#))
     }
 
     func testARefreshIsAskedForOnce() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: false)
+        let login = server.guest()
         _ = server.sent()
         func refresh(_ status: Int, _ isRefreshing: Bool, line: UInt = #line) {
-            let got = server.write("POST", "/api/v1/limits/refresh?\(TestServer.seoul)", cookie, "")
-            XCTAssertEqual(String(got.header("set-cookie").prefix { $0 != ";" }), cookie, line: line)
+            let got = server.write("POST", "/api/v1/limits/refresh?\(TestServer.seoul)", login, "")
             XCTAssertEqual((got.body["accounts"] as? [Any])?.count, 3, line: line)
             XCTAssertEqual(got.status, status, line: line)
             XCTAssertEqual(got.body["refreshing"], isRefreshing as NSNumber, line: line)
@@ -105,7 +104,7 @@ final class RespondAnswersTests: XCTestCase {
         server.tell(#"{"type":"result","id":"\#(id)","status":"done"}"#)
         refresh(200, false)
         XCTAssertTrue(server.sent().isEmpty, "nothing is asked")
-        XCTAssertEqual(server.get("/api/v1/limits?\(TestServer.seoul)", cookie).body["refreshing"], false as NSNumber)
+        XCTAssertEqual(server.get("/api/v1/limits?\(TestServer.seoul)", login).body["refreshing"], false as NSNumber)
         server.now += 20
         refresh(202, true)
         XCTAssertEqual(server.sent().count, 1)
@@ -113,11 +112,11 @@ final class RespondAnswersTests: XCTestCase {
 
     func testAppsLookAsAgreed() throws {
         let server = try TestServer(empty: true)
-        let cookie = server.pair(canChange: true)
-        XCTAssertEqual(server.get("/api/v1/apps", cookie).body, json(#"{"can_change":true,"macs":[]}"#))
+        let login = TestServer.owner
+        XCTAssertEqual(server.get("/api/v1/apps", login).body, json(#"{"can_change":true,"macs":[]}"#))
         server.tell(TestServer.limits)
         server.tell(TestServer.seats)
-        XCTAssertEqual(server.get("/api/v1/apps", cookie).body, json(#"""
+        XCTAssertEqual(server.get("/api/v1/apps", login).body, json(#"""
         {"can_change":true,"macs":[{"id":"\#(TestServer.mac)","name":"Test Mac","online":true,"apps":[
           {"app":"claudeApp","name":"Claude Desktop","presence":"inUse","effect":"restartsApp","accounts":[
              {"account_id":"claude:0123456789abcdef","name":"Work","in_use":true,"state":"ready"},
@@ -138,8 +137,8 @@ final class RespondAnswersTests: XCTestCase {
         server.tell(#"{"type":"limits","accounts":[\#(accounts.joined(separator: ","))]}"#)
         server.tell(
             #"{"type":"seats","apps":[{"app":"claudeApp","presence":"unused","current":["claude:z"],"ready":["claude:y","claude:b","claude:z"],"effect":"restartsApp"}]}"#)
-        let cookie = server.pair(canChange: false)
-        let got = server.get("/api/v1/apps", cookie).body["macs"][0]["apps"][0]["accounts"] as? [NSObject] ?? []
+        let login = server.guest()
+        let got = server.get("/api/v1/apps", login).body["macs"][0]["apps"][0]["accounts"] as? [NSObject] ?? []
         XCTAssertEqual(
             got.map { "\($0["name"].text) \($0["state"].text)" },
             ["B ready", "Account y ready", "Account z ready", "C not_signed_in", "A not_signed_in"])
@@ -147,13 +146,13 @@ final class RespondAnswersTests: XCTestCase {
 
     func testAChangeIsSentOnceAndFollowed() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         _ = server.sent()
         let id = TestServer.id
         let path = "/api/v1/changes/\(id)"
         let wish = #""mac":"\#(TestServer.mac)","app":"claudeApp","account_id":"claude:fedcba9876543210""#
         let body = "{\(wish),\"confirmed_sessions\":2}"
-        let got = server.write("PUT", path, cookie, body)
+        let got = server.write("PUT", path, login, body)
         XCTAssertEqual(got.status, 202)
         XCTAssertEqual(got.body, json(#"{"id":"\#(id)",\#(wish),"state":"waiting"}"#))
         XCTAssertEqual(server.sent(), [json(#"""
@@ -161,18 +160,18 @@ final class RespondAnswersTests: XCTestCase {
          "account":"claude:fedcba9876543210","confirmed_sessions":2}
         """#)])
         server.tell(#"{"type":"started","id":"\#(id)"}"#)
-        let again = server.write("PUT", path, cookie, body)
+        let again = server.write("PUT", path, login, body)
         XCTAssertEqual(again.status, 200)
         XCTAssertEqual(again.body["state"].text, "running")
-        XCTAssertEqual(server.wish(id, cookie, "claudeApp", "claude:fedcba9876543210").refusal, "409 id_reused")
-        XCTAssertEqual(server.wish(id, cookie, "word", "claude:fedcba9876543210").refusal, "409 id_reused")
+        XCTAssertEqual(server.wish(id, login, "claudeApp", "claude:fedcba9876543210").refusal, "409 id_reused")
+        XCTAssertEqual(server.wish(id, login, "word", "claude:fedcba9876543210").refusal, "409 id_reused")
         let second = "4a1d1f0e-7f8b-4b53-9a43-1c9a4c0e2b02"
-        XCTAssertEqual(server.wish(second, cookie, "claudeApp", "claude:0123456789abcdef").refusal, "409 busy")
-        XCTAssertEqual(server.wish(second, cookie, "codex", "codex:99aabbccddeeff00").status, 202)
+        XCTAssertEqual(server.wish(second, login, "claudeApp", "claude:0123456789abcdef").refusal, "409 busy")
+        XCTAssertEqual(server.wish(second, login, "codex", "codex:99aabbccddeeff00").status, 202)
         XCTAssertEqual(server.sent().count, 1, "only the other app's change is sent")
 
         server.tell(#"{"type":"result","id":"\#(id)","status":"needs_confirmation","sessions":2,"title":"Change Claude to Personal?","message":"Claude will quit and reopen. 2 Code sessions in it will stop.","confirm":"Quit and Reopen"}"#)
-        XCTAssertEqual(server.get(path, cookie).body, json(#"""
+        XCTAssertEqual(server.get(path, login).body, json(#"""
         {"id":"\#(id)",\#(wish),"state":"needs_confirmation","sessions":2,"title":"Change Claude to Personal?",
          "message":"Claude will quit and reopen. 2 Code sessions in it will stop.","confirm":"Quit and Reopen"}
         """#))
@@ -180,10 +179,10 @@ final class RespondAnswersTests: XCTestCase {
 
     func testAChangeCanExpireEndUnknownOrBeAnsweredLate() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         let id = TestServer.id
-        func state() -> String { server.get("/api/v1/changes/\(id)", cookie).body["state"].text }
-        func wish() -> TestServer.Got { server.wish(id, cookie, "codex", "codex:99aabbccddeeff00") }
+        func state() -> String { server.get("/api/v1/changes/\(id)", login).body["state"].text }
+        func wish() -> TestServer.Got { server.wish(id, login, "codex", "codex:99aabbccddeeff00") }
         XCTAssertEqual(wish().status, 202)
         server.now += 32
         XCTAssertEqual(state(), "expired")
@@ -196,15 +195,15 @@ final class RespondAnswersTests: XCTestCase {
         server.tell(#"{"type":"result","id":"\#(id)","status":"done"}"#)
         XCTAssertEqual(state(), "done")
         server.now += 600
-        XCTAssertEqual(server.get("/api/v1/changes/\(id)", cookie).refusal, "404 not_found")
+        XCTAssertEqual(server.get("/api/v1/changes/\(id)", login).refusal, "404 not_found")
     }
 
     func testChangesThatCannotStart() throws {
         let server = try TestServer(empty: true)
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         let id = TestServer.id
-        XCTAssertEqual(server.wish(id, cookie, "codex", "codex:99aabbccddeeff00").refusal, "503 starting")
-        XCTAssertEqual(server.wish(id, cookie, "word", "codex:99aabbccddeeff00").refusal, "503 starting")
+        XCTAssertEqual(server.wish(id, login, "codex", "codex:99aabbccddeeff00").refusal, "503 starting")
+        XCTAssertEqual(server.wish(id, login, "word", "codex:99aabbccddeeff00").refusal, "503 starting")
         server.tell(TestServer.seats)
         let good = #"{"mac":"\#(TestServer.mac)","app":"codex","account_id":"codex:99aabbccddeeff00"}"#
         for (changeID, body) in [
@@ -212,22 +211,22 @@ final class RespondAnswersTests: XCTestCase {
             (id, #"{"mac":"m","app":"codex","account_id":"a","confirmed_sessions":-1}"#),
             (id, #"{"mac":"m","app":"codex","account_id":"a","confirmed_sessions":1.5}"#)
         ] {
-            let got = server.write("PUT", "/api/v1/changes/\(changeID)", cookie, body)
+            let got = server.write("PUT", "/api/v1/changes/\(changeID)", login, body)
             XCTAssertEqual(got.refusal, "400 bad_request", "\(changeID) \(body)")
         }
-        XCTAssertEqual(server.wish(id, cookie, "word", "codex:99aabbccddeeff00").refusal, "404 not_found")
+        XCTAssertEqual(server.wish(id, login, "word", "codex:99aabbccddeeff00").refusal, "404 not_found")
         let elsewhere = good.replacingOccurrences(of: TestServer.mac, with: "other")
-        XCTAssertEqual(server.write("PUT", "/api/v1/changes/\(id)", cookie, elsewhere).refusal, "404 not_found")
-        let got = server.wish(id, cookie, "claudeCode", "claude:fedcba9876543210")
+        XCTAssertEqual(server.write("PUT", "/api/v1/changes/\(id)", login, elsewhere).refusal, "404 not_found")
+        let got = server.wish(id, login, "claudeCode", "claude:fedcba9876543210")
         XCTAssertEqual(got.refusal, "422 not_ready")
         XCTAssertEqual(got.body["error"].text, "Sign in to this account on your Mac first.")
     }
 
     func testDatabaseErrorsGiveNothingAway() throws {
         let server = try TestServer()
-        let cookie = server.pair(canChange: true)
+        let login = TestServer.owner
         try server.state.database.connection.script("DROP TABLE sample")
-        let got = server.get("/api/v1/limits?\(TestServer.seoul)", cookie)
+        let got = server.get("/api/v1/limits?\(TestServer.seoul)", login)
         XCTAssertEqual(got.status, 500)
         XCTAssertEqual(got.body, json(#"{"error":"Something went wrong.","code":"internal"}"#))
     }

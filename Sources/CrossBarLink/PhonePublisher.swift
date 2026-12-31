@@ -36,6 +36,8 @@ public final class PhonePublisher {
     }
 
     public private(set) var address = PhoneAddress.connecting
+    /// The Tailscale login of this Mac's user, known once the address works.
+    public private(set) var owner: String?
     public var didChange: () -> Void = {}
     /// The port the phones know. Kept by the owner.
     public var savedPort: () -> Int? = { nil }
@@ -140,6 +142,7 @@ public final class PhonePublisher {
                 continue
             }
             guard let host = status?.host else { continue }
+            owner = status?.login
             let port: Int
             switch await freePort(program) {
             case .success(let free): port = free

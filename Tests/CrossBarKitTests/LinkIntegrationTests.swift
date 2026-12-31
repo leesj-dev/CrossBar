@@ -17,11 +17,14 @@ final class LinkIntegrationTests: XCTestCase {
 
     private var session = URLSession.shared
     private var base = URL(fileURLWithPath: "/")
+    /// Who Tailscale says is on the other end.
+    private var login: String?
 
     private func send(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Answer {
         var request = URLRequest(url: try XCTUnwrap(URL(string: path, relativeTo: base)))
         request.httpMethod = method
         if method != "GET" { request.setValue(base.absoluteString, forHTTPHeaderField: "Origin") }
+        request.setValue(login, forHTTPHeaderField: "Tailscale-User-Login")
         request.httpBody = try body.map { try JSONSerialization.data(withJSONObject: $0) }
         let (data, response) = try await session.data(for: request)
         return Answer(
@@ -29,7 +32,7 @@ final class LinkIntegrationTests: XCTestCase {
             body: (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:])
     }
 
-    /// Asks again until the answer is the one a phone waits for.
+    /// Asks again until the answer is the one the page waits for.
     private func poll(_ path: String, until isDone: ([String: Any]) -> Bool) async throws -> [String: Any] {
         for _ in 0..<200 {
             let answer = try await send("GET", path)
@@ -65,7 +68,7 @@ final class LinkIntegrationTests: XCTestCase {
         LinkServer(make: { LocalServer(dataFolder: folder, page: page, usesPlaceholders: false, timing: timing, log: { _ in }) })
     }
 
-    func testAPhoneReadsLimitsAndChangesAnAccount() async throws {
+    func testAPageReadsLimitsAndChangesAnAccount() async throws {
         let page = try page()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkIntegrationTests-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
@@ -89,23 +92,16 @@ final class LinkIntegrationTests: XCTestCase {
         XCTAssertNil(link.problem)
         XCTAssertNil(link.historySince, "nothing was recorded before")
 
-        // Pairing
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpAdditionalHeaders = ["User-Agent": "Test (iPhone)"]
-        session = URLSession(configuration: configuration)
+        // Who may look
         base = try XCTUnwrap(tailscale.target.flatMap(URL.init(string:)))
         let loaded = try await session.data(from: base)
         XCTAssertEqual((loaded.1 as? HTTPURLResponse)?.statusCode, 200)
         let stranger = try await send("GET", "/api/v1/apps")
-        XCTAssertEqual(stranger.status, 401)
-        link.isAddingPhone = true
-        link.createCode(for: .phone(canChange: false))
-        try await waitUntil { link.code != nil }
-        let paired = try await send("POST", "/api/v1/pair", ["code": try XCTUnwrap(link.code).code])
-        XCTAssertEqual(paired.status, 200, "\(paired.body)")
-        try await waitUntil { link.devices.count == 1 && link.ended == .used }
-        XCTAssertEqual(link.devices[0].name, "iPhone")
-        XCTAssertFalse(link.isAddingPhone)
+        XCTAssertEqual(stranger.body["code"] as? String, "not_allowed")
+        login = "friend@example.com"
+        link.guestsMayView = true
+        // The server takes it up in its turn.
+        _ = try await poll("/api/v1/apps") { $0["can_change"] as? Bool == false }
 
         // Limits
         let limits = try await poll("/api/v1/limits?timezone=Asia/Seoul") { ($0["accounts"] as? [Any])?.count == 2 }
@@ -127,8 +123,8 @@ final class LinkIntegrationTests: XCTestCase {
         let mac = fixture.container.accountKeys.macID.uuidString.lowercased()
         let refused = try await send("PUT", "/api/v1/changes/\(UUID().uuidString.lowercased())", ["mac": mac])
         XCTAssertEqual(refused.body["code"] as? String, "view_only")
-        link.setCanChange(true, link.devices[0])
-        try await waitUntil { link.devices.first?.canChange == true }
+        link.guestsMayView = false
+        login = "me@example.com"
         let apps = try await poll("/api/v1/apps") { !(($0["macs"] as? [Any]) ?? []).isEmpty }
         XCTAssertEqual((apps["macs"] as? [[String: Any]])?.first?["id"] as? String, mac)
 
@@ -144,11 +140,7 @@ final class LinkIntegrationTests: XCTestCase {
         XCTAssertEqual(confirmed["state"] as? String, "done", "\(confirmed)")
         XCTAssertEqual(app.now.changes, [home.key])
 
-        // Removing the phone, and the end
-        link.remove(link.devices[0])
-        try await waitUntil { link.devices.isEmpty }
-        let removed = try await send("GET", "/api/v1/apps")
-        XCTAssertEqual(removed.status, 401)
+        // The end
         link.recordsHistory = true
         link.servesPhone = false
         try await waitUntil(timeout: .seconds(10)) { link.historySince != nil }
@@ -271,7 +263,7 @@ final class LinkIntegrationTests: XCTestCase {
         book.rename(nil, to: "Travel")
         try await waitUntil { studio.otherMacs.contains { $0.name == "Travel" } && mini.otherMacs.contains { $0.name == "Travel" } }
 
-        // A long history, and a phone that is not copied
+        // A long history
         let miniData = root.appendingPathComponent("mini"), bookData = root.appendingPathComponent("book")
         mini.servesPhone = true
         try await waitUntil(timeout: .seconds(20)) { mini.isReady && book.mainMacStatus == .connected && studio.mainMacStatus == .connected }
@@ -367,7 +359,7 @@ final class LinkIntegrationTests: XCTestCase {
         try await waitUntil(timeout: .seconds(10)) { if case .working = mini.link.address { true } else { false } }
 
         // Connecting
-        mini.link.createCode(for: .mac)
+        mini.link.createCode()
         try await waitUntil { mini.link.pairingLink != nil }
         book.link.typedLink = try XCTUnwrap(mini.link.pairingLink)
         await book.link.connect()

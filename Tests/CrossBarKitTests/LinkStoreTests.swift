@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class LinkStoreTests: XCTestCase {
     private let origin = "https://test-mac.example.ts.net:8443"
-    private let iPhone = #"{"id":"d1","name":"iPhone","can_change":false,"created_at":1798340000,"last_seen_at":1798340400}"#
+    private let mini = #"{"id":"d2","name":"Mac mini","mac":"m2","created_at":1798340000,"last_seen_at":1798340400}"#
 
     private func make() -> (store: LinkStore, servers: FakeServers, defaults: UserDefaults) {
         let defaults = isolatedDefaults(), servers = FakeServers()
@@ -85,47 +85,48 @@ final class LinkStoreTests: XCTestCase {
         store.start(macID: UUID())
         store.servesPhone = true
         try await waitUntil { store.address == .working(origin) }
-        store.isAddingPhone = true
-        store.createCode(for: .phone(canChange: true))
-        XCTAssertEqual(servers.current?.last("pair_start")?["can_change"] as? Bool, true)
-        servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":true,"expires_at":1798341000}"#)
+        store.createCode()
+        XCTAssertNotNil(servers.current?.last("pair_start"))
+        servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","expires_at":1798341000}"#)
         try await waitUntil { store.code != nil }
-        XCTAssertEqual(store.code, .init(code: "7K3M-Q9TD", guest: .phone(canChange: true), expiresAt: Date(timeIntervalSince1970: 1_798_341_000)))
+        XCTAssertEqual(store.code, .init(code: "7K3M-Q9TD", expiresAt: Date(timeIntervalSince1970: 1_798_341_000)))
         XCTAssertEqual(store.pairingLink, "\(origin)/#7K3M-Q9TD")
 
         servers.current?.say(#"{"type":"pairing","ended":"locked"}"#)
         try await waitUntil { store.ended == .locked }
         XCTAssertNil(store.code)
-        XCTAssertTrue(store.isAddingPhone, "the user makes another one")
-        servers.current?.say(#"{"type":"pairing","code":"AAAA-BBBB","can_change":true,"expires_at":1798341000}"#)
-        servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
-        servers.current?.say(#"{"type":"devices","devices":[\#(iPhone)]}"#)
-        try await waitUntil { store.devices.count == 1 }
-        XCTAssertEqual(store.ended, .used)
-        XCTAssertFalse(store.isAddingPhone)
 
-        store.isAddingPhone = true
-        XCTAssertNil(store.ended, "it says nothing about the next one")
+        store.createCode()
+        servers.current?.say(#"{"type":"pairing","code":"AAAA-BBBB","expires_at":1798341000}"#)
+        try await waitUntil { store.code != nil }
         store.cancelCode()
         XCTAssertEqual(servers.current?.types.last, "pair_cancel")
         servers.current?.say(#"{"type":"pairing","ended":"cancelled"}"#)
-        servers.current?.say(#"{"type":"devices","devices":[]}"#)
-        try await waitUntil { store.devices.isEmpty }
+        try await waitUntil { store.code == nil }
         XCTAssertNil(store.ended)
     }
 
-    func testPhonesAreChangedAndRemovedByTheServer() async throws {
+    func testTheServerIsToldWhoMayLook() async throws {
+        let (store, servers, defaults) = make()
+        store.start(macID: UUID())
+        store.servesPhone = true
+        try await waitUntil { store.address == .working(origin) }
+        XCTAssertEqual(servers.current?.last("publish")?["owner"] as? String, "me@example.com")
+        XCTAssertEqual(servers.current?.last("guest_views")?["allowed"] as? Bool, false)
+        store.guestsMayView = true
+        XCTAssertEqual(servers.current?.last("guest_views")?["allowed"] as? Bool, true)
+        XCTAssertTrue(LinkStore(defaults: defaults).guestsMayView)
+    }
+
+    func testMacsAreRemovedByTheServer() async throws {
         let (store, servers, _) = make()
         store.start(macID: UUID())
         store.recordsHistory = true
         try await waitUntil { store.isReady }
-        servers.current?.say(#"{"type":"devices","devices":[\#(iPhone)]}"#)
+        servers.current?.say(#"{"type":"devices","devices":[\#(mini)]}"#)
         try await waitUntil { store.devices.count == 1 }
-        store.setCanChange(true, store.devices[0])
-        XCTAssertEqual(servers.current?.last("device_role")?["id"] as? String, "d1")
-        XCTAssertFalse(store.devices[0].canChange, "it shows what the server has saved")
         store.remove(store.devices[0])
-        XCTAssertEqual(servers.current?.last("device_remove")?["id"] as? String, "d1")
+        XCTAssertEqual(servers.current?.last("device_remove")?["id"] as? String, "d2")
     }
 
     func testAStoreWithoutAServerOnlyRemembersTheSettings() {
@@ -133,7 +134,7 @@ final class LinkStoreTests: XCTestCase {
         let store = LinkStore(defaults: defaults)
         store.start(macID: UUID())
         store.servesPhone = true
-        store.createCode(for: .phone(canChange: true))
+        store.createCode()
         XCTAssertFalse(store.isReady)
         XCTAssertTrue(LinkStore(defaults: defaults).servesPhone)
     }
@@ -148,17 +149,15 @@ final class LinkStoreTests: XCTestCase {
         XCTAssertTrue(defaults.bool(forKey: "crossbar.link.macs"))
         XCTAssertEqual(servers.current?.sent.first?["phone"] as? Bool, false)
         XCTAssertEqual(servers.current?.sent.first?["macs"] as? Bool, true)
-        store.createCode(for: .mac)
-        XCTAssertEqual(servers.current?.last("pair_start")?["mac"] as? Bool, true)
-        servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","can_change":false,"mac":true,"expires_at":1798341000}"#)
-        try await waitUntil { store.code?.guest == .mac }
+        store.createCode()
+        XCTAssertNotNil(servers.current?.last("pair_start"))
+        servers.current?.say(#"{"type":"pairing","code":"7K3M-Q9TD","expires_at":1798341000}"#)
+        try await waitUntil { store.code != nil }
         XCTAssertEqual(store.pairingLink.flatMap { MainMacInvitation($0) }, MainMacInvitation(origin: origin, code: "7K3M-Q9TD"))
         servers.current?.say(#"{"type":"pairing","ended":"used"}"#)
-        let mini = #"{"id":"d2","name":"Mac mini","can_change":false,"mac":"m2","created_at":1798340000,"last_seen_at":1798340400}"#
-        servers.current?.say(#"{"type":"devices","devices":[\#(iPhone),\#(mini)]}"#)
-        try await waitUntil { store.devices.count == 2 }
-        XCTAssertEqual(store.endedGuest, .mac)
-        XCTAssertEqual(store.phones.map(\.id), ["d1"])
+        servers.current?.say(#"{"type":"devices","devices":[\#(mini)]}"#)
+        try await waitUntil { store.devices.count == 1 }
+        XCTAssertEqual(store.ended, .used)
         XCTAssertEqual(store.connectedMacs.map(\.id), ["d2"])
     }
 

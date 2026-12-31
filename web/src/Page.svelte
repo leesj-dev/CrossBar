@@ -14,8 +14,6 @@
   import ModelsCard from "./ModelsCard.svelte";
   import TokensCard from "./TokensCard.svelte";
   import { buildProviders, distributeColumns, type LimitView } from "./limits.js";
-  import Pairing from "./Pairing.svelte";
-  import { takeCode } from "./pairing.js";
   import SegGroup from "./SegGroup.svelte";
   import { PageStore, type Question } from "./store.svelte.js";
   import { m } from "./strings.js";
@@ -31,14 +29,6 @@
   const asked = new URLSearchParams(window.location.search).get("tab");
   let tab = $state(TABS.find(({ id }) => id === asked)?.id ?? "limits");
   let tabIndex = $derived(TABS.findIndex(({ id }) => id === tab));
-
-  let code = $state(takeCode());
-
-  /** A code works once, so a phone that was removed doesn't get it filled in again. */
-  async function connect(entered: string): Promise<void> {
-    await store.pair(entered);
-    code = "";
-  }
 
   const WIDE_QUERY = "(min-width: 1280px)";
   let desktop = $state(false);
@@ -192,7 +182,7 @@
     <header>
       <div class="bar">
         <h1>agentsmeter</h1>
-        {#if !store.needsPairing}
+        {#if !store.denied}
           <div class="actions">
             {#if desktop || tab === "limits"}
               <SegGroup
@@ -216,7 +206,7 @@
           </div>
         {/if}
       </div>
-      {#if !desktop && !store.needsPairing}
+      {#if !desktop && !store.denied}
         <div class="tabs" role="tablist" aria-label={m.tabs_label()}>
           <span
             class="tab-thumb"
@@ -247,8 +237,8 @@
       {@render notice(m.no_answer(), m.retry(), () => void store.open())}
     {/if}
 
-    {#if store.needsPairing}
-      <Pairing {code} {connect} />
+    {#if store.denied}
+      {@render notice(m.not_allowed(), m.retry(), () => void store.open())}
     {:else}
       <div class="panels">
         {#if desktop}
@@ -307,7 +297,7 @@
     {/if}
   </main>
 
-  {#if store.question && !store.needsPairing}
+  {#if store.question && !store.denied}
     <ChangeDialog
       question={question(store.question)}
       onconfirm={() => store.confirmChange()}

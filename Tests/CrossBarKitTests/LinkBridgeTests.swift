@@ -76,7 +76,7 @@ final class LinkBridgeTests: XCTestCase {
 
     func testAReadyServerIsToldEverything() async throws {
         let test = try await make()
-        XCTAssertEqual(test.server.types, ["hello", "limits", "seats"], "costs go out once the history was read")
+        XCTAssertEqual(test.server.types, ["hello", "guest_views", "limits", "seats"], "costs go out once the history was read")
         let accounts = accounts(test.server.last("limits"))
         XCTAssertEqual(accounts.map { $0["name"] as? String }, ["Work", "Personal", "Team"])
         XCTAssertEqual(accounts.map { $0["provider_name"] as? String }, ["Claude", "Claude", "ChatGPT"])
@@ -181,7 +181,7 @@ final class LinkBridgeTests: XCTestCase {
         // A server that starts over knows nothing.
         test.server.end()
         try await waitUntil(timeout: .seconds(5)) { test.servers.all.count == 2 && test.server.types.contains("costs") }
-        XCTAssertEqual(test.server.types.sorted(), ["costs", "hello", "limits", "seats", "usage"])
+        XCTAssertEqual(test.server.types.sorted(), ["costs", "guest_views", "hello", "limits", "seats", "usage"])
     }
 
     private nonisolated static func used(_ tokens: Int, _ session: String) -> [UsagePart] {

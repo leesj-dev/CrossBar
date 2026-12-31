@@ -78,18 +78,12 @@ export const m = {
   account_ended: () => "Signed out. Sign in on your Mac.",
   account_not_signed_in: () => "Sign in on your Mac to use it here.",
   view_only: () =>
-    "This device can only view. To allow changes, open CrossBar on your Mac and go to Settings > Devices.",
+    "This device can only view. Accounts can be changed from devices on the Tailscale account of the Mac's user.",
   show_unused: () => "Show Unused Apps",
   hide_unused: () => "Hide Unused Apps",
   change_unknown: () => "CrossBar didn't say how this ended. Check which account is in use.",
   cancel: () => "Cancel",
 
-  pair_title: () => "Connect to CrossBar",
-  pair_text: () =>
-    "On your Mac, open CrossBar, go to Settings > Devices, and click Add Device. Then enter the code here.",
-  pair_code: () => "Code",
-  pair_connect: () => "Connect",
-  pair_connecting: () => "Connecting…",
-  pair_home_screen: () =>
-    "Want agentsmeter on your Home Screen? Tap Share, then Add to Home Screen, and enter the code there.",
+  not_allowed: () =>
+    "Open this page from a device signed in to the same Tailscale account as the Mac. On the Mac, Others Can View in Settings > Devices lets other people look.",
 };

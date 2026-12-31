@@ -3,12 +3,11 @@ import CrossBarAccounts
 import CrossBarLink
 import SwiftUI
 
-/// Settings → Devices: the web dashboard with the devices that use it, and the other Macs.
+/// Settings → Devices: the web dashboard and the other Macs.
 struct DevicesSettings: View {
     let openURL: (URL) -> Void
 
     @Environment(AppContainer.self) private var container
-    @State private var removing: LinkDevice?
 
     private var link: LinkStore { container.link }
 
@@ -26,96 +25,32 @@ struct DevicesSettings: View {
             Toggle(isOn: $link.servesPhone) {
                 HStack(spacing: 8) {
                     SettingsIcon("globe")
-                    SettingsTitle("Web Dashboard", info: "See limits and change accounts from any browser, over Tailscale.")
+                    SettingsTitle("Web Dashboard", info: "Over Tailscale, devices on your account see limits and change accounts.")
                         .fontWeight(.medium)
                 }
             }
             if link.servesPhone {
                 if link.problem == nil { LinkAddressRow(use: .phones, link: link, openURL: openURL) }
-                ForEach(link.phones) { phoneRow($0) }
-                if link.problem == nil, case .working = link.address { addPhone }
+                Toggle(isOn: $link.guestsMayView) {
+                    SettingsTitle(
+                        "Others Can View",
+                        info: "Other Tailscale users who can reach this Mac see limits, account names, plans, tokens and costs. They can't change accounts.")
+                }
             }
         } footer: {
             SectionNotes {
+                if link.isMacShared {
+                    SettingsNote("Other users of this Mac can open the web dashboard as you and change accounts.")
+                }
                 if link.servesPhone { ServerProblemNote(link: link) }
-                if link.endedGuest != .mac, let ended = endedText { SettingsNote(ended, isInfo: link.ended == .used) }
                 if link.servesPhone, !container.launchAtLogin.isEnabled {
                     SettingsNote("Works only while CrossBar is open. Turn on Launch at Login.", isInfo: true)
                 }
             }
         }
-        .confirmationDialog(
-            removing.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible, presenting: removing
-        ) { device in
-            Button("Remove", role: .destructive) { link.remove(device) }
-        } message: { _ in
-            Text("It will need a new code to connect again.")
-        }
-        .onChange(of: container.popover.popoverShown) { _, shown in
-            if !shown { removing = nil }
-        }
         .onAppear { link.lookAgain() }
         .onDisappear { link.dismissEnded() }
     }
-
-    @ViewBuilder
-    private var addPhone: some View {
-        if let code = link.code, code.guest != .mac {
-            PairingCodeView(code: code, qrText: link.pairingLink) { link.cancelCode() }
-        } else if link.isAddingPhone {
-            NewCodeRows(link: link)
-        } else {
-            Button("Add Device…") { link.isAddingPhone = true }
-        }
-    }
-
-    private var endedText: String? {
-        switch link.ended {
-        case .used: link.phones.max { $0.createdAt < $1.createdAt }.map { "\($0.name) connected." }
-        case .expired: "The code expired."
-        case .locked: "The code was entered wrong too many times. Create a new one."
-        case .cancelled, nil: nil
-        }
-    }
-
-    // MARK: Phones
-
-    private func phoneRow(_ device: LinkDevice) -> some View {
-        HStack(spacing: 8) {
-            SettingsIcon(Self.symbol(device))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(device.name)
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(Self.lastUsed(device, now: context.date))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            Menu {
-                Toggle("Can Change Accounts", isOn: Binding(
-                    get: { device.canChange }, set: { link.setCanChange($0, device) }))
-                Divider()
-                Button("Remove…") { removing = device }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Options for \(device.name)")
-        }
-    }
-
-    /// The server names a device after what its browser says it runs on.
-    private static func symbol(_ device: LinkDevice) -> String {
-        if device.name.hasPrefix("iPad") { return "ipad" }
-        return device.name.hasPrefix("iPhone") || device.name.hasPrefix("Android") ? "iphone" : "laptopcomputer"
-    }
-
-    static func lastUsed(_ device: LinkDevice, now: Date) -> String { "Last used \(Formatters.ago(device.lastSeenAt, now: now))" }
 }
 
 /// The sentences under a section, in line with its title. Without any it takes no space.
@@ -209,6 +144,9 @@ struct LinkAddressRow: View {
                 "Tailscale couldn't make this Mac available to other Macs."), "Try Again") { link.tryAddressAgain() }
         case .working(let origin):
             LabeledContent {
+                if use == .phones, let page = URL(string: origin) {
+                    Button("Open") { openURL(page) }
+                }
                 Button("Copy") { Pasteboard.copy(origin) }
             } label: {
                 if concealsNames {
@@ -240,72 +178,6 @@ struct LinkAddressRow: View {
             Text(text).fixedSize(horizontal: false, vertical: true)
             Button(button, action: action)
         }
-    }
-}
-
-/// What the new phone may do, before its code is made.
-private struct NewCodeRows: View {
-    let link: LinkStore
-    @State private var canChange = false
-
-    var body: some View {
-        Toggle("Can change accounts", isOn: $canChange)
-        HStack {
-            Spacer()
-            Button("Cancel") { link.isAddingPhone = false }
-            Button("Create Code") { link.createCode(for: .phone(canChange: canChange)) }
-                .buttonStyle(.borderedProminent)
-        }
-    }
-}
-
-struct PairingCodeView: View {
-    let code: LinkStore.PairingCode
-    let qrText: String?
-    let cancel: () -> Void
-
-    @Environment(\.concealsAccountNames) private var concealsNames
-
-    var body: some View {
-        VStack(spacing: 10) {
-            if concealsNames {
-                HiddenMark().frame(width: 160, height: 160)
-            } else {
-                if let image = qrText.flatMap(QRCode.image) {
-                    // Cameras need the light margin, also on a dark panel.
-                    Image(decorative: image, scale: 1)
-                        .interpolation(.high)
-                        .resizable()
-                        .frame(width: 144, height: 144)
-                        .padding(8)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .accessibilityElement()
-                        .accessibilityLabel("QR Code")
-                }
-                Text(code.code)
-                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
-                    .textSelection(.enabled)
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(Self.remaining(until: code.expiresAt, now: context.date))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            Button("Cancel", action: cancel)
-            BalancedLines {
-                Text("Scan this with your phone. For a Home Screen app, add the page first, then enter the code there.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
-    }
-
-    static func remaining(until end: Date, now: Date) -> String {
-        let seconds = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
-        return "Expires in \(seconds / 60):\(String(format: "%02d", seconds % 60))"
     }
 }
 

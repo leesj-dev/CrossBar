@@ -1,8 +1,6 @@
 import CrossBarMessages
 import Foundation
 
-/// 400 days, the longest that browsers keep a cookie.
-private let cookieAge = 34_560_000
 private let longestName = 200
 
 extension ServerState {
@@ -12,7 +10,7 @@ extension ServerState {
             guard let file = page[path] else { throw Failure.unknownPath }
             return Self.file(file, head.headers)
         }
-        if let from = access.from, try database.saw(from.device, now: now) { try sendDevices() }
+        if let mac = access.mac, try database.saw(mac, now: now) { try sendDevices() }
         requests.settle(now: now)
         switch access.route {
         case .file:
@@ -20,20 +18,15 @@ extension ServerState {
         case .mac(.pair):
             return try connectMac(body: body, now: now)
         case .mac(let route):
-            guard let from = access.from else { throw Failure.notConnected }
+            guard let mac = access.mac else { throw Failure.notConnected }
             if !access.route.worksAfterMove, let answer = try movedAnswer() { return answer }
-            return try answerMac(route, device: from.device, head, body: body, now: now)
-        case .pair:
-            return try pair(access, head.headers, body: body, now: now)
+            return try answerMac(route, device: mac, head, body: body, now: now)
         case .limits:
             return try .json(200, limits(zone(of: head), now: now))
         case .refresh:
             let zone = try zone(of: head)
             let isRefreshing = refresh(now: now)
-            var reply = try Reply.json(isRefreshing ? 202 : 200, limits(zone, now: now))
-            // The same cookie again, so that a phone in use stays connected.
-            if let from = access.from { setCookie(&reply, access.address, from.token) }
-            return reply
+            return try .json(isRefreshing ? 202 : 200, limits(zone, now: now))
         case .history:
             let zone = try zone(of: head)
             func name(_ field: String) throws -> String {
@@ -57,7 +50,7 @@ extension ServerState {
             guard let span else { throw Failure.badRequest }
             return try .json(200, usage(span, now: now, zone: zone))
         case .apps:
-            return try .json(200, apps(canChange: access.from?.device.canChange == true, now: now))
+            return try .json(200, apps(canChange: access.canChange, now: now))
         case .requestChange(let id):
             return try putChange(id, by: nil, body: body, now: now)
         case .readChange(let id):
@@ -84,32 +77,6 @@ extension ServerState {
             status: isKnown ? 304 : 200,
             headers: Headers([("content-type", file.kind), ("cache-control", "no-cache"), ("etag", file.etag)]),
             body: isKnown ? Data() : file.content)
-    }
-
-    // MARK: Pairing
-
-    private func pair(_ access: Access, _ headers: Headers, body: Data, now: Int) throws -> Reply {
-        struct Typed: Decodable { var code: String }
-        struct Paired: Encodable { var can_change: Bool }
-        let typed = try JSON.read(Typed.self, body)
-        let canChange = try enterCode(typed.code, isMac: false, now: now) == .phone(canChange: true)
-        let token = Secret.token()
-        let agent = headers["user-agent"].flatMap { Headers.isText($0) ? $0 : nil } ?? ""
-        let device = Device(
-            id: Secret.uuid(), name: PairingCodes.deviceName(agent), canChange: canChange, createdAt: now, lastSeenAt: now)
-        // Pairing a phone again leaves no second entry.
-        try database.add(device, tokenHash: Secret.hash(token), replacing: access.from?.device.id)
-        log("paired phone \(device.id.prefix(8))")
-        try sendDevices()
-        var reply = try Reply.json(200, Paired(can_change: canChange))
-        setCookie(&reply, access.address, token)
-        return reply
-    }
-
-    private func setCookie(_ reply: inout Reply, _ address: Address, _ token: String) {
-        let secure = address == .published ? " Secure;" : ""
-        reply.headers.set(
-            "set-cookie", "\(address.cookie)=\(token); Path=/; Max-Age=\(cookieAge); HttpOnly;\(secure) SameSite=Strict")
     }
 
     // MARK: Limits
