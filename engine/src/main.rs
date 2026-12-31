@@ -1,18 +1,4 @@
-mod copilot;
-#[allow(dead_code)]
-mod events;
-#[allow(dead_code)]
-mod report;
-mod rules;
-
-/// `copilot.rs` is byte-identical in Chronicles, where this check lives in its collector.
-mod collector {
-    /// tokscale-core's switch for never downloading prices.
-    pub(crate) fn cached_prices_only() -> bool {
-        std::env::var("TOKSCALE_PRICING_CACHE_ONLY")
-            .is_ok_and(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
-    }
-}
+use usage_core::{copilot, events, report};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use std::collections::HashMap;
@@ -51,7 +37,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     options.clients.get_or_insert_with(|| CLIENTS.into());
     let runtime = tokio::runtime::Runtime::new()?;
     // Copilot's VS Code chat requests that tokscale-core skips are added back, as in Chronicles.
-    let scan = runtime.block_on(copilot::scan(&options, home, exclude.as_deref()))?;
+    let scan = runtime.block_on(copilot::scan(
+        &options,
+        home,
+        exclude.as_deref(),
+        env!("CARGO_PKG_VERSION"),
+    ))?;
     let scan = events::convert_local(scan, chrono_tz::UTC);
     let mut out = BufWriter::with_capacity(1 << 16, io::stdout().lock());
     write(&mut out, &scan)?;

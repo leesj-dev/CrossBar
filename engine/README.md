@@ -1,8 +1,8 @@
 # crossbar-engine
 
-Reads local AI history with [tokscale-core](https://github.com/junhoyeo/tokscale) (MIT, pinned at `6bd07fb`), prices each request, and prints the events in the binary format `write` in `src/main.rs` documents. CrossBar runs it as a helper process.
+Reads local AI history with [tokscale-core](https://github.com/junhoyeo/tokscale) (MIT), prices each request, and prints the events in the binary format `write` in `src/main.rs` documents. CrossBar runs it as a helper process.
 
-`src/copilot.rs`, `src/events.rs`, `src/report.rs` and `src/rules.rs` are byte-identical in Chronicles, so both apps count and price the same way. Neither app depends on the other: change the files in both repositories together, and run `script/compare_chronicles.py` to check them. Update the tokscale-core revision in `Cargo.toml` and the version string in `src/report.rs` together.
+Collection, pricing rules and event ids come from `usage-core`, a crate shared with Chronicles and Agents Rewind that pins the tokscale-core revision. `Cargo.toml` reads it from a `usage-core` folder next to this repository; to update tokscale-core, follow its README. `script/compare_chronicles.py` checks that both apps count and price the same way.
 
 Requires Rust 1.98 through rustup (`rust-toolchain.toml`). `script/build_engine.sh` builds it.
 

@@ -72,7 +72,7 @@ Removed for the first release (2026-12-02): account switching for Claude Desktop
 | Source repository | Commit or tag | Used for |
 |---|---|---|
 | https://github.com/facebook/zstd | 1.5.7 | SwiftPM product `libzstd`, linked into `CrossBarSessions`; streaming decompression (`ZSTD_createDStream` / `ZSTD_decompressStream`) of `.jsonl.zst` session logs. License text in `THIRD_PARTY_NOTICES.md`. |
-| https://github.com/junhoyeo/tokscale (MIT) | 6bd07fb | Cargo dependency `tokscale-core` of `engine/`: history parsing, de-duplication and prices. License text in `THIRD_PARTY_NOTICES.md`. |
+| https://github.com/junhoyeo/tokscale (MIT) | 92d6b95 | Cargo dependency `tokscale-core`, through `usage-core`: history parsing, de-duplication and prices. License text in `THIRD_PARTY_NOTICES.md`. |
 | https://github.com/sindresorhus/KeyboardShortcuts | 3.1.0 (772133d9dbe800fdac0473226822994c5c162c58) | SwiftPM dependency carried over from OpenUsage 0.8; the global shortcut setting and its recorder. License text in `THIRD_PARTY_NOTICES.md`. |
 | https://github.com/sparkle-project/Sparkle | 2.11.1 (7653e0fd5fedeac1951de8059ca891396f8b808c) | SwiftPM dependency of `CrossBarApp` only; checks the appcast on GitHub Releases and installs signed updates. Embedded as `Contents/Frameworks/Sparkle.framework`. License text in `THIRD_PARTY_NOTICES.md`. |
 | https://github.com/apple/swift-nio (Apache 2.0) | 2.106.1 (ba59188d8fe2b3ae302e70d8836c62a0d50fc38d) | SwiftPM products `NIOCore`, `NIOPosix` and `NIOHTTP1`, linked into `CrossBarServer`; the HTTP server. It brings swift-atomics 1.3.1, swift-collections 1.7.8 and swift-system 1.9.1. Listed with their licenses in `web/public/licenses.txt`. |
@@ -80,4 +80,4 @@ Removed for the first release (2026-12-02): account switching for Claude Desktop
 
 ## Chronicles
 
-CrossBar and Chronicles share `engine/src/{events,report,rules}.rs` and the tokscale-core commit, and neither depends on the other. `script/compare_chronicles.py` checks both. CrossBar reads fewer tools (`CLIENTS` in `engine/src/main.rs`).
+CrossBar and Chronicles share the `usage-core` crate, which pins the tokscale-core commit, and neither depends on the other. `script/compare_chronicles.py` checks that they agree. CrossBar reads fewer tools (`CLIENTS` in `engine/src/main.rs`).

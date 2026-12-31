@@ -176,7 +176,7 @@ API 키와 토큰은 키체인에 보관합니다. Antigravity 로그인 정보�
 표시되는 비용은 정가로 계산한 추정치이며, 실제로 청구된 금액이 아닙니다. 사용량 엔진 `crossbar-engine`([engine/](engine/README.md))이 기록을 읽고, [tokscale-core](https://github.com/junhoyeo/tokscale)로 모든 요청의 가격을 계산합니다.
 
 - 단가는 LiteLLM, OpenRouter, models.dev에서 가져옵니다. 도구가 직접 기록한 비용이 있으면 그 값을 그대로 사용합니다.
-- tokscale-core가 다루지 않는 단가 규칙은 출처와 함께 [engine/src/rules.rs](engine/src/rules.rs)에 정리되어 있습니다.
+- tokscale-core가 다루지 않는 단가 규칙은 출처와 함께 공용 crate `usage-core`의 `src/rules.rs`에 정리되어 있습니다.
 - 가격을 알 수 없는 요청은 토큰에는 포함하지만 비용에는 포함하지 않습니다. Models 탭에서 날짜별, 모델별로 그런 요청이 몇 개인지 확인할 수 있습니다.
 - 사용한 날짜와 관계없이 현재 단가를 적용합니다. 단가는 앱이 실행되는 동안 내려받아 `~/Library/Application Support/CrossBar/engine/`에 저장합니다. 처음 실행할 때 네트워크에 연결되어 있지 않으면, 단가를 내려받을 때까지 비용이 표시되지 않습니다.
 

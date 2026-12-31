@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that CrossBar and a Chronicles checkout count and price local history the same way.
 
-1. engine/src/{copilot,events,report,rules}.rs are byte-identical and both lock the same tokscale-core commit.
+1. Both lock the same tokscale-core commit (the shared code is the usage-core crate).
 2. With one shared cache, `crossbar usage --json` and `chronicles export` agree on every
    (tool, date, model): requests, tokens and cost.
 
@@ -21,7 +21,6 @@ import tempfile
 import zoneinfo
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHARED = ('copilot.rs', 'events.rs', 'report.rs', 'rules.rs')
 METRICS = ('requests', 'input', 'output', 'cacheRead', 'cacheWrite', 'cost')
 HARNESSES = ('claude', 'codex', 'antigravity', 'copilot', 'opencode', 'grok')
 
@@ -32,8 +31,7 @@ def read(*path):
 
 
 def source_differences(chronicles):
-    found = [f'engine/src/{name} differs' for name in SHARED
-             if read(ROOT, 'engine/src', name) != read(chronicles, 'engine/src', name)]
+    found = []
     pins = [re.search(rb'tokscale\?rev=\w+#(\w+)', read(root, 'engine/Cargo.lock')).group(1)
             for root in (ROOT, chronicles)]
     if pins[0] != pins[1]:

@@ -364,7 +364,7 @@ SOFTWARE.
 
 ## tokscale
 
-Source: https://github.com/junhoyeo/tokscale (commit 6bd07fb). `engine/` links its `tokscale-core` library.
+Source: https://github.com/junhoyeo/tokscale (commit 92d6b95). `engine/` links its `tokscale-core` library.
 
 ```text
 MIT License

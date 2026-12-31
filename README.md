@@ -176,7 +176,7 @@ API keys and tokens are stored in the Keychain; `agy` keeps each Antigravity sig
 Costs are estimates at list prices, not what you were billed. The usage engine, `crossbar-engine` ([engine/](engine/README.md)), reads the history and prices every request with [tokscale-core](https://github.com/junhoyeo/tokscale).
 
 - Rates come from LiteLLM, OpenRouter and models.dev. A cost the tool recorded itself is used as it is.
-- The rates tokscale-core leaves out are listed with their sources in [engine/src/rules.rs](engine/src/rules.rs).
+- The rates tokscale-core leaves out are listed with their sources in `src/rules.rs` of the shared `usage-core` crate.
 - A request without a price counts toward tokens but not cost. The Models tab says how many such requests a day or a model has.
 - Rates are today's, whatever the day of the usage. They are fetched while the app runs and cached in `~/Library/Application Support/CrossBar/engine/`. Without a network on the very first launch, costs stay unpriced until the rates arrive.
 
