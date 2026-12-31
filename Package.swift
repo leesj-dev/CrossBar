@@ -135,6 +135,7 @@ let package = Package(
             name: "CrossBarKitTests",
             dependencies: [
                 "CrossBarKit",
+                "CrossBarMessages",
                 "CrossBarAccounts",
                 "CrossBarSeats",
                 "CrossBarSessions",
