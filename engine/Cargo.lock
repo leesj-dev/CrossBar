@@ -1983,8 +1983,8 @@ dependencies = [
 
 [[package]]
 name = "usage-core"
-version = "0.1.0"
-source = "git+https://github.com/leesj-dev/usage-core?rev=242fbf143acdc7891ab8ca744414f9441370a8af#242fbf143acdc7891ab8ca744414f9441370a8af"
+version = "0.2.0"
+source = "git+https://github.com/leesj-dev/usage-core?rev=f8c82f865c8134a452d279a488ef9e1d1c5d3b69#f8c82f865c8134a452d279a488ef9e1d1c5d3b69"
 dependencies = [
  "chrono",
  "chrono-tz",
